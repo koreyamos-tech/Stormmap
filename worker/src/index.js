@@ -228,6 +228,11 @@ const loadCells = async run => (await run.json("https://mesonet.agron.iastate.ed
 const BUDGET = 45;
 const io = () => { const run = { n: 0 }; run.json = (url, headers = UA) => { run.n++; return getJSON(url, headers); }; return run; };
 // A push counts as sent only when the push service accepts it. Failures are retried on later runs, up to 3 tries.
+export function inQuiet(s, now) {
+  const q = s.prefs && s.prefs.quiet; if (!Array.isArray(q)) return false;
+  let h; try { h = parseInt(new Date(now).toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: s.tz || "America/Chicago" })) % 24; } catch { return false; }
+  return q[0] === q[1] ? false : q[0] < q[1] ? h >= q[0] && h < q[1] : h >= q[0] || h < q[1];
+}
 async function sendAll(run, queue, sent, vapid, now) {
   queue.sort((a, b) => (b[1].urgent ? 1 : 0) - (a[1].urgent ? 1 : 0));
   let pushed = 0, changed = false, deferred = 0; const gone = new Set();
@@ -235,13 +240,19 @@ async function sendAll(run, queue, sent, vapid, now) {
     if (gone.has(s.id)) continue;
     const k = `${m.key}:${s.id}`, rec = sent[k];
     if (rec && (rec.ok || rec.tries === undefined || rec.tries >= 3)) continue; // sent, recorded the old way, or tried 3 times
+    // Alert fatigue guard: non-urgent alerts are dropped during the phone's quiet hours and capped at 3 per check type per 12 hours.
+    // Tornado, severe thunderstorm and flash flood warnings, tornado reports, dangerous-storm countdowns and tornado watches always go out.
+    if (!m.urgent && m.title !== "Tornado Watch") {
+      const why = inQuiet(s, now) ? "quiet" : Object.entries(sent).filter(([kk, v]) => v.nu && kk.endsWith(":" + s.id) && now - v.at < 12 * H).length >= 3 ? "cap" : null;
+      if (why) { sent[k] = { at: now, ok: true, skip: why }; changed = true; continue; }
+    }
     if (run.n + 1 > BUDGET) { deferred++; continue; }
     run.n++;
     const st = await sendPush(s.sub, { title: m.title, body: m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
       { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0);
     changed = true;
     if (st === 404 || st === 410) { gone.add(s.id); continue; }
-    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}) }; }
+    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}) }; }
     else sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1 };
   }
   return { pushed, changed, deferred, gone: [...gone] };
@@ -405,6 +416,7 @@ async function handle(req, env, ctx) {
     if (!old && Object.keys(subs).length >= MAX_SUBS) return json({ error: "full" }, 503, origin);
     const prefs = {}, bp = b.prefs || {}; for (const k of ["warnings", "watches", "approach", "upgrades", "couplets", "supercells"]) prefs[k] = !!bp[k];
     for (const k of ["timers", "hazards", "reports"]) prefs[k] = bp[k] !== false;
+    prefs.quiet = Array.isArray(bp.quiet) && bp.quiet.length === 2 && bp.quiet.every(h => Number.isInteger(h) && h >= 0 && h < 24) ? bp.quiet : null;
     const z = old?.zones && km(old.spot, spot) < 1 ? { zones: old.zones, state: old.state } : await zonesOf(getJSON, spot);
     const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), updated: Date.now(), created: old?.created || Date.now() };
     await env.ALERTS.put("sub:" + id, JSON.stringify(rec));

@@ -533,6 +533,9 @@
     p.radarW = w; p.hrsToPeak = hrs;
     p.learn = learnDelta(p); chase += p.learn.d; // what verified storm days say this formula gets wrong
     p.chase = clamp(chase, 0, 10);
+    // Geography (the app adds p.geo from satellite land cover and terrain): open, flat country scores higher for photos.
+    if (p.photo) { p.photo.base ??= p.photo.score; p.photo.notes0 ??= p.photo.notes;
+      p.photo.score = clamp(p.photo.base + (p.geo ? p.geo.adj : 0), 0, 10); p.photo.notes = p.geo ? [...p.photo.notes0, p.geo.note] : p.photo.notes0; }
     p.overall = p.photo ? 0.65 * p.chase + 0.35 * p.photo.score : p.chase;
     p.tor = tornadoOdds(p, hrs);
     p.real = realistic(p, hrs);
@@ -557,7 +560,8 @@
     const rd = p.radar;
     if (rd && hrs <= 2 && rd.mode === "messy") cut(0.75, "Live radar shows clustered or linear storms, not clean supercells");
     if (rd && hrs <= 1 && rd.mode === "none") cut(0.7, "Near peak time with no storms on radar yet");
-    if (p.lon > -95.5 && p.lat < 36.5) cut(0.85, "Trees, hills and a patchy road grid cut views and escape routes");
+    if (p.geo) { if (p.geo.trees >= 0.5 || p.geo.relief >= 200) cut(p.geo.trees >= 0.7 ? 0.8 : 0.85, `${Math.round(p.geo.trees * 100)}% tree cover and ${p.geo.relief} m of relief nearby: short views and fewer clean escape routes`); }
+    else if (p.lon > -95.5 && p.lat < 36.5) cut(0.85, "Trees, hills and a patchy road grid cut views and escape routes");
     if (p.cin > 100) cut(0.8, `Capped (${Math.round(p.cin)} J/kg CIN): storms may not fire`);
     if (p.agree && p.agree.diff >= 3) cut(0.85, `HRRR and GFS disagree (${p.agree.hrrr} vs ${p.agree.gfs}), so the setup could easily shift`);
     if (p.src === "gfs") cut(0.9, "Beyond the HRRR's range: GFS only, which is coarse for storm-scale details");
