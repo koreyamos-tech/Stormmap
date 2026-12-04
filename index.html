@@ -53,7 +53,12 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .item b{font-weight:600}
 .empty{color:var(--mute);font-size:14px}
 .note{font-size:12px;color:var(--mute);padding:14px}
-.legend{background:rgba(13,17,23,.88);color:var(--ink);padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.6}
+.legend{background:rgba(13,17,23,.88);color:var(--ink);padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.6;border:1px solid var(--line)}
+.legend summary{cursor:pointer;font:700 12px Barlow,sans-serif;list-style:none;min-height:22px;display:flex;align-items:center}
+.legend summary::-webkit-details-marker{display:none}
+.legend[open] summary{margin-bottom:4px}
+.rlay{transition:opacity .35s ease}
+.roads img{filter:grayscale(1) brightness(1.7) contrast(.9)}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .pin{background:var(--warm);color:#111;font:700 15px/26px "Barlow Condensed",sans-serif;width:28px;height:28px;border-radius:50%;text-align:center;border:2px solid #111;box-shadow:0 0 0 2px var(--warm)}
 .leaflet-container{font:13px Barlow,sans-serif}
@@ -134,9 +139,10 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .rctl button.vel{width:auto;padding:0 9px;border-radius:14px;font:700 11px Barlow,sans-serif;letter-spacing:.04em}
 .rctl button.vel.on{background:#ff4f4f;color:#fff;border-color:#ff4f4f}
 .cell{position:relative}
-.cell i{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#fff;border:2px solid #0b1222}
-.cell.meso i{background:#ffb020;width:16px;height:16px;margin:-8px 0 0 -8px}
-.cell.tvs i{background:#ff2d55;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:3px;transform:rotate(45deg)}
+.cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
+.cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
+.cell.tvs i{background:#ff2d55;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:2px;transform:rotate(45deg);box-shadow:0 0 0 3px #ff2d5555}
+.aoiMini{width:20px;height:20px;border-radius:50%;border:2.5px solid #ff2d55;box-shadow:0 0 0 2px #0008,0 0 10px #ff2d55aa}
 .cellPop b{font-size:14px}.cellPop .tags span{display:inline-block;margin:4px 4px 0 0;padding:1px 6px;border-radius:6px;background:#ffffff1a;font-size:11px;font-weight:700}
 .cellPop .tags .m{background:#ffb02033;color:#ffc45c}.cellPop .tags .t{background:#ff2d5533;color:#ff7a93}
 .cellPop button{margin-top:8px;width:100%;min-height:36px;background:#3fb6ff;color:#08111f;border:0;border-radius:8px;font-weight:700}
@@ -187,7 +193,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204j"></script>
+<script src="rank-core.js?v=20261204k"></script>
 <script>
 {
 // ---------- config ----------
@@ -260,6 +266,10 @@ const vmap = L.map("vmap", {zoomControl:false, attributionControl:false, preferC
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16}).addTo(vmap);
 vmap.createPane("vlabels"); vmap.getPane("vlabels").style.zIndex = 450; vmap.getPane("vlabels").style.pointerEvents = "none";
 L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"vlabels"}).addTo(vmap);
+// Roads: Esri's transportation overlay, greyed to sit on the dark map above the radar and under the labels.
+const ROADS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}";
+vmap.createPane("vroads"); vmap.getPane("vroads").style.zIndex = 430; vmap.getPane("vroads").style.pointerEvents = "none";
+L.tileLayer(ROADS, {maxZoom:16, pane:"vroads", className:"roads", opacity:.55}).addTo(vmap);
 vmap.createPane("vbounds"); vmap.getPane("vbounds").style.zIndex = 440; vmap.getPane("vbounds").style.pointerEvents = "none";
 // ---------- animated, recolored radar ----------
 // IEM n0q tiles: each color is one 0.5 dBZ step. Read IEM's palette once, then repaint every pixel with our own scale.
@@ -269,9 +279,9 @@ const PHONE = matchMedia("(max-width: 860px)").matches || navigator.maxTouchPoin
 const FRAME_MIN = PHONE ? [40,30,20,10,0] : [50,45,40,35,30,25,20,15,10,5,0];
 // Sharp (retina) screens: fetch the next zoom level's tiles and draw them at half size, so radar has 2x the detail.
 const HD = (window.devicePixelRatio || 1) >= 1.5;
-const rOpts = (native, extra) => Object.assign({tileSize: HD ? 128 : 256, maxNativeZoom: HD ? native - 1 : native, maxZoom: 16, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS via IEM"}, extra);
+const rOpts = (native, extra) => Object.assign({className: "rlay", tileSize: HD ? 128 : 256, maxNativeZoom: HD ? native - 1 : native, maxZoom: 16, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS via IEM"}, extra);
 const FRAMES = FRAME_MIN.map(m => m ? "-m" + String(m).padStart(2, "0") + "m" : "");
-const STOPS = [[5,25,45,95,.35],[15,35,75,150,.6],[20,40,105,200,.8],[25,55,140,240,.9],[30,90,180,255,.95],[35,140,215,255,1],[40,190,240,255,1],[45,110,120,255,1],[50,135,80,240,1],[55,180,70,230,1],[60,235,80,200,1],[65,255,150,215,1],[72,255,255,255,1]];
+const STOPS = [[5,25,45,95,.08],[12,30,60,125,.3],[15,35,75,150,.5],[20,40,105,200,.8],[25,55,140,240,.9],[30,90,180,255,.95],[35,140,215,255,1],[40,190,240,255,1],[45,110,120,255,1],[50,135,80,240,1],[55,180,70,230,1],[60,235,80,200,1],[65,255,150,215,1],[72,255,255,255,1]];
 function rcolor(dbz){
   if(dbz < STOPS[0][0]) return [0,0,0,0];
   for(let i=1;i<STOPS.length;i++){ const a = STOPS[i-1], b = STOPS[i];
@@ -407,7 +417,7 @@ async function updateHiRes(force){
   const stamp = Date.now();
   const mk = ts => { const url = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-${prod}-${ts ? ts.replace(/[-:TZ]/g, "").slice(0, 12) : "0"}/{z}/{x}/{y}.png`;
     // Velocity keeps IEM's standard green/red colors, so it's a plain tile layer (2x detail on sharp screens).
-    if(og) return new RadarLayer({og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"}).addTo(map);
+    if(og) return new RadarLayer({className: "rlay", og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"}).addTo(map);
     const l = velMode ? L.tileLayer(url + `?t=${stamp}`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0, attribution: "Radar: NWS via IEM"})
       : new RadarLayer(rOpts(11, {url, stamp, opacity: 0}));
     l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
@@ -460,7 +470,7 @@ async function updateVel(force){
   if(key === vKey) return;
   const stamp = Date.now(), tk = ts => ts.replace(/[-:TZ]/g, "").slice(0, 12);
   const layers = (scans.length ? scans : [null]).map(ts => og
-    ? L.tileLayer.wms(`https://opengeo.ncep.noaa.gov/geoserver/${og}/ows`, {layers: `${og}_sr_bvel`, format: "image/png", transparent: true, version: "1.1.1", time: ts, detectRetina: true, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap)
+    ? L.tileLayer.wms(`https://opengeo.ncep.noaa.gov/geoserver/${og}/ows`, {className: "rlay", layers: `${og}_sr_bvel`, format: "image/png", transparent: true, version: "1.1.1", time: ts, detectRetina: true, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap)
     : L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts ? tk(ts) : "0"}/{z}/{x}/{y}.png?t=${stamp}`,
     {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap));
   vOg = !!og;
@@ -595,7 +605,9 @@ async function scanVelocity(site, ts){
       title = "Damaging wind area"; why = `A patch of ${vBin(f.wind)} winds relative to the storm. Near the ground that means damaging gusts (RFD or bow echo). ` + beam + warnTxt + ctx;
     }
     const icon = L.divIcon({className: "", html: `<div class="aoiRing" style="width:34px;height:34px;border:3px solid ${COL[f.kind]};box-shadow:0 0 0 1px #000">${n + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17]});
-    for(const lyr of [aoiMain, aoiV]) L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(lyr);
+    L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiV);
+    if(f.kind === "cyclonic" && f.p >= 0.3) L.marker(ll, {icon: L.divIcon({className: "", html: `<div class="aoiMini"></div>`, iconSize: [20, 20], iconAnchor: [10, 10]}), zIndexOffset: 800})
+      .bindPopup(`<b>${esc(title)}</b> (${f.pill} tornado)<br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiMain);
     return {ll, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span>${f.pill ? `<span class="pt">${f.pill} tornado</span>` : ""}<b>${esc(title)}</b> · ${esc(pl.place)}<div class="why">${esc(why)}</div></div>`};
   });
   $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings. Confirm on the loop.</p>`;
@@ -632,6 +644,8 @@ strip.innerHTML = '<div class="wait">Ranking targets…</div>';
 L.DomEvent.disableClickPropagation(strip); L.DomEvent.disableScrollPropagation(strip);
 map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
 L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"labels"}).addTo(map);
+map.createPane("roads"); map.getPane("roads").style.zIndex = 420; map.getPane("roads").style.pointerEvents = "none";
+const roads = L.tileLayer(ROADS, {maxZoom:16, pane:"roads", className:"roads", opacity:.55}).addTo(map);
 const lyr = {
   cat: L.geoJSON(null, {style: f => ({color:f.properties.stroke, fillColor:f.properties.fill, weight:1.2, opacity:.7, fillOpacity:0.07})}).addTo(map),
   torn: L.geoJSON(null, {style: f => { const sig = f.properties.LABEL === "SIGN", v = parseFloat(f.properties.LABEL) || 0, pct = v < 1 ? v*100 : v;
@@ -644,12 +658,12 @@ const lyr = {
 };
 const cellLyr = L.layerGroup().addTo(map), icptLyr = L.layerGroup().addTo(map); // live storm cells + intercept drawing
 L.control.layers(null, {
-  "Radar (reflectivity)": radar, "County / parish lines": bounds, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
+  "Radar (reflectivity)": radar, "Roads": roads, "County / parish lines": bounds, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
   "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt, "Storm cells (meso / TVS)": cellLyr
 }, {collapsed:true}).addTo(map);
 const legend = L.control({position:"topright"});
-legend.onAdd = () => { const d = L.DomUtil.create("div","legend");
-  d.innerHTML = '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i><span class="lgT">SPC tornado risk (darker = higher %)</span><br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch<br><i style="background:#ffb020;border-radius:50%"></i>Meso &nbsp;<i style="background:#ff2d55"></i>TVS &nbsp;<i style="background:#fff;border-radius:50%"></i>Strong cell (tap to intercept)';
+legend.onAdd = () => { const d = L.DomUtil.create("details","legend"); L.DomEvent.disableClickPropagation(d);
+  d.innerHTML = '<summary>Key</summary>' + '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i><span class="lgT">SPC tornado risk (darker = higher %)</span><br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch<br><i style="background:#ffb020;border-radius:50%"></i>Meso &nbsp;<i style="background:#ff2d55"></i>TVS &nbsp;<i style="background:#fff;border-radius:50%"></i>Strong cell (tap to intercept)';
   return d; };
 legend.addTo(map);
 
@@ -1036,8 +1050,12 @@ function offsetKm(lat, lon, dN, dE){ return [lat + dN / 111.2, lon + dE / (111.2
 function drawCells(){
   cellLyr.clearLayers();
   if(curDay !== 1) return;
+  // Zoomed out: only the storms that matter (TVS, strong mesos, big hail). Zoom in (8+) for every strong cell and motion arrows.
+  const detail = map.getZoom() >= 8;
   for(const c of cells){
-    if(c.sknt > 0){ const d = toDir(c) * Math.PI / 180, km = c.sknt * 1.852 * 0.5; // 30 minutes ahead
+    const major = c.tvs || c.mesoN >= 5 || c.max_size >= 1.5;
+    if(!detail && !major) continue;
+    if(c.sknt > 0 && (detail || c.tvs)){ const d = toDir(c) * Math.PI / 180, km = c.sknt * 1.852 * 0.5; // 30 minutes ahead
       L.polyline([[c.lat, c.lon], offsetKm(c.lat, c.lon, km * Math.cos(d), km * Math.sin(d))], {color: c.tvs ? "#ff2d55" : c.meso ? "#ffb020" : "#e6eeff", weight: 2, opacity: .85, dashArray: "4 4", interactive: false}).addTo(cellLyr); }
     const tags = [c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${c.mesoN})</span>` : "", c.max_size > 0 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${c.posh}%</span>` : ""].join("");
     L.marker([c.lat, c.lon], {icon: cellIcon(c), zIndexOffset: c.tvs ? 900 : c.meso ? 600 : 0})
@@ -1045,6 +1063,7 @@ function drawCells(){
         <small>Scan ${fmtTime(new Date(c.valid))}</small><button type="button" data-cell="${esc(c.nexrad + c.storm_id)}">Plan intercept</button></div>`).addTo(cellLyr);
   }
 }
+map.on("zoomend", () => drawCells());
 map.on("popupopen", e => { const b = e.popup.getElement()?.querySelector("button[data-cell]"); if(!b) return;
   b.addEventListener("click", () => { const c = cells.find(x => x.nexrad + x.storm_id === b.dataset.cell); if(c){ map.closePopup(); planIntercept(c); } }); });
 function getLoc(){ return new Promise((res, rej) => { if(userLoc) return res(userLoc); if(!navigator.geolocation) return rej(new Error("no location"));
