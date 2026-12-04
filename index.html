@@ -1034,12 +1034,14 @@ async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "
 let lastIssue = null;
 async function boot(){
   refreshRadar();
+  vSync(map, vmap, 7); updateVel();
   preReady.then(() => { if(preFresh() && !lastPicks.length) showPre(); });
   const [o] = await Promise.all([safe(loadOutlook, "tStatus"), safe(loadWatches, "watches")]);
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
   fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCells);
+  vSync(map, vmap, 7); updateVel();
 }
 boot();
 setPlay(true);
