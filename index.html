@@ -62,7 +62,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .rctl .bar{width:110px;height:8px;border-radius:4px}
 .rctl .ago{font-size:11px;color:var(--mute)}
 @media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}#map{height:64vh}aside{border-left:0}}
-@media(max-width:520px){.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
+@media(max-width:520px){header{gap:8px;padding:8px 10px}header h1{font-size:20px}header .sub{order:9;width:100%;font-size:12px}header .lg{display:none}header button{min-height:36px;padding:6px 12px;font-size:13px}.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -71,8 +71,8 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
   <h1>TARGET BOARD</h1>
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
-  <button id="locBtn" type="button">Use my location</button>
-  <button id="runBtn" type="button">Re-rank targets</button>
+  <button id="locBtn" type="button"><span class="lg">Use my </span>location</button>
+  <button id="runBtn" type="button">Re-rank<span class="lg"> targets</span></button>
 </header>
 <div class="wrap">
   <div id="map"></div>
@@ -118,7 +118,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
 const fmtTime = d => d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit", timeZoneName:"short"});
 const fmtHour = d => d.toLocaleTimeString([], {hour:"numeric", timeZoneName:"short"});
-async function getJSON(url){ const r = await fetch(url, {cache:"no-store"}); if(!r.ok) throw new Error(url + " → " + r.status); return r.json(); }
+async function getJSON(url){ const r = await fetch(url, {cache:"no-store"}); if(!r.ok){ const e = new Error(new URL(url).host + " returned " + r.status); e.status = r.status; throw e; } return r.json(); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 let userLoc = null;
 
 // point in polygon (GeoJSON rings, lon/lat), holes respected
@@ -337,7 +338,9 @@ async function fetchEnv(points, onProg){
     const batch = await Promise.all(chunks.slice(i, i+3).map(async ch => {
       const q = new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","),
         hourly: HRLY.join(","), models:"gfs_hrrr", forecast_hours:"15", wind_speed_unit:"kn", timezone:"GMT"});
-      let js = await getJSON(SRC.meteo + "?" + q);
+      let js;
+      for(let a=0;;a++){ try { js = await getJSON(SRC.meteo + "?" + q); break; }
+        catch(e){ if(e.status !== 429 || a >= 3) throw e; $("tStatus").textContent = "Model server is busy. Retrying in 30 seconds…"; await sleep(30000); } }
       if(!Array.isArray(js)) js = [js];
       done += ch.length; onProg(done / points.length);
       return js;
@@ -363,8 +366,15 @@ function evalHour(h, i){
 
 // ---------- ranking ----------
 let running = false;
-async function rankTargets(){
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank") || "null"); if(!c) return null; c.picks.forEach(p => p.time = new Date(p.time)); return c; } catch { return null; } }
+async function rankTargets(force){
   if(running || !cat) return;
+  const c = !force && loadCache();
+  if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.picks.length){
+    renderTargets(c.picks);
+    $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh run.`;
+    return;
+  }
   running = true; $("runBtn").disabled = true;
   const prog = $("tProg"); prog.style.width = "0";
   try {
@@ -402,6 +412,7 @@ async function rankTargets(){
     }));
     prog.style.width = "100%";
     renderTargets(picks);
+    try { localStorage.setItem("tb-rank", JSON.stringify({issue:lastIssue, at:Date.now(), picks})); } catch {}
     $("tStatus").textContent = `Ranked ${scored.length} points at ${fmtTime(new Date())}. Peak hours from the next 15 hours of HRRR.`;
   } catch(e){
     $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
@@ -469,9 +480,9 @@ setPlay(true);
 setInterval(fast, 2*60*1000);
 setInterval(refreshRadar, 5*60*1000);
 setInterval(slow, 10*60*1000);
-setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(); } }, 15*60*1000);
-setInterval(rankTargets, 60*60*1000);
-$("runBtn").addEventListener("click", rankTargets);
+setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(true); } }, 15*60*1000);
+setInterval(() => rankTargets(true), 60*60*1000);
+$("runBtn").addEventListener("click", () => rankTargets(true));
 $("locBtn").addEventListener("click", () => {
   if(!navigator.geolocation){ $("locBtn").textContent = "Location unavailable"; return; }
   navigator.geolocation.getCurrentPosition(p => {
