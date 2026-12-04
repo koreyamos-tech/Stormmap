@@ -239,7 +239,7 @@ body.v2 .tops{position:sticky;top:0;z-index:5;background:var(--panel);padding:6p
 .rcpt small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
 .hm-done{background:var(--card,#1b2330);border:1px solid var(--line);border-radius:16px;margin:12px 0;padding:14px 16px 4px}
 .hm-done .k{font:600 12px Barlow,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
-.hm-done .v{font-size:13.5px;line-height:1.4;color:var(--mute);margin:8px 0 10px}.hm-done .v b{color:#5fd3c9}
+.hm-done .v{font-size:13.5px;line-height:1.4;color:var(--mute);margin:8px 0 10px}.hm-done .v b{color:var(--ink)}
 #hmDoneMore{border-top:1px solid var(--line)}
 #hmDoneMore>summary{list-style:none;cursor:pointer;padding:12px 0;display:flex;justify-content:space-between;font:600 15px Barlow,sans-serif}
 #hmDoneMore>summary::-webkit-details-marker{display:none}#hmDoneMore>summary::after{content:"▸";color:var(--mute)}#hmDoneMore[open]>summary::after{content:"▾"}
@@ -571,6 +571,78 @@ header .sm{display:none}
 @media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}.maps{display:block}#map{height:64vh;flex:none}#vpanel{display:block;flex:none}#vmap{height:44vh}#aoi{width:auto;border-left:0;border-top:1px solid var(--line)}aside{border-left:0}}
 @media(max-width:520px){header{gap:8px;padding:max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left))}header h1{font-size:20px}header .sub{order:9;width:100%;font-size:12px}header .lg{display:none}header .sm{display:inline}.legend{font-size:10.5px;line-height:1.45;padding:5px 7px}.legend i{width:9px;height:9px;margin-right:4px}header button{min-height:36px;padding:6px 12px;font-size:13px}.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ================= Elegance layer =================
+   1 One thing shouts: the answer card is the only large, colored element; everything below is quieter.
+   2 Color means danger: red/orange/yellow only for threat. Blue = things you can tap. Teal = the app got it right.
+   3 Calm by default, loud on purpose: quiet days look restful; a warning changes size, color and glow.
+   4 Fewer boxes: grouping by space and surface, borders only on things you can tap.
+   5 A real type scale: headline, body, label. Sentence-case section titles. Big tabular numbers.
+   6 Depth through light: soft top light on the page and on raised surfaces, no hard lines.
+   7 Motion means "live": one slow pulse on the radar clock and on a running countdown. */
+body.v2{--bg:#090e1b;--panel:#0d1425;--card:#131c31;--card2:#182340;--line:#1f2b47;--hair:#ffffff0f;--ink:#eef3ff;--mute:#8e9cbc;--accent:#58b4ff;--good:#5fd3c9;
+  background:radial-gradient(120% 60% at 50% -10%,#16223d 0%,var(--bg) 60%) fixed,var(--bg)}
+body.v2 aside{background:transparent}
+body.v2 header{background:linear-gradient(180deg,#111b32cc,#0b1222cc);border-bottom:1px solid var(--hair);backdrop-filter:blur(10px)}
+body.v2 header h1{font-weight:700;letter-spacing:.14em;font-size:18px}
+body.v2 a{color:var(--accent)}
+/* type scale */
+body.v2 .sec h2, body.v2 details.fold>summary h2{font:600 16px/1.3 Barlow,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink)}
+body.v2 .grp{font:600 11px/1 Barlow,sans-serif;letter-spacing:.16em;color:#6f7ea3;padding:28px 16px 8px}
+body.v2 .hm-card h4, body.v2 .hm-done .k{font:600 11px/1 Barlow,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#6f7ea3;margin:0 0 12px}
+body.v2 .hm-place{font:700 24px/1.15 "Barlow Condensed",sans-serif;letter-spacing:.01em}
+body.v2 .racc b{font-size:52px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+body.v2 .now-main .t, body.v2 .ans .big b, body.v2 .rctl .t{font-variant-numeric:tabular-nums}
+/* surfaces instead of boxes */
+body.v2 .hm-card, body.v2 .hm-done{border:0;border-radius:22px;padding:18px 18px 16px;margin:14px 0;background:linear-gradient(180deg,#17223c 0%,var(--card) 42%);box-shadow:inset 0 1px 0 var(--hair),0 10px 30px -18px #000c}
+body.v2 .hm-done{padding-bottom:6px}
+body.v2 .sec{border-bottom:0;padding:14px 16px}
+body.v2 details.sec.fold{margin:8px 12px;padding:6px 16px;border-radius:18px;background:var(--card);box-shadow:inset 0 1px 0 var(--hair)}
+body.v2 details.sec.fold[open]{padding-bottom:16px;background:linear-gradient(180deg,#17223c 0%,var(--card) 30%)}
+body.v2 .hm-done details.sec.fold{background:#ffffff08;box-shadow:none;margin:8px 0}
+body.v2 details.fold>summary::after, body.v2 .hm-sx>summary::after, body.v2 #hmDoneMore>summary::after{content:"";width:8px;height:8px;border-right:2px solid #6f7ea3;border-bottom:2px solid #6f7ea3;transform:rotate(-45deg);transition:transform .2s;flex:none;margin-left:10px}
+body.v2 details.fold[open]>summary::after, body.v2 .hm-sx[open]>summary::after, body.v2 #hmDoneMore[open]>summary::after{transform:rotate(45deg)}
+body.v2 details.fold>summary .sum{font-size:13px;color:var(--mute)}
+body.v2 .hm-sx, body.v2 #hmDoneMore, body.v2 .rcpt, body.v2 .rep, body.v2 .ready label, body.v2 #yday .yr{border-color:var(--hair)}
+body.v2 .now-grid div, body.v2 .hours .hr, body.v2 .dcard{background:#ffffff0a}
+body.v2 .tgt{border-color:transparent;border-radius:20px;background:linear-gradient(180deg,#17223c 0%,var(--card) 42%);box-shadow:inset 0 1px 0 var(--hair)}
+body.v2 .tgt.on, body.v2 .tgt:hover{border-color:#58b4ff66}
+body.v2 .note{color:#6f7ea3}
+/* things you can tap: one accent, hairline border */
+body.v2 button{border-radius:12px;border:1px solid #ffffff14;background:#ffffff0d;transition:background .15s,border-color .15s}
+body.v2 button:hover{border-color:#58b4ff88;background:#ffffff14}
+body.v2 .views{background:#ffffff0a;border:0;border-radius:14px;padding:4px}
+body.v2 .views button{border:0;background:transparent;border-radius:10px}
+body.v2 .views button.on{background:var(--accent);color:#06162a;box-shadow:0 4px 14px -6px #58b4ff}
+body.v2 .spset{border:1px solid #58b4ff55;border-style:solid;background:#58b4ff14;color:#cfe6ff}
+body.v2 .modeSw{background:#ffffff0a;border-color:#ffffff14;border-radius:16px}
+body.v2 .fbGo{border-color:#58b4ff55!important;background:#58b4ff14!important;border-radius:16px!important}
+body.v2 .rsel select, body.v2 .rctl{border-color:#ffffff1a}
+/* the answer card: quiet when calm, unmistakable when it matters */
+body.v2 #answer{background:transparent;padding:12px 12px 4px}
+body.v2 .ans{border:0;border-radius:22px;padding:18px;background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--tc) 26%,transparent),transparent 60%),var(--card);box-shadow:inset 0 1px 0 var(--hair),inset 4px 0 0 var(--tc),0 14px 34px -20px #000}
+body.v2 .ans .k{font:600 11px/1 Barlow,sans-serif;letter-spacing:.16em}
+body.v2 .ans .m{font:700 26px/1.15 "Barlow Condensed",sans-serif;margin-top:6px}
+body.v2 .ans .s{font-size:14px}
+body.v2 .ans.quiet, body.v2 .ans.info, body.v2 .ans.blue, body.v2 .ans.green{--tc:#6f7ea3;background:var(--card);box-shadow:inset 0 1px 0 var(--hair)}
+body.v2 .ans.green{--tc:var(--good)}
+body.v2 .ans.quiet .m, body.v2 .ans.info .m, body.v2 .ans.blue .m, body.v2 .ans.green .m{font-size:22px;font-weight:600}
+body.v2 .ans.red, body.v2 .ans.orange{box-shadow:inset 0 1px 0 var(--hair),inset 5px 0 0 var(--tc),0 0 0 1px color-mix(in srgb,var(--tc) 45%,transparent),0 18px 50px -18px var(--tc)}
+body.v2 .ans.red .m{font-size:30px}
+body.v2:has(.ans.red) header{border-bottom-color:#ff3b5c}
+body.v2:has(.ans.orange) header{border-bottom-color:#ff8a1f88}
+/* right and wrong are not danger colors: teal for a hit, plain for a miss */
+body.v2 .bw>div{background:#ffffff0a;border-top:0;border-radius:14px;box-shadow:inset 0 2px 0 var(--c)}
+body.v2 #yday .oc.miss, body.v2 .ptc.dn{background:#ffffff12;color:#c9d6f5}
+body.v2 .rcpt .q{font:600 17px/1.3 Barlow,sans-serif} body.v2 .rcpt .q em{color:var(--good)}
+body.v2 .racc{gap:14px;align-items:center} body.v2 .racc b{flex:none}
+body.v2 .sc-row .r{border-radius:999px;padding:2px 9px} .r.ok{background:#5fd3c926;color:#5fd3c9}
+/* motion = live */
+body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
+body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-in-out infinite}
+@keyframes livePulse{0%,100%{opacity:1;box-shadow:0 0 0 0 #5fd3c966}50%{opacity:.55;box-shadow:0 0 0 5px #5fd3c900}}
+@keyframes liveNum{50%{opacity:.72}}
+@media (prefers-reduced-motion:reduce){body.v2 .rctl .t::before, body.v2 .ans .big b{animation:none}}
 </style>
 </head>
 <body>
@@ -2315,7 +2387,7 @@ async function loadYday(){
   for(const p of ph){ const near = p.lat != null ? spots.map(([k, ll]) => [k, kmBetween(ll, [p.lat, p.lon])]).filter(x => x[1] < 30).sort((a, b) => a[1] - b[1])[0] : null; (r.photoSets[near ? near[0] : "day"] ||= []).push(p); }
   const phBtn = k => r.photoSets[k]?.length ? `<button type="button" data-ph="${k}">Show photo${r.photoSets[k].length > 1 ? `s (${r.photoSets[k].length})` : ""}</button>` : "";
   ydayData = r; const d0 = new Date(r.date + "T18:00:00Z"), dayTxt = d0.toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"}), hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
-  const GC = {A: "#5fd3c9", B: "#4fb3ff", C: "#ffe066", D: "#ffa500", F: "#c08cff", "–": "#8a9bbd"}, g = r.card?.grade || "–";
+  const GC = {A: "#5fd3c9", B: "#5fd3c9", C: "#c9d6f5", D: "#c9d6f5", F: "#8e9cbc", "–": "#8a9bbd"}, g = r.card?.grade || "–";
   const core = pl => String(pl || "").replace(/^\d+ mi [NSEW]+ of /, ""), q = (what, pl) => encodeURIComponent(`${what} ${core(pl)} ${d0.toLocaleDateString("en-US", {month: "long", day: "numeric", year: "numeric"})}`);
   const photos = (what, pl) => `<a class="b" target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${q(what, pl)}">Look for photos</a><a class="b" target="_blank" rel="noopener" href="https://x.com/search?f=media&q=${q(what, pl)}">On X</a>`;
   const tgt = (r.targets || []).map(p => { const h = p.hit; return `<div class="yr"><b>#${p.rank} ${esc(p.place)}</b><small>We said: chase score ${p.score}${p.tor != null ? `, tornado chance ~${o10(p.tor)}` : ""}</small>
@@ -2387,7 +2459,7 @@ async function loadTimers(){
   const t = ms => ms ? new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "–";
   const diff = (a, b) => a && b ? ` (${a >= b ? "+" : "−"}${Math.round(Math.abs(a - b) / 60e3)} min)` : "";
   // Every graded timer is listed (newest first): the first 8 up front, the rest behind one tap.
-  const recT = tj.recent || [], allT = [...recT, ...(tj.done || []).slice(0, Math.max(0, (tj.done || []).length - recT.length)).reverse()].filter(r => r.actArrive || r.status === "noshow"), rowT = r => `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.status === "ok" ? '<span class="r tor">Graded</span>' : r.status === "noshow" ? '<span class="r miss">Fell apart</span>' : '<span class="r wait">Partial</span>'}</div>`;
+  const recT = tj.recent || [], allT = [...recT, ...(tj.done || []).slice(0, Math.max(0, (tj.done || []).length - recT.length)).reverse()].filter(r => r.actArrive || r.status === "noshow"), rowT = r => `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.status === "ok" ? '<span class="r ok">Graded</span>' : r.status === "noshow" ? '<span class="r miss">Fell apart</span>' : '<span class="r wait">Partial</span>'}</div>`;
   html += allT.slice(0, 8).map(rowT).join("");
   if(allT.length > 8) html += `<details class="hm-sx"><summary>Show all ${allT.length} graded timers</summary><div>${allT.slice(8).map(rowT).join("")}</div></details>`;
   el.className = ""; el.innerHTML = html;
@@ -2401,7 +2473,7 @@ function bestWorst(){
   if(rows.length < 2) return "";
   const best = rows.reduce((a, b) => b.miss < a.miss ? b : a), worst = rows.reduce((a, b) => b.miss > a.miss ? b : a); if(best === worst) return "";
   const cell = (o, k, c) => `<div style="--c:${c}"><span class="k">${k}</span><b>${o.miss === 999 ? "The storm never arrived" : o.miss < 1 ? "Right on time" : `Off by ${Math.round(o.miss)} min`}</b>We said ${esc(t(o.r.predArrive))}${o.miss === 999 ? "; it missed or fell apart." : `; it arrived ${esc(t(o.r.actArrive))}.`}<small>${esc(o.r.place)} · ${esc(day(o.r.made))}</small></div>`;
-  return `<div class="bw">${cell(best, "Best call", "#5fd3c9")}${cell(worst, "Worst miss", "#ff8a1f")}</div>`;
+  return `<div class="bw">${cell(best, "Best call", "#5fd3c9")}${cell(worst, "Worst miss", "#8e9cbc")}</div>`;
 }
 function renderReceipts(){
   const el = $("hmReceipts"); if(!el || !V2) return;
@@ -2411,7 +2483,7 @@ function renderReceipts(){
   if(!rows.length){ el.innerHTML = tj ? `<div class="hm-card"><h4>Receipts</h4><p class="w" style="margin:0;font-size:13px;color:var(--mute)">The app checks its own storm timers against the radar. The first results show up here after the next storms are graded.</p></div>` : ""; return; }
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
-  const rc = r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. ${r.actArrive ? `<em>It arrived ${esc(t(r.actArrive))}.</em>` : `<em style="color:#ff8a1f">It never arrived.</em>`}</div><small>${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`;
+  const rc = r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. ${r.actArrive ? `<em>It arrived ${esc(t(r.actArrive))}.</em>` : `<em style="color:#c9d6f5">It never arrived.</em>`}</div><small>${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`;
   $("hmDoneStat").innerHTML = `${A.n ? `<div class="racc"><b>${Math.round(A.within10 / A.n * 100)}%</b><span>of storm arrival times landed within 10 minutes<br>(${A.within10} of ${A.n} graded, last 30 days)</span></div>` : ""}${bw}`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${rows.slice(0, 3).map(rc).join("")}
@@ -2472,7 +2544,7 @@ async function loadCouplets(){
 // One grade per storm day, computed by the background job (scripts/scorecard.mjs → reportCard).
 function renderDaily(sc){
   const el = $("daily"), days = sc.daily || [];
-  const GC = {A: "#5fd3c9", B: "#4fb3ff", C: "#ffe066", D: "#ffa500", F: "#c08cff", "–": "#8a9bbd"};
+  const GC = {A: "#5fd3c9", B: "#5fd3c9", C: "#c9d6f5", D: "#c9d6f5", F: "#8e9cbc", "–": "#8a9bbd"};
   const day = iso => new Date(iso + "T18:00:00Z").toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
   const how = `<details class="hm-sx"><summary>How grading works</summary><div>Each storm day (6 AM to 6 AM Central) is graded out of 100. Every graded item scores from −1 (a clear miss) to +1 (spot on), so a miss takes points away and a bullseye adds a lot. A part with nothing to judge is left out.<ul>
     <li><b>Destination (40 pts):</b> how far each of the morning's top 5 was from the nearest tornado (or the nearest severe report on a day with no tornadoes). Within 10 mi is spot on (+1), 25 mi close (+0.6), 50 mi a near miss (+0.2), up to 100 mi −0.4, farther −1. The #1 pick is 60% of this part and the best of the top 5 is 40%, so a bullseye at #1 earns it all and a bust at #1 costs most of it.</li>
