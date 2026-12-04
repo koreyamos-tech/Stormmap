@@ -469,6 +469,9 @@ body.focus.view-home .ans .m{font-size:34px}
 .bw{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}.bw>div{padding:10px;border-radius:12px;background:#ffffff0a;border-top:3px solid var(--c);font-size:13px;line-height:1.4;overflow-wrap:anywhere;min-width:0}
 .bw .k{display:block;font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--c);margin-bottom:5px}.bw b{display:block;font:700 17px/1.2 "Barlow Condensed",sans-serif}.bw small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
 body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
+#torBar{display:none;margin:8px 12px 0;padding:12px 14px;border-radius:14px;background:#ff3b5c24;border:2px solid #ff3b5c;color:var(--ink);font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
+#torBar.on{display:block}#torBar b.h{display:block;font:700 20px/1.15 "Barlow Condensed",sans-serif;color:#ff8fa3;letter-spacing:.02em;margin-bottom:3px}
+#torBar .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#torBar button{min-height:40px;padding:4px 12px;border-radius:10px;border:1px solid #ff3b5c88;background:#121a2e;color:var(--ink);font-weight:700;font-size:13.5px}
 #netBar{display:none;margin:8px 12px 0;padding:10px 12px;border-radius:12px;background:#ff8a1f1f;border:1px solid #ff8a1f88;color:var(--ink);font-size:13.5px;line-height:1.4}
 #netBar.on{display:block}#netBar b{color:#ffb36b}
 .psRes{margin-top:8px;padding:10px;border-radius:10px;background:#ffffff0a;border-left:3px solid #5fd3c9;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
@@ -528,6 +531,7 @@ header .sm{display:none}
   <button id="runBtn" type="button" class="pro-only">Re-rank</button>
 </header>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
+<div id="torBar" role="alert"></div>
 <div id="netBar" role="status"></div>
 <div id="chase" class="pro-only"></div>
 <details id="cpFold" class="fold pro-only" hidden><summary><h3>Flagged storms</h3><span class="sum" id="cpSum"></span></summary><div id="cpFlag"></div></details>
@@ -922,9 +926,13 @@ async function updateVel(force){
   let scans = [], srv = [], og = null;
   const ogSite = "k" + site.id.toLowerCase();
   // Display: NOAA's super-res (250 m) velocity in standard green/red. Scan: IEM's storm-relative velocity (has readable colors).
-  try { const t = await ogTimes(ogSite, "sr_bvel"); if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-V_N); if(!scans.length) scans = t.slice(-1); } } catch {}
+  // Both lookups start together, and the scan for couplets starts the moment its own list arrives: it doesn't wait for NOAA's display layer.
+  const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else velGateDone(); };
+  const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
+  startScan();
+  try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 7000))]); if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-V_N); if(!scans.length) scans = t.slice(-1); } } catch {}
   if(!og) scans = srv;
   const key = site.id + "|" + (og ? "og" : "iem") + "|" + scans.join(",");
   if(key === vKey) return;
@@ -937,7 +945,6 @@ async function updateVel(force){
   vLayers.forEach(l => vmap.removeLayer(l));
   vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key;
   showV();
-  if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; });
 }
 // Read a 256px tile into speeds (NaN = no data / range folded).
 async function velTile(url){
@@ -1250,8 +1257,31 @@ async function loadWatches(){
   setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
 let warnReady = false, lastCouplets = null;
+// Tornado within 50 miles: a tornado warning polygon or a tornado report. Shown at the top of every page.
+function torBar(){
+  const el = $("torBar"), me = homeLoc || userLoc; if(!el) return; if(!me){ el.classList.remove("on"); return; }
+  const now = Date.now(), hits = [], hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  lyr.warn.eachLayer(l => { const f = l.feature, p = f.properties; if(p.phenomena !== "TO") return; const g = f.geometry, polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    let d = Infinity, at = null; if(RankCore.inGeom(me[1], me[0], g)){ d = 0; at = me; }
+    else for(const P of polys){ const r = P[0]; for(let i = 0; i < r.length; i++){ const a = r[i], b = r[(i + 1) % r.length]; for(const fr of [0, 0.5]){ const q = [a[1] + (b[1] - a[1]) * fr, a[0] + (b[0] - a[0]) * fr], k = kmBetween(me, q); if(k < d){ d = k; at = q; } } } }
+    if(d <= 80.5) hits.push({d, at, kind: "warn", end: +new Date(p.polygon_end || p.expire), ll: at}); });
+  for(const f of lsrFeed){ const p = f.properties; if(p.typetext !== "TORNADO" || now - Date.parse(p.valid) > 60*60e3) continue; const ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]], d = kmBetween(me, ll);
+    if(d <= 80.5) hits.push({d, at: ll, ll, kind: "rep", when: Date.parse(p.valid), src: ScanCore.reportSource(p.source), where: lsrCity(p)}); }
+  if(!hits.length){ el.classList.remove("on"); el.innerHTML = ""; return; }
+  hits.sort((a, b) => a.d - b.d); const h = hits[0], mi = Math.round(h.d * 0.621), dir = h.d > 0 ? dirName(brgTo(me, h.at)) : "", w = hits.filter(x => x.kind === "warn").length, r = hits.filter(x => x.kind === "rep").length;
+  const head = h.d === 0 ? "TORNADO WARNING FOR YOUR SPOT" : h.kind === "warn" ? `TORNADO WARNING ${mi} MI ${dir} OF YOU` : `TORNADO REPORTED ${mi} MI ${dir} OF YOU`;
+  const body = h.d === 0 ? `Take shelter now: lowest floor, small interior room, away from windows. In effect until ${hm(h.end)}.`
+    : h.kind === "warn" ? `Not for your spot yet. In effect until ${hm(h.end)}. Know where you'd shelter and be ready to move if a warning is issued for you.`
+    : `${h.src.confirmed ? `Confirmed by ${h.src.label.toLowerCase()}` : "Public report, not yet confirmed"} at ${hm(h.when)}, ${esc(h.where)}. Know where you'd shelter and be ready to move.`;
+  const more = w + r > 1 ? ` <small style="color:var(--mute)">${[w ? `${w} tornado warning${w > 1 ? "s" : ""}` : "", r ? `${r} tornado report${r > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")} within 50 miles.</small>` : "";
+  el.classList.add("on"); el.innerHTML = `<b class="h">${head}</b>${body}${more}<div class="row"><button type="button" data-a="map">Show on map</button>${view !== "home" ? `<button type="button" data-a="home">What should I do?</button>` : ""}</div>`;
+  el.querySelector('[data-a="map"]').addEventListener("click", () => { if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } vStick = Date.now(); map.setView(h.ll, Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+  el.querySelector('[data-a="home"]')?.addEventListener("click", () => setView("home"));
+}
+// Heavy background lookups (terrain, storm history) wait until the first velocity scan is done, so the scan gets the connection first.
+let velGateDone; const velGate = new Promise(r => { velGateDone = r; setTimeout(r, 12000); });
 async function loadWarnings(){
-  const gj = await getJSON(SRC.sbw); warnReady = true;
+  const gj = await getJSON(SRC.sbw); warnReady = true; setTimeout(torBar, 0);
   const now = new Date();
   const feats = gj.features.filter(f => { const p = f.properties;
     return ["TO","SV"].includes(p.phenomena) && p.significance === "W" && !["CAN","EXP"].includes(p.status) && new Date(p.polygon_end || p.expire) > now; });
@@ -1271,7 +1301,7 @@ const trunc = (t, n) => { t = String(t || "").trim(); return t.length > n ? t.sl
 let lsrConf = (() => { try { return localStorage.getItem("tb-lsr-conf") === "1"; } catch { return false; } })();
 async function loadLSR(){
   const gj = await getJSON(SRC.lsr);
-  lsrFeed = gj.features.filter(f => LSR_TYPES[f.properties.typetext]);
+  lsrFeed = gj.features.filter(f => LSR_TYPES[f.properties.typetext]); torBar();
   drawLSR();
 }
 function drawLSR(){
@@ -1647,6 +1677,7 @@ function updateSupercells(){
   renderSupercells();
 }
 async function scFormation(){
+  if(view === "pro") await velGate;
   const Q = 15*60e3, base = Math.floor(Date.now() / Q) * Q, marks = [0, 1, 2, 3, 4].map(i => base - i * Q);
   for(const m of [...scHist.keys()]) if(!marks.includes(m)) scHist.delete(m);
   await Promise.all(marks.filter(m => !scHist.has(m)).map(m => getJSON(`${ATTR}?valid=${new Date(m).toISOString().slice(0, 16)}Z`)
@@ -1747,7 +1778,7 @@ function applyGeo(cands){
   let changed = false; const need = [];
   for(const p of cands){ if(p.geo) continue; const g = geoGet(p.lat, p.lon); if(g){ p.geo = g; changed = true; } else if(!geoCache.has(geoKey(p.lat, p.lon))) need.push(p); }
   if(changed) cands.forEach(p => RankCore.finalize(p));
-  if(need.length && !geoWait){ geoWait = true; Promise.allSettled(need.map(p => geoAt(p.lat, p.lon))).then(() => { geoWait = false; if(lastCands === cands) renderTargets(cands, true); }); }
+  if(need.length && !geoWait){ geoWait = true; (async () => { if(view === "pro") await velGate; for(let i = 0; i < need.length; i += 3) await Promise.allSettled(need.slice(i, i + 3).map(p => geoAt(p.lat, p.lon))); })().then(() => { geoWait = false; if(lastCands === cands) renderTargets(cands, true); }); }
   return changed;
 }
 let scGeoT = null;
@@ -2848,6 +2879,7 @@ function setView(v){
   showAnswer(); setMapMode();
   if(v !== "home" && clockO) setClock(clockO);
   if(v !== "home") renderSupercells();
+  torBar();
   if(v === "home"){ homeCentered = false; renderHome(); } else if(lastCands.length) renderTargets(lastCands, fittedDay === curDay);
 }
 document.querySelectorAll(".views button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));

@@ -118,7 +118,7 @@ export function reportAlerts(lsrs, sub, now = Date.now()) {
   for (const r of lsrs) {
     const t = Date.parse(r.valid); if (!(now - t < 45 * 60e3)) continue;
     const d = km(sub.spot, [r.lat, r.lon]), src = ScanCore.reportSource(r.source), mag = +r.magf || 0, kt = /kt|knot/i.test(r.unit || "") ? mag : mag / 1.15;
-    const tor = r.typetext === "TORNADO" && d <= 40.2;
+    const tor = r.typetext === "TORNADO" && d <= 80.5; // any tornado report within 50 miles
     const big = src.confirmed && d <= 16.1 && ((r.typetext === "HAIL" && mag >= 1.75) || (r.typetext === "TSTM WND GST" && kt >= 61) || r.typetext === "TSTM WND DMG");
     if (!tor && !big) continue;
     const what = r.typetext === "TORNADO" ? "Tornado" : r.typetext === "HAIL" ? `${mag}" hail` : r.typetext === "TSTM WND GST" ? `${Math.round(kt * 1.15)} mph wind gust` : "Wind damage";
@@ -141,6 +141,23 @@ export function supercellAlerts(cells, sub, sent, now = Date.now()) {
       title: `Supercell ${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [c.lat, c.lon]))} of you`,
       body: `${tvs ? "Tornado vortex signature, " : ""}rotation strength ${meso} in a ${c.max_dbz} dBZ core (K${c.nexrad})${c.max_size >= 0.75 ? `, hail to ${c.max_size}"` : ""}, moving ${dirName((c.drct + 180) % 360)} at ${Math.round(c.sknt * 1.15)} mph.` });
   }
+  return out.slice(0, 2);
+}
+
+// A tornado warning within 50 miles that does NOT cover the spot (the ones that do are handled by warningAlerts). Always urgent.
+function nearKm(spot, g) { if (!g) return Infinity; if (inGeom(spot[1], spot[0], g)) return 0;
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : []; let best = Infinity, at = null;
+  for (const P of polys) { const r = P[0]; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length];
+    for (const f of [0, 0.5]) { const q = [a[1] + (b[1] - a[1]) * f, a[0] + (b[0] - a[0]) * f], d = km(spot, q); if (d < best) { best = d; at = q; } } } }
+  return { d: best, at }; }
+export function nearTornadoAlerts(torWarns, sub, mine, now = Date.now()) {
+  if ((sub.prefs || {}).warnings === false || !torWarns?.length) return [];
+  const out = [], mineIds = new Set((mine || []).map(a => a.id));
+  for (const f of torWarns) { const a = f.properties || {}; if (a.event !== "Tornado Warning" || mineIds.has(a.id) || Date.parse(a.ends || a.expires) < now) continue;
+    const n = nearKm(sub.spot, f.geometry); if (!n || n === Infinity || !(n.d > 0) || n.d > 80.5) continue;
+    const obs = /OBSERVED/i.test(((a.parameters || {}).tornadoDetection || [])[0] || "");
+    out.push({ key: `tn:${a.id}`, urgent: true, ttl: 1800, title: `${obs ? "Confirmed tornado" : "Tornado warning"} ${Math.round(n.d * 0.621)} mi ${dirName(bearing(sub.spot, n.at))} of you`,
+      body: `Not for your spot yet. ${a.areaDesc ? `Covers ${String(a.areaDesc).slice(0, 70)}` : "Nearby"} until ${clock(Date.parse(a.ends || a.expires), sub.tz)}. Know where you'd shelter and watch for a warning of your own.` }); }
   return out.slice(0, 2);
 }
 
@@ -341,8 +358,9 @@ async function check(env, kind) {
   if (kind === "slow") list = await repairSubs(env, run, subs);
   if (!list.length) { await beat(env, kind, now); return { subs: 0 }; }
   const sent = (await env.ALERTS.get(SENT[kind], "json")) || {}, vapid = await vapidKeys(env);
-  let cells = [], couplets = null, outlooks = [], lsrs = [];
+  let cells = [], couplets = null, outlooks = [], lsrs = [], torWarns = [];
   if (kind === "fast") {
+    try { torWarns = (await run.json("https://api.weather.gov/alerts/active?event=Tornado%20Warning")).features || []; } catch { }
     // storm cells only when someone needs them (couplet/TVS or supercell alerts, or approach alerts with countdowns off)
     if (list.some(s => s.prefs?.couplets || s.prefs?.supercells || (s.prefs?.timers === false && s.prefs?.approach !== false))) try { cells = await loadCells(run); } catch { }
     if (list.some(s => s.prefs?.reports !== false)) try { lsrs = (await run.json("https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=1", {})).features.map(f => f.properties); } catch { }
@@ -353,7 +371,7 @@ async function check(env, kind) {
   const alerts = kind === "fast" ? await alertsFor(run, list) : new Map();
   const queue = []; let changed = false;
   for (const s of list) {
-    if (kind === "fast") for (const m of [...warningAlerts(alerts.get(s.id) || [], s), ...reportAlerts(lsrs, s, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]);
+    if (kind === "fast") for (const m of [...warningAlerts(alerts.get(s.id) || [], s), ...nearTornadoAlerts(torWarns, s, alerts.get(s.id), now), ...reportAlerts(lsrs, s, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]);
     else for (const m of upgradeAlerts(outlooks, s, sent)) {
       if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else queue.push([s, m]);
     }
