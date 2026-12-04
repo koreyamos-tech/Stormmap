@@ -46,10 +46,12 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
 
   // Freeze Day 1 at the beginning of the day: the first board built on the 1300Z (or later) outlook, 13Z-17Z.
   if (d1 && !d1.none && d1.window?.[0]) {
-    const start = new Date(d1.window[0]).getTime(), key = dateOf(d1.window[0]), hr = new Date(now).getUTCHours();
-    const morning = !d1.issue || Date.parse(d1.issue) >= start + 50 * 60e3; // built on the 13Z outlook, not the overnight one
-    const day = sc.days[key] ||= {};
-    if (!day.d1 && now > start && now < start + 6 * H && hr >= 13 && hr < 17 && morning) { day.d1 = picksFrom(d1, RankCore, now);
+    // The storm day starts at 12Z. (The board's own window starts at the hour it was built, so it can't be used as the day's start.)
+    const hr = new Date(now).getUTCHours(), key = new Date(now).toISOString().slice(0, 10), start = Date.parse(key + "T12:00:00Z");
+    const morning = !d1.issue || Date.parse(d1.issue) >= start + 50 * 60e3; // built on the 13Z outlook (issued about 12:55Z), not the overnight one
+    const fresh = Date.parse(d1.window[0]) >= start && Date.parse(d1.generated || 0) >= start; // today's board, not one left over from before 12Z
+    const day = (hr >= 13 && hr < 17 && morning && fresh) ? (sc.days[key] ||= {}) : {};
+    if (!day.d1 && hr >= 13 && hr < 17 && morning && fresh) { day.d1 = picksFrom(d1, RankCore, now);
       if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false }; lgDirty = true; } delete day.d1.gridF; /* learning samples live in their own file */ console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
   }
 

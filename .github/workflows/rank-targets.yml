@@ -1,7 +1,7 @@
 name: Rank targets
 
-# Every 15 minutes (GitHub often starts these late). Each run stays up ~14 minutes, scanning radar velocity for couplets
-# every 4 minutes, so coverage doesn't depend on the schedule being on time. Results are saved to the `data` branch,
+# Every 15 minutes, but GitHub often starts these about once an hour. Each run stays up ~55 minutes, scanning radar velocity
+# for couplets every 4 minutes, and the next run waits in line behind it, so coverage doesn't depend on the schedule being on time. Results are saved to the `data` branch,
 # not main, so frequent saves don't rebuild the website.
 on:
   schedule:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   rank:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
       - name: Rank targets, update scorecards, scan couplets
         env:
           STORE_DIR: store
-          RUN_MINUTES: "14"
+          RUN_MINUTES: "55"
         run: |
           git -C store config user.name "stormmap-bot"
           git -C store config user.email "stormmap-bot@users.noreply.github.com"
