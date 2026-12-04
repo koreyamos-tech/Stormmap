@@ -434,7 +434,25 @@
   // Scan one radar's storm-relative velocity for couplets, divergence and damaging-wind areas.
   // site {id, lat, lon}; ts = scan time (ISO); getTile(url) -> Float32Array(65536) of speeds or null;
   // cellsAll = [[lat, lon], ...] of tracked 40+ dBZ storms (finds outside storms are dropped as clutter).
-  async function scanCouplets({site, ts, getTile, cellsAll = []}) {
+  // SPC tornado probability (percent) at a point from the Day 1 tornado outlook, or null when there is no outlook to read.
+  function torProbAt(torn, lat, lon) { if (!torn || !torn.features) return null; let v = 0;
+    for (const f of torn.features) { const x = parseFloat(f.properties.LABEL); if (isNaN(x) || !inGeom(lon, lat, f.geometry)) continue; v = Math.max(v, x < 1 ? x * 100 : x); } return v; }
+  // The research odds in torChance() are for hand-analysed supercell mesocyclones. An automatic scan of colour-binned velocity
+  // finds many couplets that are not that, and in its first night this app's flags verified far less often than it claimed.
+  // So the chance is cut back unless the rest of the evidence agrees. Returns the new chance and the reasons it was lowered.
+  //   - always halved: the couplet comes from an automatic scan, not an analyst
+  //   - the tornado environment: SPC's tornado probability at that spot (under 2%: x0.3, 2%: x0.5, 5%: x0.8, 10%+: x1)
+  //   - corroboration: NEXRAD's own storm tracking sees a mesocyclone (5+) or TVS on that storm (x1), a weak one (x0.7), or nothing (x0.4)
+  //   - far from the radar (over 150 km): x0.7
+  function temperCouplet(p, { tp = null, meso = 0, tvs = false, rangeKm = 0 } = {}) {
+    const why = []; let m = 0.5;
+    if (tp == null) m *= 0.7; else if (tp < 2) { m *= 0.3; why.push("SPC has almost no tornado risk here"); } else if (tp < 5) { m *= 0.5; why.push(`the tornado environment is marginal (SPC ${Math.round(tp)}%)`); } else if (tp < 10) { m *= 0.8; }
+    if (tvs || meso >= 5) { /* corroborated */ } else if (meso >= 3) { m *= 0.7; why.push("radar storm tracking shows only a weak mesocyclone"); } else { m *= 0.4; why.push("radar storm tracking shows no mesocyclone on this storm"); }
+    if (rangeKm > 150) { m *= 0.7; why.push("it is far from the radar"); }
+    const odds = p / (1 - p) * m;
+    return { p: Math.min(0.9, odds / (1 + odds)), why, mult: +m.toFixed(3) };
+  }
+  async function scanCouplets({site, ts, getTile, cellsAll = [], envTp = null}) {
     // Tiles at zoom 8 (~0.5 km per pixel) covering 230 km around the radar.
     const Z = 8, N = 256 * 2 ** Z, mx = lon => (lon + 180) / 360 * N, my = lat => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N; };
     const ilon = x => x / N * 360 - 180, ilat = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
@@ -476,7 +494,11 @@
     for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
     // Rank by a research-based tornado chance (see torChance) instead of raw speed.
     for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 2, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1);
-    for(const f of found) if(f.kind === "cyclonic"){ f.raw = f.p; f.p = calCouplet(f.p); }
+    for(const f of found) if(f.kind === "cyclonic"){ const la = site.lat + f.y / 111.2, lo = site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180));
+      const near = cellsAll.map(c => [c, kmBetween([la, lo], [c[0], c[1]])]).filter(x => x[1] < 12).sort((a, b) => ((b[0][5] ? 99 : b[0][4] || 0) - (a[0][5] ? 99 : a[0][4] || 0)))[0];
+      let tp = null; try { tp = envTp ? envTp(la, lo) : null; } catch { }
+      const t = temperCouplet(f.p, { tp, meso: near ? near[0][4] || 0 : 0, tvs: !!(near && near[0][5]), rangeKm: f.r });
+      f.research = f.p; f.lowered = t.why; f.raw = t.p; f.p = calCouplet(t.p); }
     const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
     found.sort((a, b) => rank(b) - rank(a));
     // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
@@ -485,7 +507,7 @@
     const keep = [];
     for(const f of found){
       if(!inStorm(f)) continue;
-      if(f.kind === "cyclonic"){ if(f.raw < 0.08) continue; }
+      if(f.kind === "cyclonic"){ if(f.raw < 0.03 && f.vrot < 35) continue; } // weak rotation with almost no tornado chance isn't worth listing
       else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
       else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
       if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
@@ -579,5 +601,5 @@
     return out;
   }
 
-  return {setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {torProbAt, temperCouplet, setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

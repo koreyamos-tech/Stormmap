@@ -67,8 +67,8 @@ export function fitTor(sc) {
   return { n: picks.length, expected: +E.toFixed(2), hits: Hh, mul: +mul.toFixed(3), active: picks.length >= 30 && Math.abs(mul - 1) >= 0.05, need: 30 };
 }
 export function fitCouplet(cp) {
-  const tr = (cp?.tracks || []).filter(t => t.final && typeof t.hit === "boolean"), M = 25;
-  const EDG = [0.08, 0.15, 0.25, 0.33, 0.5, 0.7, 1.01];
+  const tr = (cp?.tracks || []).filter(t => t.v === 2 && t.final && typeof t.hit === "boolean"), M = 25; // only couplets scored with the current (tempered) formula
+  const EDG = [0.03, 0.08, 0.15, 0.25, 0.33, 0.5, 0.7, 1.01];
   let bins = []; for (let i = 0; i + 1 < EDG.length; i++) { const g = tr.filter(t => { const r = t.rawMax ?? t.pmax; return r >= EDG[i] && r < EDG[i + 1]; }); if (!g.length) continue;
     const avg = g.reduce((s, t) => s + (t.rawMax ?? t.pmax), 0) / g.length, hits = g.filter(t => t.hit).length;
     bins.push({ lo: EDG[i], hi: Math.min(1, EDG[i + 1]), n: g.length, hits, avg, cal: clamp((hits + M * avg) / (g.length + M), avg * 0.5, Math.min(0.9, avg * 1.5)), wt: g.length + M }); }

@@ -667,7 +667,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204q"></script>
+<script src="rank-core.js?v=20261205a"></script>
 <script src="scan-core.js?v=20261204f"></script>
 <script>
 {
@@ -1034,7 +1034,7 @@ async function scanVelocity(site, ts){
   $("aoiList").className = "empty"; $("aoiList").textContent = `Scanning K${site.id} velocity…`; if(!aoiItems.length) $("aoiSum").textContent = "scanning…";
   if(!cellsAll.length) await loadCells().catch(() => {});
   // a newer scan (the map moved to another radar) makes this one stop downloading tiles and drop its result
-  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? velTile(url) : Promise.resolve(null), cellsAll});
+  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? velTile(url) : Promise.resolve(null), cellsAll, envTp: (la, lo) => outlooks[1]?.torn ? RankCore.torProbAt(outlooks[1].torn, la, lo) : null});
   if(aoiKey !== key || vWant !== site.id) return;
   const towns = await townsReady;
   // remember which circle's description is open, so the refresh can put it back
@@ -1058,7 +1058,7 @@ async function scanVelocity(site, ts){
       title = pc >= 50 ? "High tornado chance" : pc >= 30 ? "Tornado possible" : pc >= 15 ? "Rotation, low tornado chance" : "Rotation, tornado unlikely";
       f.pill = `~${o10(pc)}`;
       why = `Cyclonic couplet: ${vBin(-f.inV)} inbound next to ${vBin(f.outV)} outbound, about ${mi} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity (${tight ? "tight" : "broad"}). ` +
-        `In SPC's records of thousands of similar radar circulations, roughly ${Math.max(1, Math.round(pc))}% of circulations like this produced a tornado. ` + beam + warnTxt + ctx +
+        `Research on hand-analysed circulations like this gives about ${Math.max(1, Math.round((f.research ?? f.p) * 100))}%. ${f.lowered ? `This app shows ${pc < 1 ? "under 1" : pc}%: every automatic find is halved${f.lowered.length ? `, and this one is cut further because ${f.lowered.join(", and ")}` : ""}. ` : ""}` + beam + warnTxt + ctx +
         (f.lop ? " Low confidence: one side is much stronger than the other, which can be a data error. Check that it holds for a few scans." : "");
       if(f.lop) title = "Possible " + title.toLowerCase();
     } else if(f.kind === "anticyclonic"){
@@ -1170,7 +1170,7 @@ function renderFlags(){
     const pct = Math.round((tr.now.p || tr.pmax) * 100);
     return {site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, pct, vrot: tr.now.vrot || tr.vrotMax, ft: tr.now.ft, km: tr.now.km, place: tr.place,
       title: pct >= 50 ? "High tornado chance" : "Tornado possible", warn: warnAt([tr.now.lat, tr.now.lon]), when: fmtTime(new Date(tr.last)),
-      why: `Cyclonic couplet seen on ${tr.sightings} radar scan${tr.sightings === 1 ? "" : "s"} since ${fmtTime(new Date(tr.first))}, with up to ${tr.vrotMax} kt of rotation. In SPC's records of thousands of similar radar circulations, about ${Math.round(tr.pmax * 100)}% produced a tornado.`}; });
+      why: `Cyclonic couplet seen on ${tr.sightings} radar scan${tr.sightings === 1 ? "" : "s"} since ${fmtTime(new Date(tr.first))}, with up to ${tr.vrotMax} kt of rotation. The ${Math.round(tr.pmax * 100)}% is already cut back from the research figure for being an automatic find, and for the tornado environment and whether radar storm tracking shows a mesocyclone there.`}; });
   liveFlags = liveFlags.filter(f => Date.now() - f.seen < 12*60e3);
   const pick = []; for(const c of [...liveFlags, ...recent].sort((a, b) => b.pct - a.pct)) if(pick.length < 2 && pick.every(q => kmBetween([q.lat, q.lon], [c.lat, c.lon]) > 10)) pick.push(c);
   // plus the nearest supercell that formed in the last 30 minutes (within ~250 mi of your spot)
@@ -1708,7 +1708,7 @@ async function loadCells(){
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const kept = [];
   cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); cellsReady = true; cellsAt = Date.now(); // everything, for the Beginner page
-  cellsAll = gj.features.filter(f => f.properties.max_dbz >= 40).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
+  cellsAll = gj.features.filter(f => f.properties.max_dbz >= 40).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0], f.properties.drct, f.properties.sknt, parseInt(f.properties.meso) || 0, f.properties.tvs && f.properties.tvs !== "NONE" ? 1 : 0]);
   for(const f of gj.features){ const p = f.properties, [lon, lat] = f.geometry.coordinates;
     // Radar mesocyclone strength runs 1-25; 1-2 are weak, noisy circulations. Keep 5+, or 3-4 inside a 50+ dBZ core.
     const mN = parseInt(p.meso) || 0, meso = mN >= 5 || (mN >= 3 && p.max_dbz >= 50), tvs = p.tvs && p.tvs !== "NONE";

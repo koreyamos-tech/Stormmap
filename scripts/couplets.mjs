@@ -34,7 +34,9 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
   } catch (e) { console.log(`[couplets] storm cells unavailable: ${e.message}`); cellsGj = null; }
   if (cellsGj && net) {
     const cells = cellsGj.features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
-    const cellsAll = cells.filter(c => c.max_dbz >= 40).map(c => [c.lat, c.lon, c.drct, c.sknt]);
+    const cellsAll = cells.filter(c => c.max_dbz >= 40).map(c => [c.lat, c.lon, c.drct, c.sknt, parseInt(c.meso) || 0, c.tvs && c.tvs !== "NONE" ? 1 : 0]);
+    let torn = null; try { torn = await getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson"); } catch { }
+    const envTp = (lat, lon) => RankCore.torProbAt(torn, lat, lon);
     const score = new Map();
     for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
     const sites = new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }]));
@@ -52,10 +54,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       const limited = async url => { while (active >= 6) await new Promise(r => waiters.push(r)); active++;
         try { return await getTile(url); } finally { active--; waiters.shift()?.(); } };
       let keep = [];
-      try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
+      try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll, envTp }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
       const t = Date.parse(ts);
       for (const f of keep) {
-        if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.08)) continue;
+        if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.03)) continue;
         found++;
         // Storm motion from the nearest tracked cell (km/h toward east, north).
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
@@ -76,7 +78,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
           if (det.raw > (best.rawMax ?? 0)) best.rawMax = det.raw;
         } else {
           const pl = RankCore.describePlace(towns, det.lat, det.lon);
-          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, vrotMax: det.vrot, mv, path: [det] });
+          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, v: 2, vrotMax: det.vrot, mv, path: [det] }); // v 2: chances tempered by environment and storm-tracking corroboration
         }
       }
     }
