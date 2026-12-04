@@ -502,6 +502,14 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 .leaflet-popup-content [data-circ]{min-height:36px;padding:4px 10px;border-radius:8px;border:1px solid #2f3f63;background:#121a2e;color:#eef3ff;font-weight:700;font-size:12.5px}
 #lockNote{margin:8px 0 2px;padding:9px 11px;border-radius:11px;background:#ffffff0a;border:1px solid var(--line);font-size:13px;line-height:1.4;color:var(--mute);display:none;overflow-wrap:anywhere}
 #lockNote.on{display:block}#lockNote b{color:var(--ink)}#lockNote button{display:block;margin-top:7px;min-height:40px;padding:4px 14px;border-radius:10px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:13.5px}
+#fbBtn{display:block;width:calc(100% - 24px);margin:14px 12px 6px;min-height:52px;border-radius:14px;border:1px solid #4fb3ff88;background:#4fb3ff1a;color:var(--ink);font-weight:700;font-size:15px;padding:8px 14px}
+#fbBtn small{display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px}
+#fb{position:fixed;inset:0;z-index:3000;background:#060a14e6;display:flex;align-items:center;justify-content:center;padding:16px}
+#fb .box{max-width:460px;width:100%;background:var(--card,#141e34);border:1px solid var(--line);border-radius:18px;padding:20px 18px 16px;max-height:92vh;overflow:auto}
+#fb h3{font:700 24px/1.15 "Barlow Condensed",sans-serif;margin:0 0 6px}#fb p{font-size:14px;line-height:1.45;margin:0 0 10px;color:var(--mute)}
+#fb textarea,#fb input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line);background:#0f1729;color:var(--ink);font:16px/1.4 Barlow,sans-serif;padding:10px 12px;margin-bottom:10px}#fb textarea{min-height:130px;resize:vertical}
+#fb .row{display:flex;gap:10px}#fb button{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:15px}#fb button.go{background:#4fb3ff;color:#08111f;border-color:#4fb3ff}
+#fb .msg{font-size:13.5px;color:#ffb36b;min-height:18px;margin:0 0 8px}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -562,6 +570,7 @@ header .sm{display:none}
       <div id="hmReports" class="v2-only"></div>
       <div id="hmReady" class="v2-only"></div>
       <div id="hmLearn"></div>
+      <button type="button" class="fbGo" style="display:block;width:100%;margin:14px 0 6px;min-height:52px;border-radius:14px;border:1px solid #4fb3ff88;background:#4fb3ff1a;color:var(--ink);font-weight:700;font-size:15px;padding:8px 14px" onclick="document.getElementById('fbBtn').click()">Send feedback<small style="display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px">Tell me what's broken, confusing or missing. Please help me make this better.</small></button>
       <button type="button" class="modeSw" data-go="pro">Switch to Advanced mode<small>Targets, radar tools and couplets for chasers and photographers</small></button>
     </section>
     <div id="phSunset" class="photo-only"></div>
@@ -596,6 +605,7 @@ header .sm{display:none}
       Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. Live NEXRAD reflectivity around each target (discrete cores vs. clustered or linear rain) feeds the chase score, counting for more as the peak hour gets closer. Tornado odds are my own estimate: SPC's tornado probability adjusted by the HRRR significant tornado parameter and live radar, with the EF-scale split scaled to STP. NWS warnings always come first.
       Advanced ranks targets by chase score (weather only), and the scorecard grades the morning top 5 by that same score. Photo scores live on the Photo page and play no part in grading. Photo scores and supercell photo ratings also weigh the ground within about 6 miles: tree cover, cropland, rangeland, towns and water from Esri's Sentinel-2 10 m land-cover map (made from satellite imagery), and hills from the Copernicus elevation model. Supercells: NEXRAD storm tracking (mesocyclone strength 5+ in a 50+ dBZ core, or a TVS, within 140 mi of the radar); when each one formed is traced back through storm-tracking snapshots from the last hour. Storm reports are NWS Local Storm Reports; ✓ marks reports from trained spotters, chasers, emergency managers, police, NWS staff and weather stations. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
     </details>
+    <button type="button" id="fbBtn" class="pro-only">Send feedback<small>Tell me what's broken, confusing or missing. Please help me make this better.</small></button>
     <button type="button" class="modeSw pro-only" data-go="home">Switch to Beginner mode<small>Plain-language storm info for your home</small></button>
   </aside>
 </div>
@@ -3037,6 +3047,24 @@ async function renderAlerts(busy){
   }
 }
 alertsReady.then(() => renderAlerts());
+// Send feedback: a short note saved on the alerts server for the app's owner to read. No location is sent.
+$("fbBtn").addEventListener("click", () => {
+  if($("fb")) return; const el = document.createElement("div"); el.id = "fb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
+  el.innerHTML = `<div class="box"><h3>Send feedback</h3><p>What's broken, confusing or missing? Please help me make this better. Your note goes to the person who built this app. It includes which page you were on and your device type, not your location.</p>
+    <textarea maxlength="2000" placeholder="For example: the timer said 4:20 but the storm got here at 4:05…" aria-label="Your feedback"></textarea>
+    <input type="text" maxlength="120" placeholder="Email or name if you'd like a reply (optional)" aria-label="Contact, optional">
+    <div class="msg" role="status"></div><div class="row"><button type="button" data-a="x">Cancel</button><button type="button" class="go" data-a="send">Send</button></div></div>`;
+  document.body.appendChild(el); const ta = el.querySelector("textarea"), msg = el.querySelector(".msg"), go = el.querySelector(".go"); ta.focus();
+  el.addEventListener("click", async e => { const a = e.target.dataset?.a; if(a === "x" || e.target === el) return el.remove(); if(a !== "send") return;
+    const text = ta.value.trim(); if(text.length < 3){ msg.textContent = "Type a few words first."; return; }
+    go.disabled = true; go.textContent = "Sending…"; msg.textContent = "";
+    try { await alertsReady; if(!alertWorker) throw new Error("no server");
+      const dev = /iPhone|iPad/.test(navigator.userAgent) ? "iPhone/iPad" : /Android/.test(navigator.userAgent) ? "Android" : "computer";
+      const r = await postJSON(alertWorker + "/feedback", {text, contact: el.querySelector("input").value, page: view, device: dev + (STANDALONE ? ", installed" : ", browser")});
+      if(!r.ok) throw new Error(r.error || "failed");
+      el.querySelector(".box").innerHTML = `<h3>Thank you</h3><p>Got it. Notes like this are how the app gets better.</p><div class="row"><button type="button" class="go" data-a="x">Close</button></div>`;
+    } catch(err){ go.disabled = false; go.textContent = "Send"; msg.textContent = /full/.test(err.message) ? "The feedback box is full for today. Please try again tomorrow." : "Couldn't send right now. Check your signal and try again; your note is still here."; } });
+});
 // First visit: three short screens, so nobody has to guess what a map tap does.
 (function intro(){
   let seen = true; try { seen = localStorage.getItem("tb-intro") === "1"; } catch {}

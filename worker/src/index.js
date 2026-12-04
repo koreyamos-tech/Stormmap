@@ -19,6 +19,7 @@ import { generateVapid, sendPush } from "./webpush.js";
 import ScanCore from "../../scan-core.js";
 
 const SITE = "https://koreyamos-tech.github.io/Stormmap/";
+const FB_KEY_HASH = "e135817c6109aae8f14bc24218ad9cac8c07d049f62d42a9454dc93dd85abeb3";
 const ORIGINS = ["https://koreyamos-tech.github.io"];
 const UA = { "User-Agent": "Target Board alerts (github.com/koreyamos-tech/Stormmap)", Accept: "application/geo+json, application/json" };
 const DATA = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/data/data/";
@@ -400,6 +401,14 @@ const ageMin = t => t ? Math.round((Date.now() - t) / 60e3) : null;
 async function handle(req, env, ctx) {
   const url = new URL(req.url), origin = req.headers.get("Origin") || "";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
+  // The owner's private reading page: /feedback?key=... (only the key's SHA-256 is stored here, so the code can stay public).
+  if (url.pathname === "/feedback" && req.method === "GET") {
+    const key = url.searchParams.get("key") || "", hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map(x => x.toString(16).padStart(2, "0")).join("");
+    if (hex !== FB_KEY_HASH) return new Response("Not found", { status: 404 });
+    const fb = (await env.ALERTS.get("fb", "json")) || { items: [] }, e = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const rows = [...fb.items].reverse().map(i => `<div class="i"><small>${new Date(i.at).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${e(i.page || "?")} page · ${e(i.device || "")}${i.contact ? ` · reply to: ${e(i.contact)}` : ""}</small><p>${e(i.text)}</p></div>`).join("");
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Target Board feedback</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1020;color:#eef3ff;margin:0;padding:18px;max-width:720px}h1{font-size:22px}.i{border:1px solid #233150;border-radius:12px;padding:10px 14px;margin:10px 0;background:#141e34}.i p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}small{color:#94a3c4}</style><h1>Target Board feedback (${fb.items.length})</h1>${rows || "<p>Nothing yet.</p>"}`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+  }
   if (url.pathname === "/vapid") return json({ publicKey: (await vapidKeys(env)).publicKey }, 200, origin);
   if (url.pathname === "/scan" && req.method === "GET") { // diagnostics: the radar timeline for any spot (no personal data); cached 60 s
     const lat = +(+url.searchParams.get("lat")).toFixed(2), lon = +(+url.searchParams.get("lon")).toFixed(2), now = Date.now();
@@ -418,6 +427,16 @@ async function handle(req, env, ctx) {
     return json({ ok: true, phones: Object.keys(subs).length, lastChecks: { warningsMin: ageMin(hb.fast), countdownsMin: ageMin(hb.timer), outlooksMin: ageMin(hb.slow) }, lastError: hb.err ? { kind: hb.err.kind, min: ageMin(hb.err.at) } : null }, 200, origin); }
   if (req.method !== "POST") return json({ error: "not found" }, 404, origin);
   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400, origin); }
+  // Feedback from testers: saved in one KV record (newest 300), at most 100 a day so it can never crowd out the alert records.
+  if (url.pathname === "/feedback") {
+    const text = String(b.text || "").trim().slice(0, 2000); if (text.length < 3) return json({ error: "empty" }, 400, origin);
+    const fb = (await env.ALERTS.get("fb", "json")) || { day: "", n: 0, items: [] }, day = new Date().toISOString().slice(0, 10);
+    if (fb.day !== day) { fb.day = day; fb.n = 0; }
+    if (fb.n >= 100) return json({ error: "full" }, 429, origin);
+    fb.n++; fb.items.push({ at: Date.now(), text, page: String(b.page || "").slice(0, 12), device: String(b.device || "").slice(0, 60), contact: String(b.contact || "").trim().slice(0, 120) });
+    fb.items = fb.items.slice(-300); await env.ALERTS.put("fb", JSON.stringify(fb));
+    return json({ ok: true }, 200, origin);
+  }
   const sub = b.subscription, endpoint = sub?.endpoint || b.endpoint;
   let host = ""; try { host = new URL(endpoint).hostname; } catch { }
   if (!endpoint || !/^https:\/\//.test(endpoint) || !PUSH_HOSTS.test(host)) return json({ error: "missing or unsupported subscription" }, 400, origin);
