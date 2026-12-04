@@ -4,14 +4,15 @@
 //   - NWS warnings and watches (tornado, severe thunderstorm, flash flood)                      [Beginner, on by default]
 //   - every other NWS warning (flood, winter, heat, wind, fire, hurricane...) in plain words      [Beginner, on by default]
 //   - a strong storm heading for the spot (NEXRAD storm tracking), with an arrival time           [only if storm countdowns are off]
-//   - high-chance couplets (3/10+) or a TVS within 60 miles (from the app's own couplet log)       [Advanced, opt-in]
+//   - high-chance couplets (30%+) or a TVS within 60 miles (from the app's own couplet log)       [Advanced, opt-in]
 // and every 15 minutes for SPC upgrades at the spot (today, tomorrow, day 3)                      [Advanced, opt-in]
 // On the odd minutes, a separate check reads the live radar along the storm path through each spot (scan-core.js,
 // the same engine as the app's timers) for storm countdowns: "storm reaches you in ~10 min", "storm has passed /
 // all clear". It runs on its own so it can never slow down or break the warnings check.        [Beginner, on by default]
 // Each alert goes out once per phone. Phones that uninstall or block notifications are dropped automatically.
 //
-// KV keys: "vapid" (server push identity, made on first use), "subs" (all sign-ups), "sent" (what's been sent, 2 days).
+// KV keys: "vapid" (server push identity), "subs" (all sign-ups, read by the crons), "sub:<id>" (each phone's own record, the
+// source of truth), "sent" / "sentS" / "sentT" (what each kind of check has sent, 2 days), "hb" (when each check last ran).
 import { generateVapid, sendPush } from "./webpush.js";
 import ScanCore from "../../scan-core.js";
 
@@ -20,7 +21,7 @@ const ORIGINS = ["https://koreyamos-tech.github.io"];
 const UA = { "User-Agent": "Target Board alerts (github.com/koreyamos-tech/Stormmap)", Accept: "application/geo+json, application/json" };
 const DATA = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/data/data/";
 const OUT = "https://www.spc.noaa.gov/products/outlook/";
-const MAX_SUBS = 2000;
+const MAX_SUBS = 200; // free plan: about 40 pushes per 2-minute run; raise with Workers Paid
 const H = 3600e3;
 
 // ---------- small helpers ----------
@@ -107,14 +108,14 @@ export function approachAlerts(cells, sub, now = Date.now()) {
   return out.slice(0, 1);
 }
 
-// Advanced: couplets the app logged with a 3/10+ tornado chance (last seen within 12 min), or a TVS, within 60 miles.
+// Advanced: couplets the app logged with a 30%+ tornado chance (last seen within 12 min), or a TVS, within 60 miles.
 export function coupletAlerts(couplets, cells, sub, now = Date.now()) {
   if (!(sub.prefs || {}).couplets) return [];
   const out = [];
   for (const tr of couplets?.recent || []) {
     if (tr.pmax < 0.3 || now - Date.parse(tr.last) > 12 * 60e3) continue;
     const d = km(sub.spot, [tr.lat, tr.lon]); if (d > 97) continue;
-    out.push({ key: `c:${tr.id}`, urgent: false, ttl: 1200, title: `Couplet: ~${Math.round(tr.pmax * 100) / 10}/10 tornado chance`,
+    out.push({ key: `c:${tr.id}`, urgent: false, ttl: 1200, title: `Couplet: ~${Math.round(tr.pmax * 100)}% tornado chance`,
       body: `Near ${tr.place}, ${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [tr.lat, tr.lon]))} of your spot. ${tr.vrotMax} kt rotation.` });
   }
   for (const c of cells) {
@@ -145,143 +146,243 @@ export function upgradeAlerts(outlooks, sub, sent) {
 
 // Storm countdowns from the radar timeline (scan-core.js): a storm ~10 minutes out, and when one has just passed.
 const dur = ms => { const m = Math.round(ms / 60e3); return m >= 90 ? `${Math.round(m / 60)} hr` : m >= 60 ? `1 hr ${m - 60} min` : `${Math.max(1, m)} min`; };
-export function timerAlerts(res, sub, cells, sent, now = Date.now()) {
-  if (!res || res.slow || res.error || (sub.prefs || {}).timers === false) return []; // never alert off a failed radar read
+// warnings: the NWS alerts at the spot right now (array), or null if they couldn't be checked. Only needed for the "passed" message.
+export function timerAlerts(res, sub, cells, sent, now = Date.now(), warnings = []) {
+  if (!res || res.slow || res.error || (sub.prefs || {}).timers === false) return []; // never alert off a failed or stale radar read
   const out = [], tz = sub.tz;
-  const recent = (prefix, win) => Object.entries(sent).some(([k, v]) => k.startsWith(prefix) && k.endsWith(":" + sub.id) && now - v.at < win);
+  const last = prefix => Object.entries(sent).filter(([k]) => k.startsWith(prefix) && k.endsWith(":" + sub.id)).map(([, v]) => v).sort((a, b) => b.at - a.at)[0];
   const say = sg => { const d = ScanCore.dangers(sg, res.kmh, cells); return d[0][0] >= 45 ? d[0][2] : d.some(x => x[1] === "rain") ? "Heavy rain and lightning" : "Lightning"; };
   if (!res.over && res.next && res.next.maxDbz >= 45) {
-    const m = (res.next.arrive - now) / 60e3;
-    if (m >= 3 && m <= 13 && !recent("tm:a:", 25 * 60e3)) {
-      const d = ScanCore.dangers(res.next, res.kmh, cells);
-      out.push({ key: `tm:a:${Math.round(res.next.arrive / 900e3)}`, urgent: d[0][0] >= 65, ttl: 900, title: `Storm reaches you in ~${Math.max(1, Math.round(m))} min`,
+    const m = (res.next.arrive - now) / 60e3, d = ScanCore.dangers(res.next, res.kmh, cells), prev = last("tm:a:");
+    // one alert per storm: a new one only if it's a different storm (arrives 20+ min after the last one alerted) or a more dangerous one
+    const fresh = !prev || now - prev.at > 25 * 60e3 || Math.abs(res.next.arrive - (prev.arrive || 0)) > 20 * 60e3 || d[0][0] > (prev.rank || 0) + 10;
+    if (m >= 3 && m <= 13 && fresh)
+      out.push({ key: `tm:a:${Math.round(res.next.arrive / 900e3)}`, urgent: d[0][0] >= 65, ttl: 900, arrive: Math.round(res.next.arrive), rank: d[0][0], title: `Storm reaches you in ~${Math.max(1, Math.round(m))} min`,
         body: `${say(res.next)}. Around ${clock(res.next.arrive, tz)}, lasting about ${dur(res.next.dur)}${res.next.open ? "+" : ""}. Head inside before it gets there.` });
-    }
   }
-  const ago = res.passed ? now - res.passed.at : null;
-  if (res.passed && res.passed.maxDbz >= 45 && ago >= 60e3 && ago <= 10 * 60e3 && !recent("tm:p:", 25 * 60e3)) {
+  const ago = res.passed ? now - res.passed.at : null, prevP = last("tm:p:");
+  if (res.passed && res.passed.maxDbz >= 45 && ago >= 60e3 && ago <= 10 * 60e3 && !(prevP && now - prevP.at < 25 * 60e3)) {
     const nx = res.next && res.next.arrive - now < 3 * H ? res.next : null, key = `tm:p:${Math.round(res.passed.at / 900e3)}`;
-    out.push(nx ? { key, urgent: false, ttl: 1800, title: "Storm has passed", body: `Next storm in ~${dur(nx.arrive - now)} (about ${clock(nx.arrive, tz)}): ${say(nx).toLowerCase()}.` }
-      : { key, urgent: false, ttl: 1800, title: "All clear", body: `The storm has passed. Radar shows nothing else headed your way for the next ${Math.max(1, Math.round(res.horizon / H))} hours.` });
+    const warn = (warnings || []).find(a => /Warning$/.test(a.event) && !/Marine|Gale|Small Craft/i.test(a.event));
+    // receipt: what the arrival alert said vs when the radar first had it overhead
+    const arr = last("tm:a:"), hit = last("tm:h:"), receipt = arr && arr.arrive && hit && hit.actual && Math.abs(hit.actual - arr.arrive) < 60 * 60e3 && now - arr.at < 3 * H
+      ? ` We said it would arrive ${clock(arr.arrive, tz)}; it got here ${clock(hit.actual, tz)}.` : "";
+    let title, body;
+    if (warn) { title = "Storm has passed"; body = `A ${warn.event} is still in effect${warn.ends || warn.expires ? ` until ${clock(Date.parse(warn.ends || warn.expires), tz)}` : ""}, so stay alert.${receipt}`; }
+    else if (nx) { title = "Storm has passed"; body = `Next storm in ~${dur(nx.arrive - now)} (about ${clock(nx.arrive, tz)}): ${say(nx).toLowerCase()}.${receipt}`; }
+    else if (warnings == null) { title = "Storm has passed"; body = `Radar shows nothing else lined up toward you right now, but warnings couldn't be checked, so stay alert.${receipt}`; }
+    else { title = "All clear"; body = `The storm has passed and no warnings are in effect. Radar shows nothing else lined up toward you right now.${receipt}`; }
+    out.push({ key, urgent: false, ttl: 1800, title, body });
   }
   return out;
 }
 let LUT = null;
-const fetchBytes = async (url, range) => { const r = await fetch(url, { headers: { "User-Agent": UA["User-Agent"], ...(range ? { Range: range } : {}) }, cf: { cacheTtl: 60 } });
+const fetchBytes = async (url, range) => { const r = await fetch(url, { headers: { "User-Agent": UA["User-Agent"], ...(range ? { Range: range } : {}) }, cf: { cacheTtl: 60 }, signal: AbortSignal.timeout(10000) });
   if (!r.ok && r.status !== 206) throw new Error(`radar ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
 const inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
-async function radarReader(now) { if (!LUT) LUT = ScanCore.paletteLUT(await fetchBytes(ScanCore.PALETTE, "bytes=0-4095"));
-  return ScanCore.radarReader({ fetchBytes: u => fetchBytes(u), inflate, lut: LUT, z: 8, stamp: Math.floor(now / 300000) }); }
-const radarTime = async now => { try { return Date.parse((await getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json", {})).meta.valid) || now; } catch { return now; } };
-const loadCells = async () => (await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson")).features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+async function radarReader(run, now) { if (!LUT) { run.n++; LUT = ScanCore.paletteLUT(await fetchBytes(ScanCore.PALETTE, "bytes=0-4095")); }
+  return ScanCore.radarReader({ fetchBytes: u => { run.n++; return fetchBytes(u); }, inflate, lut: LUT, z: 8, stamp: Math.floor(now / 300000) }); }
+// The radar picture's own time, or null if it can't be read or is more than 12 minutes old (stale radar = unknown, never "clear").
+const radarTime = async (run, now) => { try { const t = Date.parse((await run.json("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json", {})).meta.valid);
+  return t && now - t < 12 * 60e3 ? Math.min(t, now) : null; } catch { return null; } };
+const loadCells = async run => (await run.json("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson")).features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
 
-async function deliver(s, m, sent, vapid, now) {
-  const k = `${m.key}:${s.id}`; if (sent[k]) return 0;
-  sent[k] = { at: now };
-  return sendPush(s.sub, { title: m.title, body: m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
-    { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) }).catch(() => 0);
+// ---------- delivery ----------
+// Free plan: 50 outside fetches per run. Each run counts its own; pushes that don't fit go out on the next run (2 min), most urgent first.
+const BUDGET = 45;
+const io = () => { const run = { n: 0 }; run.json = (url, headers = UA) => { run.n++; return getJSON(url, headers); }; return run; };
+// A push counts as sent only when the push service accepts it. Failures are retried on later runs, up to 3 tries.
+async function sendAll(run, queue, sent, vapid, now) {
+  queue.sort((a, b) => (b[1].urgent ? 1 : 0) - (a[1].urgent ? 1 : 0));
+  let pushed = 0, changed = false, deferred = 0; const gone = new Set();
+  for (const [s, m] of queue) {
+    if (gone.has(s.id)) continue;
+    const k = `${m.key}:${s.id}`, rec = sent[k];
+    if (rec && (rec.ok || rec.tries === undefined || rec.tries >= 3)) continue; // sent, recorded the old way, or tried 3 times
+    if (run.n + 1 > BUDGET) { deferred++; continue; }
+    run.n++;
+    const st = await sendPush(s.sub, { title: m.title, body: m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
+      { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0);
+    changed = true;
+    if (st === 404 || st === 410) { gone.add(s.id); continue; }
+    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}) }; }
+    else sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1 };
+  }
+  return { pushed, changed, deferred, gone: [...gone] };
 }
+// Each kind of check keeps its own "sent" list, so two checks never overwrite each other's record.
+const SENT = { fast: "sent", slow: "sentS", timer: "sentT" };
+async function saveSent(env, kind, sent, now) {
+  for (const [k, v] of Object.entries(sent)) if (now - v.at > (k.startsWith("r:") ? 96 : 48) * H) delete sent[k];
+  await env.ALERTS.put(SENT[kind], JSON.stringify(sent));
+}
+// Phones whose push subscription is gone: removed from the list (re-read just before writing) and their own record deleted.
+async function dropSubs(env, ids) {
+  if (!ids.length) return;
+  const fresh = (await env.ALERTS.get("subs", "json")) || {}; for (const id of ids) delete fresh[id];
+  await env.ALERTS.put("subs", JSON.stringify(fresh)); for (const id of ids) await env.ALERTS.delete("sub:" + id);
+}
+// Heartbeat: when each check last finished (read by GET / and the app). Written at most every 10 min (fast) or 30 min (others).
+async function beat(env, kind, now, err) {
+  const hb = (await env.ALERTS.get("hb", "json")) || {};
+  if (!err && now - (hb[kind] || 0) < (kind === "fast" ? 10 : 30) * 60e3) return;
+  if (err) hb.err = { kind, at: now, msg: String(err).slice(0, 200) }; else hb[kind] = now;
+  await env.ALERTS.put("hb", JSON.stringify(hb));
+}
+
+// ---------- NWS alerts for every phone ----------
+// One lookup per state, matched to each phone here (warning polygons by point, everything else by the phone's NWS zones).
+// Phones signed up before zones were saved fall back to a lookup at their point. null = couldn't reach the NWS.
+const pkey = spot => spot.map(x => x.toFixed(2)).join(",");
+const covers = (f, s) => f.geometry ? inGeom(s.spot[1], s.spot[0], f.geometry) : (f.properties.geocode?.UGC || []).some(u => s.zones.includes(u));
+async function alertsFor(run, list) {
+  const byState = new Map(), byPoint = new Map(), out = new Map();
+  for (const s of list) { if (s.state && s.zones?.length) byState.set(s.state, null); else byPoint.set(pkey(s.spot), null); }
+  await Promise.all([...byState.keys()].map(async st => { try { byState.set(st, (await run.json(`https://api.weather.gov/alerts/active?area=${st}`)).features); } catch { byState.set(st, null); } }));
+  await Promise.all([...byPoint.keys()].map(async k => { try { byPoint.set(k, (await run.json(`https://api.weather.gov/alerts/active?point=${k}`)).features.map(f => f.properties)); } catch { byPoint.set(k, null); } }));
+  for (const s of list) {
+    if (s.state && s.zones?.length) { const f = byState.get(s.state); out.set(s.id, f == null ? null : f.filter(x => covers(x, s)).map(x => x.properties)); }
+    else out.set(s.id, byPoint.get(pkey(s.spot)));
+  }
+  return out;
+}
+// The phone's NWS zones and state (saved at sign-up; filled in later for older sign-ups).
+async function zonesOf(getJ, spot) {
+  try { const p = (await getJ(`https://api.weather.gov/points/${spot[0].toFixed(4)},${spot[1].toFixed(4)}`)).properties;
+    return { zones: [p.forecastZone, p.county, p.fireWeatherZone].filter(Boolean).map(u => String(u).split("/").pop()), state: p.relativeLocation?.properties?.state || null };
+  } catch { return { zones: null, state: null }; }
+}
+
 async function timerCheck(env) {
-  const subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now();
+  const run = io(), subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now();
   const list = Object.values(subs).filter(s => (s.prefs || {}).timers !== false); if (!list.length) return { timers: 0 };
-  let cells; try { cells = await loadCells(); } catch { return { timers: list.length, error: "storm data" }; }
+  let cells; try { cells = await loadCells(run); } catch { return { timers: list.length, error: "storm data" }; }
   // Only spots with a real storm (40+ dBZ) within 150 km need a radar scan. At most 4 a run (rotating) to fit the free plan's CPU budget.
   let todo = list.filter(s => cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150));
   if (!todo.length) return { timers: list.length, scanned: 0 };
   if (todo.length > 4) { const st = Math.floor(now / 120e3) * 4 % todo.length; todo = todo.slice(st).concat(todo.slice(0, st)).slice(0, 4); }
-  const sent = (await env.ALERTS.get("sent", "json")) || {}, vapid = await vapidKeys(env), dbzAt = await radarReader(now), at = await radarTime(now);
-  let pushed = 0, changed = false; const gone = [];
+  const at = await radarTime(run, now); if (!at) return { timers: list.length, error: "radar stale or unreachable" };
+  const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env), dbzAt = await radarReader(run, now);
+  const queue = []; let noted = false;
   for (const s of todo) {
     let res = null; try { res = await ScanCore.scanLine({ lat: s.spot[0], lon: s.spot[1], cells, dbzAt, now: at }); } catch { }
-    for (const m of timerAlerts(res, s, cells, sent, now)) {
-      const st = await deliver(s, m, sent, vapid, now); changed = true;
-      if (st === 404 || st === 410) { gone.push(s.id); break; }
-      if (st >= 200 && st < 300) pushed++;
-    }
+    if (!res || res.error) continue;
+    // receipt bookkeeping: the first check with the storm overhead after an arrival alert = when it really got here
+    if (res.over) { const a = Object.entries(sent).filter(([k]) => k.startsWith("tm:a:") && k.endsWith(":" + s.id)).map(([, v]) => v).sort((x, y) => y.at - x.at)[0];
+      const h = Object.entries(sent).find(([k, v]) => k.startsWith("tm:h:") && k.endsWith(":" + s.id) && now - v.at < 90 * 60e3);
+      if (a && a.arrive && now - a.at < 90 * 60e3 && !h) { sent[`tm:h:${Math.round(at / 60e3)}:${s.id}`] = { at: now, actual: at - 60e3 }; noted = true; } }
+    // warnings at the spot are only needed when a storm has just passed (to never say "all clear" under a warning)
+    let warnings = [];
+    if (res.passed && now - res.passed.at <= 10 * 60e3) warnings = (await alertsFor(run, [s])).get(s.id);
+    for (const m of timerAlerts(res, s, cells, sent, now, warnings)) queue.push([s, m]);
   }
-  if (gone.length) { const fresh = (await env.ALERTS.get("subs", "json")) || {}; for (const id of gone) delete fresh[id]; await env.ALERTS.put("subs", JSON.stringify(fresh)); }
-  if (changed) { const fresh = (await env.ALERTS.get("sent", "json")) || {}; for (const [k, v] of Object.entries(sent)) if (k.startsWith("tm:")) fresh[k] = v; await env.ALERTS.put("sent", JSON.stringify(fresh)); }
-  return { timers: list.length, scanned: todo.length, pushed };
+  const r = await sendAll(run, queue, sent, vapid, now);
+  await dropSubs(env, r.gone);
+  if (r.changed || noted) await saveSent(env, "timer", sent, now);
+  await beat(env, "timer", now);
+  return { timers: list.length, scanned: todo.length, pushed: r.pushed, deferred: r.deferred, fetches: run.n };
 }
 
 // ---------- checks ----------
 async function check(env, kind) {
-  const subs = (await env.ALERTS.get("subs", "json")) || {};
-  const list = Object.values(subs); if (!list.length) return { subs: 0 };
-  const sent = (await env.ALERTS.get("sent", "json")) || {}, now = Date.now();
-  let changed = false, gone = [];
-  const vapid = await vapidKeys(env);
+  const run = io(), now = Date.now(), subs = (await env.ALERTS.get("subs", "json")) || {};
+  let list = Object.values(subs);
+  if (kind === "slow") list = await repairSubs(env, run, subs);
+  if (!list.length) { await beat(env, kind, now); return { subs: 0 }; }
+  const sent = (await env.ALERTS.get(SENT[kind], "json")) || {}, vapid = await vapidKeys(env);
   let cells = [], couplets = null, outlooks = [];
   if (kind === "fast") {
-    try { cells = (await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson")).features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] })); } catch { }
-    if (list.some(s => s.prefs?.couplets)) try { couplets = await getJSON(DATA + "couplets.json?t=" + Math.floor(now / 60e3), {}); } catch { }
+    // storm cells only when someone needs them (couplet/TVS alerts, or approach alerts with countdowns off)
+    if (list.some(s => s.prefs?.couplets || (s.prefs?.timers === false && s.prefs?.approach !== false))) try { cells = await loadCells(run); } catch { }
+    if (list.some(s => s.prefs?.couplets)) try { couplets = await run.json(DATA + "couplets.json?t=" + Math.floor(now / 60e3), {}); } catch { }
   } else {
-    for (const day of [1, 2, 3]) try { const cat = await getJSON(`${OUT}day${day}otlk_cat.nolyr.geojson`, {}); outlooks.push({ day, cat, valid: cat.features[0]?.properties?.VALID_ISO || String(day) }); } catch { }
+    for (const day of [1, 2, 3]) try { const cat = await run.json(`${OUT}day${day}otlk_cat.nolyr.geojson`, {}); outlooks.push({ day, cat, valid: cat.features[0]?.properties?.VALID_ISO || String(day) }); } catch { }
   }
-  // NWS alerts: one lookup per ~1 km spot, shared by phones at the same place.
-  const byPoint = new Map();
-  if (kind === "fast") for (const s of list) { const k = s.spot.map(x => x.toFixed(2)).join(","); if (!byPoint.has(k)) byPoint.set(k, null); }
-  await Promise.all([...byPoint.keys()].map(async k => { try { byPoint.set(k, (await getJSON(`https://api.weather.gov/alerts/active?point=${k}`)).features.map(f => f.properties)); } catch { byPoint.set(k, []); } }));
-  let pushed = 0;
+  const alerts = kind === "fast" ? await alertsFor(run, list) : new Map();
+  const queue = []; let changed = false;
   for (const s of list) {
-    let msgs = [];
-    if (kind === "fast") msgs = [...warningAlerts(byPoint.get(s.spot.map(x => x.toFixed(2)).join(",")) || [], s), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now)];
+    if (kind === "fast") for (const m of [...warningAlerts(alerts.get(s.id) || [], s), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now)]) queue.push([s, m]);
     else for (const m of upgradeAlerts(outlooks, s, sent)) {
-      if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else msgs.push(m);
-    }
-    for (const m of msgs) {
-      if (sent[`${m.key}:${s.id}`]) continue;
-      const st = await deliver(s, m, sent, vapid, now); changed = true;
-      if (st === 404 || st === 410) { gone.push(s.id); break; }
-      if (st >= 200 && st < 300) pushed++;
+      if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else queue.push([s, m]);
     }
   }
-  if (gone.length) { for (const id of gone) delete subs[id]; await env.ALERTS.put("subs", JSON.stringify(subs)); }
-  if (changed) { const fresh = (await env.ALERTS.get("sent", "json")) || {}; for (const [k, v] of Object.entries(fresh)) if (k.startsWith("tm:") && !sent[k]) sent[k] = v;
-    for (const [k, v] of Object.entries(sent)) if (now - v.at > (k.startsWith("r:") ? 96 : 48) * H) delete sent[k]; await env.ALERTS.put("sent", JSON.stringify(sent)); }
-  return { subs: list.length, pushed, removed: gone.length };
+  const r = await sendAll(run, queue, sent, vapid, now);
+  await dropSubs(env, r.gone);
+  if (r.changed || changed) await saveSent(env, kind, sent, now);
+  await beat(env, kind, now);
+  return { subs: list.length, pushed: r.pushed, deferred: r.deferred, removed: r.gone.length, fetches: run.n };
+}
+// Every 15 min: put back any phone whose own record exists but fell out of the shared list (a lost write), and fill in
+// NWS zones for older sign-ups (a few per run).
+async function repairSubs(env, run, subs) {
+  let dirty = false;
+  try { const ls = await env.ALERTS.list({ prefix: "sub:" });
+    for (const k of ls.keys) { const id = k.name.slice(4); if (!subs[id]) { const rec = await env.ALERTS.get(k.name, "json"); if (rec) { subs[id] = rec; dirty = true; } } } } catch { }
+  for (const s of Object.values(subs).filter(s => !s.zones).slice(0, 3)) { const z = await zonesOf(run.json, s.spot); if (z.zones) { Object.assign(s, z); dirty = true; await env.ALERTS.put("sub:" + s.id, JSON.stringify(s)); } }
+  if (dirty) await env.ALERTS.put("subs", JSON.stringify(subs));
+  return Object.values(subs);
 }
 
 // ---------- web endpoints (called by the app) ----------
-async function handle(req, env) {
+// Only real browser push services (Google, Mozilla, Apple, Microsoft) can be signed up.
+const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)$/;
+const ageMin = t => t ? Math.round((Date.now() - t) / 60e3) : null;
+async function handle(req, env, ctx) {
   const url = new URL(req.url), origin = req.headers.get("Origin") || "";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(origin) });
   if (url.pathname === "/vapid") return json({ publicKey: (await vapidKeys(env)).publicKey }, 200, origin);
-  if (url.pathname === "/scan" && req.method === "GET") {
+  if (url.pathname === "/scan" && req.method === "GET") { // diagnostics: the radar timeline for any spot (no personal data); cached 60 s
     const lat = +(+url.searchParams.get("lat")).toFixed(2), lon = +(+url.searchParams.get("lon")).toFixed(2), now = Date.now();
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: "lat and lon please" }, 400, origin);
-    const cells = await loadCells(), at = await radarTime(now), res = await ScanCore.scanLine({ lat, lon, cells, dbzAt: await radarReader(now), now: at });
+    const ck = new Request(`https://scan.cache/${lat},${lon}`), hit = await caches.default.match(ck); if (hit) return new Response(hit.body, { headers: { "Content-Type": "application/json", ...cors(origin) } });
+    const run = io(), at = await radarTime(run, now);
+    const res = at ? await ScanCore.scanLine({ lat, lon, cells: await loadCells(run), dbzAt: await radarReader(run, now), now: at }) : { error: "radar stale or unreachable" };
     const m = t => t == null ? null : Math.round((t - now) / 6e3) / 10;
-    return json(res && !res.slow && !res.error ? { mph: Math.round(res.kmh * 0.621), from: Math.round(res.from), overMin: m(res.over?.leave), nextMin: m(res.next?.arrive), nextDurMin: res.next ? Math.round(res.next.dur / 6e3) / 10 : null,
-      clearMin: m(res.clear?.at), passedAgoMin: res.passed ? Math.round((now - res.passed.at) / 6e3) / 10 : null, radarAgeMin: Math.round((now - at) / 6e3) / 10 } : { res }, 200, origin);
+    const out = res && !res.slow && !res.error ? { mph: Math.round(res.kmh * 0.621), from: Math.round(res.from), overMin: m(res.over?.leave), nextMin: m(res.next?.arrive), nextDurMin: res.next ? Math.round(res.next.dur / 6e3) / 10 : null,
+      clearMin: m(res.clear?.at), passedAgoMin: res.passed ? Math.round((now - res.passed.at) / 6e3) / 10 : null, radarAgeMin: Math.round((now - at) / 6e3) / 10 } : { res };
+    const resp = json(out, 200, origin); ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=60" } })));
+    return resp;
   }
-  if (url.pathname === "/" && req.method === "GET") { const subs = (await env.ALERTS.get("subs", "json")) || {}; return json({ ok: true, phones: Object.keys(subs).length }, 200, origin); }
+  if (url.pathname === "/" && req.method === "GET") { const subs = (await env.ALERTS.get("subs", "json")) || {}, hb = (await env.ALERTS.get("hb", "json")) || {};
+    return json({ ok: true, phones: Object.keys(subs).length, lastChecks: { warningsMin: ageMin(hb.fast), countdownsMin: ageMin(hb.timer), outlooksMin: ageMin(hb.slow) }, lastError: hb.err ? { kind: hb.err.kind, min: ageMin(hb.err.at) } : null }, 200, origin); }
   if (req.method !== "POST") return json({ error: "not found" }, 404, origin);
   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400, origin); }
   const sub = b.subscription, endpoint = sub?.endpoint || b.endpoint;
-  if (!endpoint || !/^https:\/\//.test(endpoint)) return json({ error: "missing subscription" }, 400, origin);
-  const id = await idOf(endpoint), subs = (await env.ALERTS.get("subs", "json")) || {};
+  let host = ""; try { host = new URL(endpoint).hostname; } catch { }
+  if (!endpoint || !/^https:\/\//.test(endpoint) || !PUSH_HOSTS.test(host)) return json({ error: "missing or unsupported subscription" }, 400, origin);
+  const id = await idOf(endpoint);
+  if (url.pathname === "/status") { // does the server still have this phone, and for which spot/settings?
+    const s = await env.ALERTS.get("sub:" + id, "json"), hb = (await env.ALERTS.get("hb", "json")) || {};
+    return json(s ? { on: true, spot: s.spot, prefs: s.prefs, warningsCheckedMin: ageMin(hb.fast) } : { on: false, warningsCheckedMin: ageMin(hb.fast) }, 200, origin);
+  }
+  const subs = (await env.ALERTS.get("subs", "json")) || {};
   if (url.pathname === "/subscribe") {
     const spot = Array.isArray(b.spot) && b.spot.length === 2 && b.spot.every(Number.isFinite) && Math.abs(b.spot[0]) <= 90 && Math.abs(b.spot[1]) <= 180 ? b.spot.map(x => +(+x).toFixed(4)) : null;
     if (!spot || !sub?.keys?.p256dh || !sub?.keys?.auth) return json({ error: "need subscription keys and a spot" }, 400, origin);
-    if (!subs[id] && Object.keys(subs).length >= MAX_SUBS) return json({ error: "full" }, 503, origin);
+    const old = subs[id] || (await env.ALERTS.get("sub:" + id, "json"));
+    if (!old && Object.keys(subs).length >= MAX_SUBS) return json({ error: "full" }, 503, origin);
     const prefs = {}, bp = b.prefs || {}; for (const k of ["warnings", "watches", "approach", "upgrades", "couplets"]) prefs[k] = !!bp[k];
     for (const k of ["timers", "hazards"]) prefs[k] = bp[k] !== false;
-    subs[id] = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), updated: Date.now(), created: subs[id]?.created || Date.now() };
-    await env.ALERTS.put("subs", JSON.stringify(subs));
-    return json({ ok: true, id }, 200, origin);
+    const z = old?.zones && km(old.spot, spot) < 1 ? { zones: old.zones, state: old.state } : await zonesOf(getJSON, spot);
+    const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), updated: Date.now(), created: old?.created || Date.now() };
+    await env.ALERTS.put("sub:" + id, JSON.stringify(rec));
+    const fresh = (await env.ALERTS.get("subs", "json")) || {}; fresh[id] = rec; await env.ALERTS.put("subs", JSON.stringify(fresh));
+    return json({ ok: true, id, zones: !!z.zones }, 200, origin);
   }
-  if (url.pathname === "/unsubscribe") { if (subs[id]) { delete subs[id]; await env.ALERTS.put("subs", JSON.stringify(subs)); } return json({ ok: true }, 200, origin); }
+  if (url.pathname === "/unsubscribe") { const fresh = (await env.ALERTS.get("subs", "json")) || {}; if (fresh[id]) { delete fresh[id]; await env.ALERTS.put("subs", JSON.stringify(fresh)); } await env.ALERTS.delete("sub:" + id); return json({ ok: true }, 200, origin); }
   if (url.pathname === "/test") {
-    const s = subs[id]; if (!s) return json({ error: "not signed up" }, 404, origin);
-    const st = await sendPush(s.sub, { title: "Alerts are on", body: `You'll get storm alerts for ${s.place || "your spot"}. This is a test.`, tag: "test" }, await vapidKeys(env), SITE, { ttl: 600 });
+    const s = subs[id] || (await env.ALERTS.get("sub:" + id, "json")); if (!s) return json({ error: "not signed up" }, 404, origin);
+    const st = await sendPush(s.sub, { title: "Alerts are on", body: `You'll get storm alerts for ${s.place || "your spot"}. This is a test.`, tag: "test" }, await vapidKeys(env), SITE, { ttl: 600 }).catch(() => 0);
     return json({ ok: st >= 200 && st < 300, status: st }, 200, origin);
   }
   return json({ error: "not found" }, 404, origin);
 }
 
 export default {
-  fetch: (req, env) => handle(req, env).catch(e => json({ error: String(e.message || e) }, 500)),
-  scheduled: (event, env, ctx) => ctx.waitUntil((event.cron === "1-59/2 * * * *" ? timerCheck(env) : check(env, event.cron === "*/15 * * * *" ? "slow" : "fast"))
-    .then(r => console.log(event.cron, JSON.stringify(r)))),
+  fetch: (req, env, ctx) => handle(req, env, ctx).catch(e => json({ error: String(e.message || e) }, 500)),
+  scheduled: (event, env, ctx) => {
+    const kind = event.cron === "1-59/2 * * * *" ? "timer" : event.cron === "*/15 * * * *" ? "slow" : "fast";
+    ctx.waitUntil((kind === "timer" ? timerCheck(env) : check(env, kind)).then(r => console.log(kind, JSON.stringify(r)))
+      .catch(async e => { console.error(kind, e); try { await beat(env, kind, Date.now(), e.message || e); } catch { } }));
+  },
 };

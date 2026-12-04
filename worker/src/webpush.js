@@ -48,6 +48,6 @@ export async function sendPush(subscription, payload, vapid, subject, { ttl = 36
   const headers = { Authorization: await vapidHeader(subscription.endpoint, vapid, subject), "Content-Encoding": "aes128gcm",
     "Content-Type": "application/octet-stream", TTL: String(ttl), Urgency: urgency };
   if (topic) headers.Topic = topic.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
-  const r = await fetch(subscription.endpoint, { method: "POST", headers, body });
+  const r = await fetch(subscription.endpoint, { method: "POST", headers, body, signal: AbortSignal.timeout(8000) }); // a stalled push service can't hold up everyone else
   return r.status;
 }

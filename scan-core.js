@@ -36,7 +36,7 @@
     const ch = chunks(bytes), hd = ch.find(c => c.type === "IHDR").data;
     const W = ((hd[0] << 24) | (hd[1] << 16) | (hd[2] << 8) | hd[3]) >>> 0, H = ((hd[4] << 24) | (hd[5] << 16) | (hd[6] << 8) | hd[7]) >>> 0;
     const depth = hd[8], ctype = hd[9];
-    if (depth !== 8 || hd[12]) throw new Error("unsupported png");
+    if (depth !== 8 || hd[12] || ctype === 0 || ctype === 4) throw new Error("unsupported png"); // never read an odd tile as "clear"
     const bpp = ctype === 6 ? 4 : ctype === 2 ? 3 : ctype === 4 ? 2 : 1;
     const idat = ch.filter(c => c.type === "IDAT"), n = idat.reduce((s, c) => s + c.data.length, 0), z = new Uint8Array(n);
     let o = 0; for (const c of idat) { z.set(c.data, o); o += c.data.length; }
@@ -94,21 +94,24 @@
     return { ve, vn, kmh: Math.hypot(ve, vn) };
   }
 
-  // Walk upstream from the spot along the storm motion, sampling an 8 km wide strip every km.
+  // Walk upstream from the spot along the storm motion, sampling a strip every km (8 km wide at the spot, wider farther out).
   // now: the radar picture's own time (it runs a few minutes behind the clock), so arrival times aren't late.
   // Returns {kmh, from, horizon, over, next, clear} or null (no tracked storms within 150 km), {slow: true}, or
   // {error: "radar"} when a radar tile couldn't be read: that means UNKNOWN, never "clear".
   //   over:  {leave, open, maxDbz, core}   storm overhead now; open = it reaches past the scan
   //   next:  {arrive, dur, open, maxDbz, core}
   //   clear: {at, open}                    when the last storm in view has passed
+  const inCoverage = (lat, lon) => lat > 24.5 && lat < 49.5 && lon > -125 && lon < -66.5; // the mosaic covers the lower 48 only
   async function scanLine({ lat, lon, cells, dbzAt, now = Date.now() }) {
+    if (!inCoverage(lat, lon)) return { error: "coverage" };
     const mv = motionAt(lat, lon, cells); if (!mv) return null;
     const { ve, vn, kmh } = mv; if (kmh < 10) return { slow: true, kmh };
     const k = Math.cos(lat * Math.PI / 180), ue = ve / kmh, un = vn / kmh, MAX = Math.min(200, Math.round(kmh * 3));
     const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)];
     const prof = [];
     for (let s = 0; s <= MAX + 3; s++) { let m = 0;
-      for (const x of [-4, -2, 0, 2, 4]) { const v = await dbzAt(...pt(s, x)); if (v == null) return { error: "radar" }; if (v > m) m = v; }
+      const half = 4 + 0.08 * s; // the strip widens with distance: a small error in storm direction adds up far out
+      for (const f of [-1, -0.5, 0, 0.5, 1]) { const v = await dbzAt(...pt(s, f * half)); if (v == null) return { error: "radar" }; if (v > m) m = v; }
       prof.push(m); }
     const ms = km => km / kmh * 3600e3;
     const gapFrom = i => { for (let j = i; j <= MAX; j++) if (prof[j] < END && prof[j + 1] < END && prof[j + 2] < END) return j; return null; };
@@ -158,5 +161,5 @@
     return out.sort((a, b) => b[0] - a[0]);
   }
 
-  return { TILE, PALETTE, Z, STORM, END, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+  return { TILE, PALETTE, Z, STORM, END, inCoverage, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
 });

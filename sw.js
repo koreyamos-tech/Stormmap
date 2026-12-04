@@ -2,7 +2,7 @@
 // Caching rules: the page itself is network-first (always the newest version when online, the saved copy when not);
 // app files and map libraries are served from cache and refreshed in the background. Weather data, radar and
 // map tiles are never cached here: they always come live.
-const VERSION = "tb-20261204b";
+const VERSION = "tb-20261204c";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "data/towns.json?v=1",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"];
@@ -12,14 +12,19 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== "tb-meta").map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET") return;
   if (req.mode === "navigate") { // the page: newest when online, saved copy when offline
-    e.respondWith(fetch(req.url, {cache: "no-store", credentials: "same-origin"}).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put("index.html", copy)); return r; })
-      .catch(() => caches.match("index.html").then(r => r || caches.match("./"))));
+    // newest page when online; on a weak signal, the saved copy after 6 seconds (or right away if the network fails)
+    e.respondWith((async () => {
+      const net = fetch(req.url, {cache: "no-store", credentials: "same-origin"}).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put("index.html", copy)); return r; });
+      const saved = await caches.match("index.html") || await caches.match("./");
+      if (!saved) return net;
+      return Promise.race([net, new Promise(res => setTimeout(() => res(saved), 6000))]).catch(() => saved);
+    })());
     return;
   }
   const sameApp = url.origin === location.origin && /\.(js|json|png|webmanifest|css)$/.test(url.pathname) && !url.pathname.endsWith("sw.js");
@@ -47,4 +52,16 @@ self.addEventListener("notificationclick", e => {
     for (const c of cs) if (c.url.startsWith(self.registration.scope)) { c.navigate(target).catch(() => {}); return c.focus(); }
     return self.clients.openWindow(target);
   }));
+});
+
+// The phone renewed its push subscription (browsers do this now and then): sign the new one up for the same spot and alerts.
+const b64ToU8 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+self.addEventListener("pushsubscriptionchange", e => {
+  e.waitUntil((async () => {
+    const meta = await (await caches.open("tb-meta")).match("/__alerts"); if (!meta) return;
+    const m = await meta.json();
+    let sub = e.newSubscription;
+    if (!sub) { const key = (await (await fetch(m.worker + "/vapid")).json()).publicKey; sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) }); }
+    await fetch(m.worker + "/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub.toJSON(), spot: m.spot, prefs: m.prefs, tz: m.tz, place: m.place }) });
+  })().catch(() => {}));
 });
