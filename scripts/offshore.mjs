@@ -61,14 +61,21 @@ export function clusters(fl, now, prev = []) {
     const dist = use.map(i => Math.hypot(kmE(fl[i][1] - lon, lat), kmN(fl[i][0] - lat))).sort((a, b) => a - b), r = Math.min(80, Math.max(5, dist[Math.floor(dist.length * 0.9)] || 5));
     // Motion: where the storm's lightning was 8+ minutes ago against where it has been in the last 5.
     const early = g.filter(i => now - fl[i][2] >= 8 * 60e3), late = g.filter(i => now - fl[i][2] <= 5 * 60e3); let mv = null;
-    if (early.length >= 4 && late.length >= 4) { const h = (mean(late, 2) - mean(early, 2)) / 3600e3, la = mean(late, 0), lb = mean(early, 0);
+    if (early.length >= 6 && late.length >= 6) { const h = (mean(late, 2) - mean(early, 2)) / 3600e3, la = mean(late, 0), lb = mean(early, 0);
       if (h > 0.08) { const e = kmE(mean(late, 1) - mean(early, 1), (la + lb) / 2) / h, n = kmN(la - lb) / h; if (Math.hypot(e, n) <= 90) mv = [e, n]; } }
     // Steady it with the last pass's answer for the same storm (lightning centers jump around more than rain cores do).
-    const old = prev.filter(c => c.mv).map(c => [c, Math.hypot(kmE(c.lon - lon, lat), kmN(c.lat - lat))]).filter(x => x[1] < 25).sort((a, b) => a[1] - b[1])[0]?.[0];
-    if (old) mv = mv ? [(mv[0] + old.mv[0]) / 2, (mv[1] + old.mv[1]) / 2] : old.mv;
+    // Each pass only nudges the running answer: 40% new, 60% what earlier passes found.
+    const old = prev.filter(c => c.mv && !c.est).map(c => [c, Math.hypot(kmE(c.lon - lon, lat), kmN(c.lat - lat))]).filter(x => x[1] < 25).sort((a, b) => a[1] - b[1])[0]?.[0];
+    if (old) mv = mv ? [0.4 * mv[0] + 0.6 * old.mv[0], 0.4 * mv[1] + 0.6 * old.mv[1]] : old.mv;
     const id = cells.length; g.forEach(i => { owner[i] = id; });
     cells.push({ lat: +lat.toFixed(3), lon: +lon.toFixed(3), n: g.length, rate: +(recent.length / 6).toFixed(1), r: Math.round(r), mv: mv ? mv.map(v => +v.toFixed(1)) : null, last: new Date(Math.max(...g.map(i => fl[i][2]))).toISOString() });
   }
+  // Storms in the same part of the Gulf ride the same winds. A storm whose own track disagrees wildly with its neighbors
+  // (or that is too new or too sparse to track) takes the neighbors' typical motion instead, marked est so the app can say so.
+  const own = cells.map(c => c.mv), med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  cells.forEach((c, i) => { const nb = cells.map((d, j) => j !== i && own[j] && Math.hypot(kmE(d.lon - c.lon, c.lat), kmN(d.lat - c.lat)) < 400 ? own[j] : null).filter(Boolean);
+    if (nb.length < 2) return; const m = [med(nb.map(v => v[0])), med(nb.map(v => v[1]))];
+    if (!own[i] || Math.hypot(own[i][0] - m[0], own[i][1] - m[1]) > 35) { c.mv = m.map(v => +v.toFixed(1)); c.est = true; } });
   return { cells, owner };
 }
 
