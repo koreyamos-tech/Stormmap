@@ -171,6 +171,13 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .tl small{display:block;color:var(--mute);font-size:12px;margin-top:5px}
 .tl .chips2{margin-top:7px} .tl .chips2 span.top{border-color:#ff9f1c99;color:#ffd9a6}
 .tlnote{font-size:11.5px;color:var(--mute);margin-top:6px;line-height:1.4}
+.tmrs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.tmr{--tc:#4fb3ff;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--tc);border-radius:12px;padding:8px 8px 7px;text-align:center;min-width:0}
+.tmr .l{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tc)}
+.tmr .v{font:700 27px/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}
+.tmr .n{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tmr.zero{border-top-color:#2a3654} .tmr.zero .l{color:var(--mute)} .tmr.zero .v{color:#5d6b8a}
+.tmr.t1{--tc:#ff9f1c} .tmr.t2{--tc:#4fb3ff} .tmr.t3{--tc:#5fd3c9}
 .modeSw small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:3px}
 #home .modeSw{width:100%;margin:16px 0 6px}
 body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
@@ -495,6 +502,12 @@ function cdHTML(t, m){ const d = t - Date.now();
   if(m === "big") return durParts(d).map(([n, u]) => `<b>${n}</b><small>${u}</small>`).join("");
   return durTxt(d) + (m === "left" ? " left" : ""); }
 const cd = (t, m = "in") => `<span class="cd" data-t="${Math.round(t)}" data-m="${m}">${cdHTML(t, m)}</span>`;
+// Stopwatch-style timers ("16:42", "1:05:09") that tick every second; 0:00 when there's nothing to count down to.
+const clockTxt = ms => { const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; };
+setInterval(() => { const now = Date.now(); document.querySelectorAll(".tmr[data-t]").forEach(el => {
+  const left = +el.dataset.t - now; el.querySelector(".v").textContent = clockTxt(left) + (el.dataset.open ? "+" : "");
+  if(left <= 0 && !el.classList.contains("zero")){ el.classList.add("zero"); el.querySelector(".n").textContent = el.dataset.done || "now"; } }); }, 1000);
 const tickCd = () => document.querySelectorAll(".cd").forEach(el => { el.innerHTML = cdHTML(+el.dataset.t, el.dataset.m); });
 setInterval(tickCd, 20000);
 document.addEventListener("visibilitychange", () => { if(!document.hidden) tickCd(); });
@@ -1641,6 +1654,12 @@ async function stormScan(lat, lon){
   if(Math.max(prof[0], prof[1]) >= STORM){ const e = gapFrom(0), end = e == null ? MAX : e; res.over = {leave: now + ms(end), open: e == null, ...seg(0, end)}; i = end; }
   for(let j = i; j < MAX; j++) if(prof[j] >= STORM && prof[j + 1] >= STORM){ const e = gapFrom(j), end = e == null ? MAX : e;
     res.next = {arrive: now + ms(j), dur: ms(end - j), open: e == null, ...seg(j, end)}; break; }
+  // All clear: the trailing edge of the last storm within view (about 3 hours upstream)
+  let last = res.over ? {end: Math.round((res.over.leave - now) / 3600e3 * kmh), open: res.over.open} : null;
+  for(let j = res.next ? Math.round((res.next.arrive - now) / 3600e3 * kmh) : MAX; j < MAX; ){
+    let st = -1; for(let q = j; q < MAX; q++) if(prof[q] >= STORM && prof[q + 1] >= STORM){ st = q; break; }
+    if(st < 0) break; const e = gapFrom(st); last = {end: e == null ? MAX : e, open: e == null}; if(e == null) break; j = e; }
+  res.clear = last ? {at: now + ms(last.end), open: last.open} : null;
   return res;
 }
 const HAILN = [[4, "softball"], [3, "teacup"], [2.75, "baseball"], [2.5, "tennis ball"], [2, "egg"], [1.75, "golf ball"], [1.5, "ping pong ball"], [1.25, "half dollar"], [1, "quarter"], [0.88, "nickel"], [0.75, "penny"]];
@@ -1747,6 +1766,11 @@ async function renderHomeV2(moved){
   let firstStorm = null;
   if(wx && wx.hourly){ const off = (wx.utc_offset_seconds || 0) * 1000, i = wx.hourly.weather_code.findIndex(c => c >= 95); if(i >= 0) firstStorm = Math.max(Date.now(), Date.parse(wx.hourly.time[i] + ":00Z") - off); }
   const left = a => endOf(a) ? cd(endOf(a), "big") : "<b>NOW</b>", n1 = LV_N[lv1] || 0;
+  const tmr = (cls, label, t, open, none, done) => t && t > Date.now()
+    ? `<div class="tmr ${cls}" data-t="${Math.round(t)}"${open ? ' data-open="1"' : ""} data-done="${done}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}${open ? "+" : ""}</div><div class="n">${clock(t)}</div></div>`
+    : `<div class="tmr ${cls} zero"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${none}</div></div>`;
+  const timers = scan?.slow ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map((l, i) => `<div class="tmr t${i + 1} zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">storms stalled</div></div>`).join("")}</div>`
+    : `<div class="tmrs">${tmr("t1", "Storm passes", scan?.over?.leave, scan?.over?.open, "none overhead", "passed")}${tmr("t2", "Next storm", scan?.next?.arrive, false, "none coming", "arriving")}${tmr("t3", "All clear", scan?.clear?.at, scan?.clear?.open, "clear now", "clear")}</div>`;
   const passTxt = scan?.over && !scan.over.open ? `Storm passes in ${cd(scan.over.leave)}.` : "";
   const nextTxt = scan?.next ? `Next storm in ${cd(scan.next.arrive)}.` : scan && !scan.slow ? "Nothing behind it." : "";
   if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", passTxt || "Lowest floor, small interior room, away from windows.", left(tw), "left in warning");
@@ -1759,6 +1783,7 @@ async function renderHomeV2(moved){
   else if(firstStorm && (lv1 >= 2 || n1)) ansHome = ansHTML(lv1 >= 3 ? "yellow" : "blue", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", "No warnings at your spot right now.", firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start");
   else if(n1) ansHome = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, "No warnings at your spot right now.", `<b>${n1}</b><small>/5</small>`, "severe risk");
   else ansHome = ansHTML("green", `All clear ${tonight}`, "Nothing severe expected at your spot", SHORT[lv1] || SHORT[0], ico("shield"), "");
+  ansHome += timers;
   showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
