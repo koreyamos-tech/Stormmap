@@ -637,6 +637,10 @@ body.v2 #yday .oc.miss, body.v2 .ptc.dn{background:#ffffff12;color:#c9d6f5}
 body.v2 .rcpt .q{font:600 17px/1.3 Barlow,sans-serif} body.v2 .rcpt .q em{color:var(--good)}
 body.v2 .racc{gap:14px;align-items:center} body.v2 .racc b{flex:none}
 body.v2 .sc-row .r{border-radius:999px;padding:2px 9px} .r.ok{background:#5fd3c926;color:#5fd3c9}
+.vd{display:inline-block;flex:none;padding:1px 9px;border-radius:999px;font:700 11.5px/1.6 Barlow,sans-serif;margin-right:7px;white-space:nowrap}
+.vd.good{background:#5fd3c926;color:#5fd3c9}.vd.fair{background:#ffffff1a;color:#eef3ff}.vd.bad{color:#eef3ff;box-shadow:inset 0 0 0 1.5px #8e9cbc}
+.vdrow{display:flex;flex-wrap:wrap;gap:6px 0;margin:2px 0 12px}
+body.v2 .rcpt .q em.fair{color:var(--ink)} body.v2 .rcpt .q em.bad{color:#9aa8c7}
 /* motion = live */
 body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
 body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-in-out infinite}
@@ -2467,11 +2471,12 @@ async function loadTimers(){
   const t = ms => ms ? new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "–";
   const diff = (a, b) => a && b ? ` (${a >= b ? "+" : "−"}${Math.round(Math.abs(a - b) / 60e3)} min)` : "";
   // Every graded timer is listed (newest first): the first 8 up front, the rest behind one tap.
-  const recT = tj.recent || [], allT = [...recT, ...(tj.done || []).slice(0, Math.max(0, (tj.done || []).length - recT.length)).reverse()].filter(r => r.actArrive || r.status === "noshow"), rowT = r => `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.status === "ok" ? '<span class="r ok">Graded</span>' : r.status === "noshow" ? '<span class="r miss">Fell apart</span>' : '<span class="r wait">Partial</span>'}</div>`;
+  const recT = tj.recent || [], allT = [...recT, ...(tj.done || []).slice(0, Math.max(0, (tj.done || []).length - recT.length)).reverse()].filter(r => r.actArrive || r.status === "noshow"), rowT = r => `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.actArrive || r.status === "noshow" ? vChip(tVerdict(r)) : '<span class="r wait">Partial</span>'}</div>`;
   html += allT.slice(0, 8).map(rowT).join("");
   if(allT.length > 8) html += `<details class="hm-sx"><summary>Show all ${allT.length} graded timers</summary><div>${allT.slice(8).map(rowT).join("")}</div></details>`;
   el.className = ""; el.innerHTML = html;
-  setSum("tscore", A.n ? `${pc(A.within10, A.n)} of arrivals within 10 min` : `${(tj.open || []).length} storms being watched`);
+  const TH = timerHead(tj);
+  setSum("tscore", TH.n ? `${pc(TH.in10, TH.n)} of timers within 10 min` : `${(tj.open || []).length} storms being watched`);
 }
 // Receipts: "We said 12:57 AM. It arrived 12:59 AM." from the timer grading, with the running accuracy and a shareable image.
 // The app's best recent call next to its worst miss (a storm that never showed counts as a miss).
@@ -2483,6 +2488,13 @@ function bestWorst(){
   const cell = (o, k, c) => `<div style="--c:${c}"><span class="k">${k}</span><b>${o.miss === 999 ? "The storm never arrived" : o.miss < 1 ? "Right on time" : `Off by ${Math.round(o.miss)} min`}</b>We said ${esc(t(o.r.predArrive))}${o.miss === 999 ? "; it missed or fell apart." : `; it arrived ${esc(t(o.r.actArrive))}.`}<small>${esc(o.r.place)} · ${esc(day(o.r.made))}</small></div>`;
   return `<div class="bw">${cell(best, "Best call", "#5fd3c9")}${cell(worst, "Worst miss", "#8e9cbc")}</div>`;
 }
+// How one timer did, in the same bands the daily report card scores (scripts/scorecard.mjs → timerScore).
+function tVerdict(r){ if(!r.actArrive) return {k: "Miss", pts: -1, cls: "bad"}; const m = Math.abs(r.actArrive - r.predArrive) / 60e3;
+  return m <= 3 ? {k: "Spot on", pts: 1, cls: "good"} : m <= 5 ? {k: "Close", pts: 0.7, cls: "good"} : m <= 10 ? {k: "Fair", pts: 0.3, cls: "fair"} : m <= 20 ? {k: "Off", pts: -0.5, cls: "bad"} : {k: "Miss", pts: -1, cls: "bad"}; }
+// The one headline number: timers within 10 minutes out of every graded timer, no-shows included (radar-outage results left out).
+function timerHead(tj){ const base = (tj?.done || []).filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow")), vs = base.map(tVerdict), cnt = k => vs.filter(v => v.k === k).length;
+  return {n: base.length, in10: cnt("Spot on") + cnt("Close") + cnt("Fair"), cnt}; }
+function vChip(v, n){ return `<span class="vd ${v.cls}">${v.k}${n != null ? ` ${n}` : ` ${v.pts > 0 ? "+" : "−"}${Math.abs(v.pts)}`}</span>`; }
 function renderReceipts(){
   const el = $("hmReceipts"); if(!el || !V2) return;
   const bw = bestWorst(); if($("tsMiss")) $("tsMiss").innerHTML = bw;
@@ -2491,8 +2503,11 @@ function renderReceipts(){
   if(!rows.length){ el.innerHTML = tj ? `<div class="hm-card"><h4>Receipts</h4><p class="w" style="margin:0;font-size:13px;color:var(--mute)">The app checks its own storm timers against the radar. The first results show up here after the next storms are graded.</p></div>` : ""; return; }
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
-  const rc = r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. ${r.actArrive ? `<em>It arrived ${esc(t(r.actArrive))}.</em>` : `<em style="color:#c9d6f5">It never arrived.</em>`}</div><small>${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`;
-  $("hmDoneStat").innerHTML = `${A.n ? `<div class="racc"><b>${Math.round(A.within10 / A.n * 100)}%</b><span>of storm arrival times landed within 10 minutes<br>(${A.within10} of ${A.n} graded, last 30 days)</span></div>` : ""}${bw}`;
+  const rc = r => { const v = tVerdict(r); return `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em class="${v.cls}">${r.actArrive ? `It arrived ${esc(t(r.actArrive))}.` : "It never arrived."}</em></div><small>${vChip(v)}${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`; };
+  // Headline: every graded timer counts, including storms that never arrived (only results with a radar outage are left out).
+  const {n: baseN, in10, cnt} = timerHead(tj);
+  $("hmDoneStat").innerHTML = `${baseN ? `<div class="racc"><b>${Math.round(in10 / baseN * 100)}%</b><span>of storm timers landed within 10 minutes<br>(${in10} of ${baseN} graded, last 30 days)</span></div>
+    <div class="vdrow">${[["Spot on", "good"], ["Close", "good"], ["Fair", "fair"], ["Off", "bad"], ["Miss", "bad"]].map(([k, cls]) => vChip({k, cls}, cnt(k))).join("")}</div>` : ""}${bw}`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${rows.slice(0, 3).map(rc).join("")}
     ${rows.length > 3 ? `<details class="hm-sx"><summary>Show all ${rows.length} receipts</summary><div>${rows.slice(3).map(rc).join("")}</div></details>` : ""}
@@ -2500,8 +2515,8 @@ function renderReceipts(){
       <li><b>Where:</b> one exact point, about 20 minutes ahead of a strong storm (50+ dBZ core, moving 15+ kt). The storm has to cross that point, not just pass nearby: the check looks at a strip about 5 miles wide along the storm's path.</li>
       <li><b>The prediction:</b> the arrival time the app's timer showed for that point at the moment it was made. It is saved then and never changed.</li>
       <li><b>What "arrived" means:</b> the first radar picture with the storm (40+ dBZ) over the point. Radar pictures come about every 5 minutes and are checked about every 4, so every time here is good to about 3 minutes.</li>
-      <li><b>A hit:</b> the real arrival within 10 minutes of the predicted time (within 5 is counted too).</li>
-      <li><b>A miss:</b> more than 10 minutes off, or the storm never reached the point within an hour after the predicted time (it fell apart or turned).</li>
+      <li><b>The scale:</b> Spot on is within 3 minutes (+1). Close is within 5 (+0.7). Fair is within 10 (+0.3). Off is within 20 (−0.5). Miss is more than 20 minutes off, or the storm never reached the point within an hour after the predicted time (−1).</li>
+      <li><b>The headline number</b> counts spot on, close and fair, out of every graded timer. A storm that never arrived counts as a miss.</li>
       <li><b>Left out:</b> a result is thrown away if the radar was unreadable for 12+ minutes around the arrival, since the true time is unknown.</li>
       <li><b>How many:</b> up to 6 new storms per check and 24 at a time, strongest first, anywhere in the lower 48. Scores cover the last 30 days.</li></ul></div></details>
     <button type="button" class="rshare">Share a receipt</button></div>`;
@@ -2517,8 +2532,8 @@ async function shareReceipt(r, A){
   g.fillStyle = "#5fd3c9"; g.fillText(`It arrived ${t(r.actArrive)}.`, 120, 510);
   const m = Math.round((r.actArrive - r.predArrive) / 60e3);
   g.fillStyle = "#94a3c4"; g.font = "500 44px Barlow, sans-serif"; g.fillText(`${m === 0 ? "Right on time" : Math.abs(m) + " min " + (m > 0 ? "later" : "earlier")} · near ${r.place}`, 120, 610);
-  if(A.n){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(A.within10 / A.n * 100)}%`, 120, 820);
-    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of arrival times within 10 minutes`, 400, 790); g.fillText(`(${A.within10} of ${A.n} graded, last 30 days)`, 400, 840); }
+  const H = timerHead(timerData); if(H.n){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(H.in10 / H.n * 100)}%`, 120, 820);
+    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of storm timers within 10 minutes`, 400, 790); g.fillText(`(${H.in10} of ${H.n} graded, last 30 days)`, 400, 840); }
   g.fillStyle = "#7aa2ff"; g.font = "600 34px Barlow, sans-serif"; g.fillText("koreyamos-tech.github.io/Stormmap", 120, 960);
   const blob = await new Promise(res => c.toBlob(res, "image/png")), file = new File([blob], "storm-receipt.png", {type: "image/png"});
   if(navigator.canShare?.({files: [file]})) return navigator.share({files: [file], text: `We said ${t(r.predArrive)}. It arrived ${t(r.actArrive)}.`});
