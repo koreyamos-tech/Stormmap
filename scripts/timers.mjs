@@ -67,6 +67,8 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const dir = ((c.drct + 180) % 360) * Math.PI / 180, d = c.sknt * 1.852 / 3; // about 20 minutes ahead of the cell
     const lat = c.lat + d * Math.cos(dir) / 111.2, lon = c.lon + d * Math.sin(dir) / (111.2 * Math.cos(c.lat * Math.PI / 180));
     if (db.open.some(p => km([p.lat, p.lon], [lat, lon]) < 25)) continue;
+    // Skip open water (Gulf, Atlantic, big lakes): no town within ~25 km means nobody is waiting on a storm there.
+    if (towns?.towns && !towns.towns.some(t => { const dy = t[3] - lat, dx = (t[4] - lon) * Math.cos(lat * Math.PI / 180); return dy * dy + dx * dx < 0.05; })) continue;
     const r = await predict({ lat, lon }); checked++;
     if (!r || r.slow || r.error || r.over || !r.next || !r.next.solid) continue; // grade what people are actually told: solid storms only
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
