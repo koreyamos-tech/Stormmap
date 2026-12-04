@@ -1938,7 +1938,7 @@ function renderWild(cands){
   const el = $("phWild"); if(!el) return; wildLyr.clearLayers();
   const top = [...cands].sort((a, b) => (b.photo?.score ?? 0) - (a.photo?.score ?? 0)), main = []; for(const p of top){ if(main.length >= 3) break; if(main.every(q => kmBetween([q.lat, q.lon], [p.lat, p.lon]) > 120)) main.push(p); }
   const byChase = [...cands].sort((a, b) => b.chase - a.chase);
-  const pool = cands.filter(p => (p.env ?? 0) >= 2 && !main.includes(p) && byChase.indexOf(p) >= 3 && main.every(q => kmBetween([q.lat, q.lon], [p.lat, p.lon]) > 100)).map(p => {
+  const pool = cands.filter(p => (p.env ?? 0) >= 2 && !main.includes(p) && byChase.indexOf(p) >= 1 && main.every(q => kmBetween([q.lat, q.lon], [p.lat, p.lon]) > 100)).map(p => {
     const peak = +new Date(p.time), ss = sunsetAfter(p.lat, p.lon, peak - 10*3600e3), dt = ss ? (ss - peak) / 3600e3 : null, why = [], risk = []; let w = (p.photo?.base ?? p.photo?.score ?? 4) * 0.35;
     if(dt != null && Math.abs(dt) <= 1.5){ w += 2; why.push(`storms peak within ${Math.max(1, Math.round(Math.abs(dt) * 60 / 15) * 15)} minutes of sunset: low, warm light on the structure`); }
     else if(dt != null && dt > 1.5 && dt <= 3.5){ w += 1; why.push("storms peak in the late afternoon, with golden hour still to come"); }
@@ -1951,7 +1951,7 @@ function renderWild(cands){
     if(p.cin > 100){ w -= 0.5; risk.push(`capped (${Math.round(p.cin)} J/kg): storms may never fire here`); }
     if((p.env ?? 0) < 4) risk.push("the storm environment is marginal, so this may stay quiet");
     risk.unshift(`ranked #${byChase.indexOf(p) + 1} of ${cands.length} by the weather numbers`);
-    return {p, w, why, risk, ss}; }).filter(o => o.why.length >= 2).sort((a, b) => b.w - a.w);
+    return {p, w, why, risk, ss}; }).filter(o => o.why.length >= 1).sort((a, b) => b.w - a.w);
   const W = pool[0];
   if(!W){ el.innerHTML = cands.length ? `<div class="phCard"><h4>Wildcard pick</h4><p class="sub" style="margin:0">No wildcard for this day: nothing outside the main picks has enough going for it to be worth the gamble.</p></div>` : ""; return; }
   const p = W.p, me = userLoc || homeLoc;
@@ -2132,7 +2132,15 @@ function renderReceipts(){
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${A.n ? `<div class="racc"><b>${Math.round(A.within10 / A.n * 100)}%</b><span>of storm arrival times landed within 10 minutes<br>(${A.within10} of ${A.n} graded, last 30 days)</span></div>` : ""}${bw}
-    ${rows.map(r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em>It arrived ${esc(t(r.actArrive))}.</em></div><small>${esc(off(r))} · near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}</small></div>`).join("")}
+    ${rows.map(r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em>It arrived ${esc(t(r.actArrive))}.</em></div><small>${esc(off(r))} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}. "Arrived" = the first radar picture showing the storm (40+ dBZ) over that exact point.</small></div>`).join("")}
+    <details class="hm-sx"><summary>How these are graded</summary><div><ul>
+      <li><b>Where:</b> one exact point, about 20 minutes ahead of a strong storm (50+ dBZ core, moving 15+ kt). The storm has to cross that point, not just pass nearby: the check looks at a strip about 5 miles wide along the storm's path.</li>
+      <li><b>The prediction:</b> the arrival time the app's timer showed for that point at the moment it was made. It is saved then and never changed.</li>
+      <li><b>What "arrived" means:</b> the first radar picture with the storm (40+ dBZ) over the point. Radar pictures come about every 5 minutes and are checked about every 4, so every time here is good to about 3 minutes.</li>
+      <li><b>A hit:</b> the real arrival within 10 minutes of the predicted time (within 5 is counted too).</li>
+      <li><b>A miss:</b> more than 10 minutes off, or the storm never reached the point within an hour after the predicted time (it fell apart or turned).</li>
+      <li><b>Left out:</b> a result is thrown away if the radar was unreadable for 12+ minutes around the arrival, since the true time is unknown.</li>
+      <li><b>How many:</b> up to 6 new storms per check and 24 at a time, strongest first, anywhere in the lower 48. Scores cover the last 30 days.</li></ul></div></details>
     <button type="button" class="rshare">Share a receipt</button></div>`;
   el.querySelector(".rshare").addEventListener("click", () => shareReceipt(rows[0], A).catch(() => {}));
 }
