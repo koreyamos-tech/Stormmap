@@ -20,6 +20,23 @@ const BUCKETS = [[GRADE_MIN, 0.70, "51–69%"], [0.70, 1.01, "70%+"]];
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const iso = ms => new Date(ms).toISOString();
 
+// Radars that must be scanned no matter how busy the rest of the country is: the one or two nearest every active tornado
+// warning, then every severe thunderstorm warning tagged "tornado possible". Without this, a tornado-warned storm on a radar
+// with few strong cells could lose its place to busier radars elsewhere and never get scanned.
+export function warnedRadars(sbw, sites, kmBetween) {
+  const out = [], add = id => { if (!out.includes(id)) out.push(id); };
+  const feats = (sbw?.features || []).filter(f => f.properties?.significance === "W" && (f.properties.phenomena === "TO" || (f.properties.phenomena === "SV" && /POSSIBLE/i.test(f.properties.tornadotag || ""))))
+    .sort((a, b) => (a.properties.phenomena === "TO" ? 0 : 1) - (b.properties.phenomena === "TO" ? 0 : 1));
+  for (const f of feats) {
+    const g = f.geometry, ring = g?.type === "MultiPolygon" ? g.coordinates?.[0]?.[0] : g?.type === "Polygon" ? g.coordinates?.[0] : null; if (!ring?.length) continue;
+    const lat = ring.reduce((t, c) => t + c[1], 0) / ring.length, lon = ring.reduce((t, c) => t + c[0], 0) / ring.length;
+    const near = [...sites.values()].map(r => [r, kmBetween([lat, lon], [r.lat, r.lon])]).sort((a, b) => a[1] - b[1]);
+    if (near[0] && near[0][1] <= 230) add(near[0][0].id);
+    if (f.properties.phenomena === "TO" && near[1] && near[1][1] <= 120) add(near[1][0].id); // a second look from the next radar when it's close
+  }
+  return out;
+}
+
 export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns, now = Date.now() }) {
   const sc = read(FILE) || { started: iso(now), radiusMi: 10, tracks: [], scans: 0 };
   const io = { inflate };
@@ -40,7 +57,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     const score = new Map();
     for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
     const sites = new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }]));
-    const radars = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => sites.get(id)).filter(Boolean).slice(0, MAX_RADARS);
+    let warned = []; try { warned = warnedRadars(await getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson"), sites, RankCore.kmBetween).slice(0, 12); } catch (e) { console.log(`[couplets] warnings unavailable: ${e.message}`); }
+    // Warned radars first, then the busiest radars; the busiest list still gets at least 4 places on a big warning day.
+    const busy = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id));
+    const radars = [...warned, ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length))].map(id => sites.get(id)).filter(Boolean);
     const f16 = d => d.toISOString().slice(0, 16) + "Z";
     let found = 0;
     for (const site of radars) {
@@ -84,7 +104,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       }
     }
     sc.scans = (sc.scans || 0) + 1;
-    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}) of ${score.size} with strong storms, ${found} couplets logged`);
+    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}; ${warned.length} for warnings) of ${score.size} with strong storms, ${found} couplets logged`);
   }
 
   // ---- 2) verify finished tracks against NWS tornado reports
