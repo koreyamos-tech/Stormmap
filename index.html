@@ -147,7 +147,7 @@ body.v2 .strip .s{max-width:290px;align-items:flex-start}body.v2 .strip b,body.v
 .cal .n{text-align:right;color:var(--mute);font-size:12px}
 /* --- page modes --- */
 body.view-home .pro-only, body.view-pro .home-only, body.view-photo .home-only, body:not(.view-photo) .photo-only{display:none!important}
-body.view-photo #cpFold, body.view-photo #vpanel, body.view-photo aside details.sec.fold:not(.photo-only), body.view-photo aside .grp:not(.photo-only), body.view-photo aside details.note, body.view-photo #modesTop, body.view-photo #locBtn + #runBtn{display:none!important}
+body.view-photo #cpFold, body.view-photo #vpanel, body.view-photo aside details.sec.fold:not(.photo-only), body.view-photo aside .grp:not(.photo-only), body.view-photo aside details.note, body.view-photo #modesTop, body.view-photo .modes, body.view-photo #locBtn + #runBtn{display:none!important}
 body.view-pro details.sx[data-s="photo"], body.view-pro .strip span.ph{display:none!important}
 @media(max-width:520px){body.v2 .views button{padding:6px 11px}}
 .modeSw{display:block;width:calc(100% - 28px);margin:16px 14px 22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;text-align:left}
@@ -1950,7 +1950,7 @@ function renderWild(cands){
     const lcl = p.photo?.lcl; if(lcl != null && lcl >= 900 && lcl <= 1800){ w += 0.5; why.push(`cloud bases near ${Math.round(lcl * 3.28 / 100) * 100} ft: high enough to see under the storm`); }
     if(p.cin > 100){ w -= 0.5; risk.push(`capped (${Math.round(p.cin)} J/kg): storms may never fire here`); }
     if((p.env ?? 0) < 4) risk.push("the storm environment is marginal, so this may stay quiet");
-    risk.unshift(`ranked #${byChase.indexOf(p) + 1} of ${cands.length} by the weather numbers`);
+    risk.unshift(byChase.indexOf(p) < 3 ? `the photo score is only ${(p.photo?.score ?? 0).toFixed(1)}, so the light or the ground has to break your way` : `ranked #${byChase.indexOf(p) + 1} of ${cands.length} by the weather numbers`);
     return {p, w, why, risk, ss}; }).filter(o => o.why.length >= 1).sort((a, b) => b.w - a.w);
   const W = pool[0];
   if(!W){ el.innerHTML = cands.length ? `<div class="phCard"><h4>Wildcard pick</h4><p class="sub" style="margin:0">No wildcard for this day: nothing outside the main picks has enough going for it to be worth the gamble.</p></div>` : ""; return; }
@@ -1958,7 +1958,7 @@ function renderWild(cands){
   // The reasoning, written out: what the main board misses, the scenario where this pays, how to tell early, and when to bail.
   const peak = +new Date(p.time), hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), dt = W.ss ? (W.ss - peak) / 3600e3 : null, shr = Math.round(p.hodo?.shr6 ?? p.dsh ?? 0), top1 = main[0];
   const rankN = byChase.indexOf(p) + 1, T = [];
-  T.push(`The main picks sit where storms are most likely, and that usually means more storms, more rain and messier skies. This spot ranks #${rankN} of ${cands.length} on the weather numbers, so a storm here is less likely.${p.dn <= 4 ? " But on the edge of a risk area, the storm that does form is often alone, with nothing around it to hide the structure." : ""}`);
+  T.push(`The main picks sit where storms are most likely, and that usually means more storms, more rain and messier skies. ${rankN <= 3 ? `This spot ranks #${rankN} of ${cands.length} on the weather numbers but scores low for photos (${(p.photo?.score ?? 0).toFixed(1)}), so the photo board passes over it.` : `This spot ranks #${rankN} of ${cands.length} on the weather numbers, so a storm here is less likely.`}${p.dn <= 4 ? " But on the edge of a risk area, the storm that does form is often alone, with nothing around it to hide the structure." : ""}`);
   const combo = [dt != null && Math.abs(dt) <= 1.5 ? "the sun going down as it peaks" : dt != null && dt > 1.5 && dt <= 3.5 ? "golden hour arriving while it's still going" : "", shr >= 35 ? `${shr} kt of shear to tilt and sculpt the updraft` : "", p.geo && p.geo.adj >= 0.5 ? `${p.geo.short} to see all of it` : "", p.radar?.mode === "discrete" ? "cells already staying separate on radar" : ""].filter(Boolean);
   if(combo.length) T.push(`What makes me take it seriously: ${combo.join(", ")}. ${combo.length >= 2 ? "Each of those is ordinary on its own; together they are what a portfolio shot is made of." : "That alone can turn an average storm into a keeper."}`);
   if(p.geo && p.geo.adj <= -1) T.push(`The ground works against you (${p.geo.short}), so this only pays if you find a clearing, a field edge or a rise before the storm gets close.`);
