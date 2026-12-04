@@ -375,16 +375,43 @@
     p.chase = clamp(chase, 0, 10);
     p.overall = p.photo ? 0.65 * p.chase + 0.35 * p.photo.score : p.chase;
     p.tor = tornadoOdds(p, hrs);
+    p.real = realistic(p, hrs);
     return p;
+  }
+
+  // ---------- realistic score (my take as a chaser) ----------
+  // The original score rewards a good environment. This one asks what you'd actually get out there:
+  // the odds of a tornado you can see, then cuts for darkness, rain-wrap, storm speed, messy radar and terrain.
+  function realistic(p, hrs) {
+    const o = p.tor, cuts = [];
+    const payoff = 10 * (1 - Math.exp(-(o.any + 2 * o.sig2) / 8));
+    let f = 1;
+    const cut = (x, why) => { f *= x; cuts.push({why, pct: Math.round((1 - x) * 100)}); };
+    const night = p.photo && p.photo.tag === "lightning";
+    if (night) cut(0.55, "Peak is after dark: tornadoes are hard to see and the risk to you goes way up");
+    const lcl = p.photo?.lcl;
+    if (lcl != null && lcl < 500) cut(0.85, `Very low bases (~${lcl} m): expect rain-wrapped, hard-to-see tornadoes`);
+    const spd = p.hodo ? p.hodo.rmSpd : p.rmSpd;
+    if (spd > 45) cut(0.7, `Storms moving ~${Math.round(spd)} kt: very hard to keep up with`);
+    else if (spd > 35) cut(0.85, `Storms moving ~${Math.round(spd)} kt: hard to stay on one`);
+    const rd = p.radar;
+    if (rd && hrs <= 2 && rd.mode === "messy") cut(0.75, "Live radar shows clustered or linear storms, not clean supercells");
+    if (rd && hrs <= 1 && rd.mode === "none") cut(0.7, "Near peak time with no storms on radar yet");
+    if (p.lon > -95.5 && p.lat < 36.5) cut(0.85, "Trees, hills and a patchy road grid cut views and escape routes");
+    if (p.cin > 100) cut(0.8, `Capped (${Math.round(p.cin)} J/kg CIN): storms may not fire`);
+    f = Math.max(f, 0.3);
+    const chase = clamp((0.5 * payoff + 0.5 * p.chase) * f, 0, 10);
+    const overall = p.photo ? 0.65 * chase + 0.35 * p.photo.score : chase;
+    return {chase: +chase.toFixed(1), overall: +overall.toFixed(1), payoff: +payoff.toFixed(1), factor: +f.toFixed(2), cuts};
   }
 
   // Top 5 for a mode ("overall" | "chase" | "photo"), at least 120 km apart.
   function pickBy(cands, mode) {
-    const key = p => mode === "photo" ? (p.photo ? p.photo.score : -1) : mode === "chase" ? p.chase : p.overall;
+    const key = p => mode === "photo" ? (p.photo ? p.photo.score : -1) : mode === "chase" ? p.chase : mode === "real" ? (p.real ? p.real.overall : p.overall) : p.overall;
     const out = [];
     for (const s of [...cands].sort((a, b) => key(b) - key(a))) { if (out.length >= 5) break; if (out.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) out.push(s); }
     return out;
   }
 
-  return {hodograph, addHodos, addRadar, finalize, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

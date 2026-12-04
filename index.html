@@ -59,8 +59,12 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .strip span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip span.ph{color:var(--photo);font-weight:600}
 .modes{display:flex;gap:4px;flex:0 0 auto;align-self:center;background:rgba(16,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:4px}
-.modes button{min-height:36px;padding:4px 10px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px}
+.modes button{min-height:36px;padding:4px 8px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px}
 .modes button.on{background:var(--warm);color:#111}
+.rb{display:block;margin-top:4px;font:700 11px/1.2 Barlow,sans-serif;color:#cfd8ee;background:#ffffff14;border-radius:6px;padding:2px 3px;white-space:nowrap}
+.rb.low{color:#ffb36b;background:#ff9a3c22}
+.real p{margin:4px 0;font-size:13px;color:var(--mute)}
+.real ul{margin:4px 0 8px}
 #modesTop .modes{display:inline-flex;margin:2px 0 8px}
 .hodo{margin:10px 0 4px;display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:12px;align-items:start}
 .hodo svg{width:100%;height:auto;background:#0b1222;border:1px solid var(--line);border-radius:10px}
@@ -125,7 +129,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204c"></script>
+<script src="rank-core.js?v=20261204d"></script>
 <script>
 {
 // ---------- config ----------
@@ -197,6 +201,9 @@ const RBASE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-
 // Phones get fewer frames (iOS Safari reloads pages that use too much canvas memory)
 const PHONE = matchMedia("(max-width: 860px)").matches || navigator.maxTouchPoints > 1;
 const FRAME_MIN = PHONE ? [40,30,20,10,0] : [50,45,40,35,30,25,20,15,10,5,0];
+// Sharp (retina) screens: fetch the next zoom level's tiles and draw them at half size, so radar has 2x the detail.
+const HD = (window.devicePixelRatio || 1) >= 1.5;
+const rOpts = (native, extra) => Object.assign({tileSize: HD ? 128 : 256, maxNativeZoom: HD ? native - 1 : native, maxZoom: 16, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS via IEM"}, extra);
 const FRAMES = FRAME_MIN.map(m => m ? "-m" + String(m).padStart(2, "0") + "m" : "");
 const STOPS = [[5,25,45,95,.35],[15,35,75,150,.6],[20,40,105,200,.8],[25,55,140,240,.9],[30,90,180,255,.95],[35,140,215,255,1],[40,190,240,255,1],[45,110,120,255,1],[50,135,80,240,1],[55,180,70,230,1],[60,235,80,200,1],[65,255,150,215,1],[72,255,255,255,1]];
 function rcolor(dbz){
@@ -217,7 +224,8 @@ const lutReady = (async () => {
 })().catch(e => console.error("radar palette", e));
 const RadarLayer = L.GridLayer.extend({
   // Recolor on a scratch canvas, then hand Leaflet a plain <img>; iOS caps total canvas memory, images are cheap.
-  createTile(c, done){
+  createTile(c0, done){
+    const c = HD ? {x: c0.x, y: c0.y, z: c0.z + 1} : c0;
     const tile = document.createElement("img"); tile.alt = "";
     const src = new Image(); src.crossOrigin = "anonymous";
     src.onload = async () => {
@@ -243,21 +251,26 @@ let rLayers = [], rIdx = FRAMES.length - 1, rPlay = true, rTimer = null, rValid 
 function buildRadar(){
   const stamp = Date.now();
   radar.clearLayers();
-  rLayers = FRAMES.map((s, i) => { const l = new RadarLayer({suffix:s, stamp, opacity: i === rIdx ? 0.85 : 0, maxNativeZoom:10, maxZoom:16, keepBuffer:0, updateWhenZooming:false, attribution:"Radar: NWS via IEM"});
+  rLayers = FRAMES.map((s, i) => { const l = new RadarLayer(rOpts(10, {suffix:s, stamp, opacity: i === rIdx ? 0.85 : 0}));
     l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); }); return l.addTo(radar); });
   showFrame(rIdx);
 }
 function showFrame(i){
   rLayers.forEach((l, k) => l.setOpacity(!hiSite && k === i ? 0.85 : 0));
   rIdx = i;
-  if(hiSite){ $("rTime").textContent = hiValid ? hiValid.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"; $("rAgo").textContent = `K${hiSite} hi-res`; return; }
+  if(hiSite){
+    hiLayers.forEach((l, k) => l.setOpacity(k === hiIdx ? 0.9 : 0));
+    const t = hiTimes[hiIdx], last = hiTimes[hiTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
+    $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
+    $("rAgo").textContent = `K${hiSite} hi-res` + (ago ? ` · -${ago} min` : "");
+    return; }
   const mins = FRAME_MIN[i];
   const t = rValid ? new Date(rValid.getTime() - mins*60000) : null;
   $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
   $("rAgo").textContent = mins ? `-${mins} min` : "latest";
 }
 function tick(){
-  if(hiSite){ showFrame(FRAMES.length - 1); rTimer = setTimeout(tick, 2000); return; }
+  if(hiSite){ const n = hiLayers.length; hiIdx = hiIdx >= n - 1 ? 0 : hiIdx + 1; showFrame(rIdx); rTimer = setTimeout(tick, hiIdx === n - 1 ? 1600 : 500); return; }
   const last = rIdx === FRAMES.length - 1;
   showFrame(last ? 0 : rIdx + 1);
   rTimer = setTimeout(tick, rIdx === FRAMES.length - 1 ? 1600 : (PHONE ? 600 : 420));
@@ -265,7 +278,7 @@ function tick(){
 function setPlay(on){
   rPlay = on; clearTimeout(rTimer);
   $("rPlay").textContent = on ? "❚❚" : "▶"; $("rPlay").setAttribute("aria-label", on ? "Pause radar loop" : "Play radar loop");
-  if(on) rTimer = setTimeout(tick, 420); else showFrame(FRAMES.length - 1);
+  if(on) rTimer = setTimeout(tick, 420); else { hiIdx = Math.max(0, hiLayers.length - 1); showFrame(FRAMES.length - 1); }
 }
 async function refreshRadar(){
   try { const j = await getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json"); rValid = new Date(j.meta.valid); } catch { rValid = null; }
@@ -274,27 +287,40 @@ async function refreshRadar(){
 }
 // ---------- single-site super-resolution radar when zoomed in ----------
 // Zoom 8+ swaps the national mosaic for the nearest NEXRAD's super-res base reflectivity (0.5° × 250 m), same color scale.
-let hiSite = null, hiLayer = null, hiValid = null, nexrad = null;
+let hiSite = null, hiLayers = [], hiTimes = [], hiIdx = 0, hiKey = "", nexrad = null;
+const HI_N = PHONE ? 6 : 12;
+let natParked = false; // national loop taken off the map while hi-res runs (saves phone memory)
 const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
   .then(j => nexrad = j.features.map(f => ({id: f.id, name: f.properties.sname, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]}))).catch(() => null);
+function dropHi(){ hiLayers.forEach(l => map.removeLayer(l)); hiLayers = []; hiTimes = []; }
 async function updateHiRes(force){
   const z = map.getZoom();
   let site = null;
-  if(z >= 8){ await nexradReady; const c = map.getCenter();
+  if(z >= 7){ await nexradReady; const c = map.getCenter();
     if(nexrad){ let bd = Infinity; for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } } if(bd > 250) site = null; } }
-  if(!site){ if(hiLayer){ map.removeLayer(hiLayer); hiLayer = null; hiSite = null; showFrame(rIdx); } return; }
+  if(!site){ if(hiSite){ dropHi(); hiSite = null; hiKey = ""; if(natParked){ natParked = false; buildRadar(); radar.addTo(map); } showFrame(rIdx); } return; }
   if(!force && site.id === hiSite) return;
-  try { const j = await getJSON(`https://mesonet.agron.iastate.edu/data/gis/images/4326/ridge/${site.id}/N0B_0.json`); hiValid = new Date(j.meta.valid); } catch { hiValid = null; }
-  const next = new RadarLayer({url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0B-0/{z}/{x}/{y}.png`, stamp: Date.now(), opacity: 0.9, maxNativeZoom: 11, maxZoom: 16, keepBuffer: 0, attribution: "Radar: NWS via IEM"});
-  next.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
-  next.addTo(map);
-  if(hiLayer) map.removeLayer(hiLayer);
-  hiLayer = next; hiSite = site.id;
+  // Loop the last ~hour of this radar's super-res scans (one frame per volume scan, every 4-6 min).
+  const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
+  let scans = [];
+  try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0B&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
+    scans = (j.scans || []).map(x => x.ts).slice(-HI_N); } catch {}
+  const key = site.id + "|" + scans.join(",");
+  if(key === hiKey && hiLayers.length) return;
+  const stamp = Date.now();
+  const mk = ts => { const l = new RadarLayer(rOpts(11, {url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0B-${ts ? ts.replace(/[-:TZ]/g, "").slice(0, 12) : "0"}/{z}/{x}/{y}.png`, stamp, opacity: 0}));
+    l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
+    return l.addTo(map); };
+  const layers = scans.length ? scans.map(mk) : [mk(null)];
+  dropHi();
+  hiLayers = layers; hiTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()];
+  hiSite = site.id; hiKey = key; hiIdx = layers.length - 1;
+  if(map.hasLayer(radar)){ radar.clearLayers(); map.removeLayer(radar); natParked = true; }
   showFrame(rIdx);
 }
 map.on("moveend", () => updateHiRes());
 // Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
-map.on("zoomend", () => { const f = map.getZoom() >= 8 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.08 + pct/100, 0.35) * f}); } }); });
+map.on("zoomend", () => { const f = map.getZoom() >= 7 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.08 + pct/100, 0.35) * f}); } }); });
 setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 // ---------- county / parish and state outlines ----------
 map.createPane("bounds"); map.getPane("bounds").style.zIndex = 350; map.getPane("bounds").style.pointerEvents = "none";
@@ -563,8 +589,24 @@ function torBlock(t){
 }
 // Rank mode: overall (65% chase + 35% photo), chase only, or photo only.
 let rankMode = (() => { try { return localStorage.getItem("tb-mode") || "overall"; } catch { return "overall"; } })();
-const MODES = [["overall","Overall"],["chase","Chase"],["photo","Photo"]];
-const modeScore = t => rankMode === "photo" ? (t.photo ? t.photo.score : 0) : rankMode === "chase" ? t.chase : t.overall;
+const MODES = [["overall","Overall"],["chase","Chase"],["photo","Photo"],["real","Realistic"]];
+const modeScore = t => rankMode === "photo" ? (t.photo ? t.photo.score : 0) : rankMode === "chase" ? t.chase : rankMode === "real" ? (t.real ? t.real.overall : t.overall) : t.overall;
+// My realistic number for the same mode, shown beside the original (none for photo mode).
+const realOf = t => !t.real || rankMode === "photo" ? null : rankMode === "chase" ? t.real.chase : t.real.overall;
+const origOf = t => rankMode === "chase" ? t.chase : t.overall;
+function realBadge(t){
+  if(rankMode === "real") return `<span class="rb">was ${origOf(t).toFixed(1)}</span>`;
+  const r = realOf(t); if(r == null) return "";
+  return `<span class="rb${r <= origOf(t) - 1 ? " low" : ""}">Real ${r.toFixed(1)}</span>`;
+}
+function realBlock(t){
+  const R = t.real; if(!R) return "";
+  const gap = t.overall - R.overall;
+  const head = gap >= 2 ? "The setup looks better on paper than it will chase" : gap >= 1 ? "Some real-world drag on this one" : "Close to what the numbers say";
+  return `<h4>Realistic take: ${R.overall.toFixed(1)} overall · ${R.chase.toFixed(1)} chase</h4><div class="real">
+    <p>${esc(head)}. I start from the tornado odds (${R.payoff.toFixed(1)} / 10 for the chance of a tornado, extra for EF2+), average that with the chase score, then cut for things that make it harder to actually see one.</p>
+    ${R.cuts.length ? `<ul>${R.cuts.map(c => `<li class="warn">−${c.pct}%: ${esc(c.why)}</li>`).join("")}</ul>` : "<p>No big real-world drawbacks.</p>"}</div>`;
+}
 const modeBar = () => `<div class="modes" role="group" aria-label="Rank by">${MODES.map(([k, n]) => `<button type="button" data-m="${k}" class="${k === rankMode ? "on" : ""}" aria-pressed="${k === rankMode}">${n}</button>`).join("")}</div>`;
 function setMode(m){ rankMode = m; try { localStorage.setItem("tb-mode", m); } catch {} if(lastCands.length) renderTargets(lastCands); }
 function bindModes(root){ root.querySelectorAll(".modes button").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); setMode(b.dataset.m); })); }
@@ -579,10 +621,11 @@ function renderTargets(cands, keepView){
   $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t), sc = modeScore(t);
     const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi from you` : "";
     return `<div class="tgt" data-i="${i}" tabindex="0">
-      <div class="score" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small></div>
+      <div class="score" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div>
       <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${t.county ? " · " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
-      <div class="both">${esc(sub(t))}${rankMode === "overall" && t.photo ? " · Overall blends 65% chase, 35% photo" : ""}</div>
+      <div class="both">${esc(sub(t))}${rankMode === "overall" && t.photo ? " · Overall blends 65% chase, 35% photo" : rankMode === "real" ? " · Sorted by my realistic score" : ""}</div>
       <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
+      ${realBlock(t)}
       ${torBlock(t)}
       ${hodoBlock(t)}
       ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>` : ""}
@@ -598,7 +641,7 @@ function renderTargets(cands, keepView){
   const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
   lastPicks = list;
   strip.innerHTML = modeBar() + list.map((t, i) => { const sc = modeScore(t);
-    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
+    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
   bindModes(strip);
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
