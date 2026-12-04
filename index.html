@@ -1223,14 +1223,14 @@ let lastPicks = [];
 
 // ---------- live storm cells (NEXRAD storm tracking) + intercept planner ----------
 // IEM's feed of each radar's storm-cell attributes: position, motion, max dBZ, hail size, mesocyclone and TVS flags.
-let cells = [], cellsAll = [], cellsFeed = []; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
+let cells = [], cellsAll = [], cellsFeed = [], cellsReady = false; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
 const icpt = L.DomUtil.create("div", "icpt", $("map"));
 L.DomEvent.disableClickPropagation(icpt); L.DomEvent.disableScrollPropagation(icpt);
 async function loadCells(){
   const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now());
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const seen = new Map();
-  cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); // everything, for the Beginner page
+  cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); cellsReady = true; // everything, for the Beginner page
   cellsAll = gj.features.filter(f => f.properties.max_dbz >= 40).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
   for(const f of gj.features){ const p = f.properties, [lon, lat] = f.geometry.coordinates;
     // Radar mesocyclone strength runs 1-25; 1-2 are weak, noisy circulations. Keep 5+, or 3-4 inside a 50+ dBZ core.
@@ -1769,7 +1769,7 @@ async function renderHomeV2(moved){
   const tmr = (cls, label, t, open, none, done) => t && t > Date.now()
     ? `<div class="tmr ${cls}" data-t="${Math.round(t)}"${open ? ' data-open="1"' : ""} data-done="${done}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}${open ? "+" : ""}</div><div class="n">${clock(t)}</div></div>`
     : `<div class="tmr ${cls} zero"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${none}</div></div>`;
-  const timers = scan?.slow ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map((l, i) => `<div class="tmr t${i + 1} zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">storms stalled</div></div>`).join("")}</div>`
+  const timers = scan?.slow || !cellsReady ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map((l, i) => `<div class="tmr t${i + 1} zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${cellsReady ? "storms stalled" : "checking radar…"}</div></div>`).join("")}</div>`
     : `<div class="tmrs">${tmr("t1", "Storm passes", scan?.over?.leave, scan?.over?.open, "none overhead", "passed")}${tmr("t2", "Next storm", scan?.next?.arrive, false, "none coming", "arriving")}${tmr("t3", "All clear", scan?.clear?.at, scan?.clear?.open, "clear now", "clear")}</div>`;
   const passTxt = scan?.over && !scan.over.open ? `Storm passes in ${cd(scan.over.leave)}.` : "";
   const nextTxt = scan?.next ? `Next storm in ${cd(scan.next.arrive)}.` : scan && !scan.slow ? "Nothing behind it." : "";
