@@ -87,7 +87,27 @@ export function fitTimer(tm) {
   const arrOf = m => done.filter(p => (p.m || 1) === m && p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (p.actArrive - p.made) / lead : NaN; });
   const pas = done.filter(p => p.actLeave && p.actArrive && (p.rawLeave ?? p.predLeave) && !p.gapLeave).map(p => { const d = (p.rawLeave ?? p.predLeave) - p.actArrive; return d > 3 * 60e3 ? (p.actLeave - p.actArrive) / d : NaN; });
   // arrive: for predictions made from storm-tracking motion alone (the alerts server); arrive2: for predictions that measured the closing speed (the app)
-  return { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
+  const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
+  out.arrive2.bySpeed = fitBySpeed(done);
+  return out;
+}
+// A second-level correction for measured-speed timers. When the leading edge was measured closing slower than the storm's
+// tracked speed (ratio under 0.9), storms have been beating the countdown by much more than when the two speeds agree. So the
+// correction is split in two at that line. It only switches on if, on timers held back from the fit (4 rotating folds), the
+// split puts at least 2 points more timers within 5 minutes than the single correction does.
+export function fitBySpeed(done, CUT = 0.9) {
+  const med = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const rows = done.filter(p => (p.m || 1) === 2 && p.actArrive && !p.gapArrive && p.obsKmh && p.mph).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made;
+    return { made: p.made, lead, act: p.actArrive - p.made, r: (p.actArrive - p.made) / lead, oc: p.obsKmh / (p.mph * 1.609) }; }).filter(x => x.lead > 5 * 60e3 && x.r > 0.3 && x.r < 3).sort((a, b) => a.made - b.made);
+  const shr = rs => rs.length ? clamp(1 + (med(rs) - 1) * rs.length / (rs.length + 6), 0.5, 2.2) : 1;
+  const fit = xs => ({ flat: shr(xs.map(x => x.r)), slow: shr(xs.filter(x => x.oc < CUT).map(x => x.r)), fast: shr(xs.filter(x => x.oc >= CUT).map(x => x.r)) });
+  const nS = rows.filter(x => x.oc < CUT).length, nF = rows.length - nS, all = fit(rows), res = { cut: CUT, slow: +all.slow.toFixed(3), fast: +all.fast.toFixed(3), n: [nS, nF], need: [20, 20], active: false };
+  if (nS < 20 || nF < 20) return res;
+  let hitFlat = 0, hitSplit = 0; const in5 = (x, f) => Math.abs(x.act - x.lead * f) <= 5 * 60e3 ? 1 : 0;
+  for (let k = 0; k < 4; k++) { const f = fit(rows.filter((_, i) => i % 4 !== k)); for (const x of rows.filter((_, i) => i % 4 === k)) { hitFlat += in5(x, f.flat); hitSplit += in5(x, x.oc < CUT ? f.slow : f.fast); } }
+  res.cv = { flat: +(hitFlat / rows.length).toFixed(3), split: +(hitSplit / rows.length).toFixed(3) };
+  res.active = res.cv.split >= res.cv.flat + 0.02;
+  return res;
 }
 const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
@@ -103,6 +123,10 @@ export function updateLearn({ now = Date.now() } = {}) {
     : `Couplet tornado chances: ${c.n < c.need ? `collecting (${c.n} of ${c.need} fully verified couplets)` : "matching what happened, no change"}.`);
   N.push(a.active ? `Storm arrival timers: storms have been arriving ${a.f > 1 ? "later" : "sooner"} than first predicted, so countdowns now run ${pct(a.f)} ${a.f > 1 ? "longer" : "shorter"} (${a.n} graded storms).`
     : `Storm arrival timers: ${a.n < a.need ? `collecting (${a.n} of ${a.need} graded storms)` : "on target, no change"}.`);
+  const bs = out.timer.arrive2.bySpeed;
+  if (bs && a === out.timer.arrive2) N.push(bs.active ? `Storm arrival timers, second correction: when a storm's leading edge is measured closing slower than its tracked speed, countdowns now run ${pct(bs.slow)} ${bs.slow > 1 ? "longer" : "shorter"}; when the two agree, ${pct(bs.fast)} ${bs.fast > 1 ? "longer" : "shorter"}. On timers held back for testing (storms that did arrive) this put ${Math.round(bs.cv.split * 100)}% within 5 minutes, against ${Math.round(bs.cv.flat * 100)}% with one correction (${bs.n[0] + bs.n[1]} graded storms).`
+    : bs.cv ? `Storm arrival timers, second correction: a split by measured closing speed was tested but didn't beat the single correction on held-back timers (${Math.round(bs.cv.split * 100)}% against ${Math.round(bs.cv.flat * 100)}% within 5 minutes), so it stays off.`
+    : `Storm arrival timers, second correction: collecting (${bs.n[0]} and ${bs.n[1]} of 20 graded storms in each group).`);
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
   out.notes = N;

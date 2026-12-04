@@ -149,14 +149,15 @@
         res.method = 2;
         if (sp < 0) res.next.fresh = true;                     // nothing there 10 minutes ago: it just developed (or just moved into view)
         else { const obs = (sp - st) / (prevMin / 60);          // km/h the leading edge really closed at
-          res.next.obsKmh = Math.round(obs);
+          res.next.obsKmh = Math.round(obs); res.next.oc = kmh > 0 ? obs / kmh : null; // measured closing speed against tracked speed
           if (obs < 0.25 * kmh) res.next.stalled = true;        // not closing in: don't trust the countdown
           else { const v = Math.max(0.6 * kmh, Math.min(2.2 * kmh, 0.65 * obs + 0.35 * kmh)); res.next.arrive = now + st / v * 3600e3; } } }
     }
     // Is this storm solid enough to tell someone it's coming? It must have a real core (45+ dBZ), be more than a sliver
     // (4+ minutes long, or a 55+ dBZ core), and, when the earlier radar picture was read, already have been there and be closing in.
     if (res.next) { const n = res.next; n.solid = n.maxDbz >= 45 && (n.open || n.dur >= 4 * 60e3 || n.maxDbz >= 55) && !(res.method === 2 && (n.stalled || n.fresh)); }
-    const T = LEARN && LEARN.timer, A = T && (res.method === 2 ? T.arrive2 : T.arrive), f = A && A.active ? A.f : 1, g = T && T.pass && T.pass.active ? T.pass.f : 1;
+    const T = LEARN && LEARN.timer, A = T && (res.method === 2 ? T.arrive2 : T.arrive), B = res.method === 2 && A && A.bySpeed && A.bySpeed.active && res.next && res.next.oc != null ? A.bySpeed : null,
+      f = B ? (res.next.oc < B.cut ? B.slow : B.fast) : A && A.active ? A.f : 1, g = T && T.pass && T.pass.active ? T.pass.f : 1;
     res.raw = { arrive: res.next ? res.next.arrive : null, leave: res.over ? res.over.leave : null };
     if (f !== 1 || g !== 1) {
       const onlyOver = res.over && !res.next;
