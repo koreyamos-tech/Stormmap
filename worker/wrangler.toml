@@ -1,0 +1,12 @@
+# Deployed by .github/workflows/alerts.yml (worker/deploy.mjs fills in the KV namespace id).
+name = "stormmap-alerts"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[triggers]
+crons = ["*/2 * * * *", "*/15 * * * *"]
+
+[[kv_namespaces]]
+binding = "ALERTS"
+id = "__KV_ID__"

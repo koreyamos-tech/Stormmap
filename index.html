@@ -203,6 +203,12 @@ aside{padding-bottom:env(safe-area-inset-bottom)}
 .install{display:none;align-items:center;gap:10px;padding:8px 14px;background:#4fb3ff18;border-bottom:1px solid #2f6c9a;font-size:13px}
 .install.show{display:flex}.install b{color:#8fd0ff}.install .sp{flex:1}
 .install button{min-height:32px;padding:4px 10px;font-size:13px}
+.al p{margin:4px 0;font-size:14px}.al .w{font-size:13px;color:var(--mute)}
+.al .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.al .big{background:var(--cool);color:#08111f;border:0;font-weight:700}
+.al label{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
+.al label input{width:20px;height:20px;accent-color:#4fb3ff}
+.al label small{display:block;color:var(--mute);font-size:12px}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -253,6 +259,7 @@ header .sm{display:none}
       <div id="hmBanner"></div>
       <div id="hmStorm"></div>
       <div id="hmDays"></div>
+      <div class="hm-card" id="hmAlerts"></div>
       <div id="hmLearn"></div>
     </section>
     <div class="sec pro-only">
@@ -263,6 +270,7 @@ header .sm{display:none}
       <div class="prog"><div id="tProg"></div></div>
       <div id="targets"></div>
     </div>
+    <details class="sec fold pro-only"><summary><h2>Alerts</h2><span class="sum" id="sum-alerts"></span></summary><div id="proAlerts"></div></details>
     <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
@@ -344,7 +352,7 @@ const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)
 // A link like …/Stormmap/#31.3,-92.5,10 opens straight to that spot and zoom (handy for sharing a storm).
 const HASH = (location.hash.match(/^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d{1,2})$/) || []).slice(1).map(Number);
 // Page mode: "home" = Beginner (plain language, for people at home), "pro" = Advanced (chasers and photographers).
-let view = (() => { try { return localStorage.getItem("tb-view") || "home"; } catch { return "home"; } })();
+let view = (() => { const q = new URLSearchParams(location.search).get("view"); if(q === "home" || q === "pro") return q; try { return localStorage.getItem("tb-view") || "home"; } catch { return "home"; } })();
 const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView(HASH.length ? [HASH[0], HASH[1]] : [35, -95], HASH.length ? HASH[2] : 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
@@ -1256,6 +1264,7 @@ function setHome(lat, lon){
   homeLoc = [+lat.toFixed(4), +lon.toFixed(4)];
   try { localStorage.setItem("tb-home", JSON.stringify(homeLoc)); } catch {}
   renderHome(true);
+  syncAlerts().then(() => renderAlerts()).catch(() => {});
 }
 map.on("click", e => { if(view === "home") setHome(e.latlng.lat, e.latlng.lng); });
 $("hmLoc").addEventListener("click", () => {
@@ -1383,6 +1392,88 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); instal
 $("installGo").addEventListener("click", async () => { if(!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("install").classList.remove("show"); });
 $("installX").addEventListener("click", () => { $("install").classList.remove("show"); try { localStorage.setItem("tb-install-x", "1"); } catch {} });
 installHint();
+
+// ---------- alerts (push notifications) ----------
+// Sign this phone up with the alerts server (worker/ on Cloudflare) for its spot. Needs the installed app on iPhone.
+const ALERT_TYPES = [["warnings", "Warnings for your spot", "Tornado, severe thunderstorm and flash flood warnings.", true, false],
+  ["watches", "Watches for your spot", "Tornado and severe thunderstorm watches.", true, false],
+  ["approach", "Storm headed your way", "A strong storm will reach your spot within about 45 minutes.", true, false],
+  ["upgrades", "SPC upgrades", "Today, tomorrow or day 3 raised to Slight risk or higher at your spot.", false, true],
+  ["couplets", "Couplets and TVS nearby", "A 30%+ tornado-chance couplet or a TVS within 60 miles.", false, true]];
+let alertPrefs = (() => { try { return JSON.parse(localStorage.getItem("tb-alert-prefs") || "null"); } catch { return null; } })() || Object.fromEntries(ALERT_TYPES.map(t => [t[0], t[3]]));
+let alertWorker; // undefined = not looked up yet, null = server not set up yet
+const alertsReady = getJSON(PRE_BASE + "data/alerts.json?t=" + Date.now()).then(j => alertWorker = j.worker || null).catch(() => alertWorker = null);
+const b64ToU8 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+const postJSON = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(r => r.json());
+async function pushSub(){ if(!("serviceWorker" in navigator) || !("PushManager" in window)) return null; const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+async function alertState(){
+  if(IOS && !STANDALONE) return "install";
+  if(!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
+  await alertsReady; if(!alertWorker) return "notready";
+  if(Notification.permission === "denied") return "blocked";
+  return (await pushSub().catch(() => null)) ? "on" : "off";
+}
+let alertMsg = "";
+async function alertsOn(){
+  const perm = Notification.requestPermission(); // first, while the tap still counts (iPhone needs that)
+  if(!homeLoc){ alertMsg = "Set your spot first (Use my location, or tap the map on the Beginner page)."; return renderAlerts(); }
+  alertMsg = "Turning on…"; renderAlerts(true);
+  try {
+    if(await perm !== "granted"){ alertMsg = "Notifications weren't allowed."; return renderAlerts(); }
+    const reg = await navigator.serviceWorker.ready, key = (await getJSON(alertWorker + "/vapid")).publicKey;
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64ToU8(key)});
+    await syncAlerts(sub);
+    const t = await postJSON(alertWorker + "/test", {endpoint: sub.endpoint});
+    alertMsg = t.ok ? "Alerts are on. A test notification is on its way." : "Alerts are on, but the test didn't go through. Try Send test.";
+  } catch(e){ alertMsg = "Couldn't turn on alerts: " + e.message; }
+  renderAlerts();
+}
+async function syncAlerts(sub){
+  sub = sub || await pushSub().catch(() => null); if(!sub || !alertWorker || !homeLoc) return;
+  const towns = await townsReady, place = RankCore.describePlace(towns, homeLoc[0], homeLoc[1]).place;
+  const r = await postJSON(alertWorker + "/subscribe", {subscription: sub.toJSON(), spot: homeLoc, prefs: alertPrefs, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, place});
+  if(!r.ok) throw new Error(r.error || "server said no");
+}
+async function alertsOff(){
+  const sub = await pushSub().catch(() => null);
+  if(sub){ await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint}).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+  alertMsg = "Alerts are off."; renderAlerts();
+}
+async function renderAlerts(busy){
+  const st = busy ? "busy" : await alertState(), towns = await townsReady;
+  const spot = homeLoc ? RankCore.describePlace(towns, homeLoc[0], homeLoc[1]).place : null;
+  const types = adv => ALERT_TYPES.filter(t => adv || !t[4]).map(([k, n, d, , pro]) => `<label><input type="checkbox" data-k="${k}" ${alertPrefs[k] ? "checked" : ""} ${st !== "on" ? "disabled" : ""}><span>${n}${pro ? " (chasers)" : ""}<small>${d}</small></span></label>`).join("");
+  const body = adv => {
+    const head = `<h4>Storm alerts on this phone</h4>`;
+    if(st === "install") return head + `<div class="al"><p>To get alerts on iPhone, add the app to your Home Screen first: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from the new icon and turn alerts on here.</p></div>`;
+    if(st === "unsupported") return head + `<div class="al"><p>This browser can't receive alerts. Try Safari on iPhone (installed to the Home Screen) or Chrome on Android or a computer.</p></div>`;
+    if(st === "notready") return head + `<div class="al"><p>Alerts are almost ready: the alerts server is still being set up.</p></div>`;
+    if(st === "blocked") return head + `<div class="al"><p>Notifications are blocked for this app. Turn them on in your phone's Settings (Notifications → Target Board), then come back.</p></div>`;
+    const where = spot ? `for <b>${esc(spot)}</b>` : "once you set your spot";
+    return head + `<div class="al">${st === "on" ? `<p>Alerts are on ${where}.</p>` : `<p>Get a notification ${where} when it matters, even with the app closed.</p>`}
+      ${types(adv)}
+      ${alertMsg ? `<p class="w">${esc(alertMsg)}</p>` : ""}
+      <div class="row">${st === "on" ? `<button type="button" data-a="test">Send test</button><button type="button" data-a="off">Turn off</button>` : `<button type="button" class="big" data-a="on" ${st === "busy" ? "disabled" : ""}>Turn on alerts</button>`}
+      ${adv ? `<button type="button" data-a="spot">Use my location as the alert spot</button>` : ""}</div>
+      ${!adv && st !== "on" ? `<p class="w">Chasers: the Advanced page adds SPC upgrade and couplet alerts.</p>` : ""}</div>`;
+  };
+  $("hmAlerts").innerHTML = body(false); $("proAlerts").innerHTML = body(true);
+  setSum("alerts", st === "on" ? "on" : st === "install" ? "install first" : st === "notready" ? "setting up" : "off");
+  for(const root of [$("hmAlerts"), $("proAlerts")]){
+    root.querySelectorAll("button[data-a]").forEach(b => b.addEventListener("click", async () => {
+      const a = b.dataset.a;
+      if(a === "on") return alertsOn();
+      if(a === "off") return alertsOff();
+      if(a === "test"){ const sub = await pushSub(); const t = sub ? await postJSON(alertWorker + "/test", {endpoint: sub.endpoint}).catch(() => ({})) : {}; alertMsg = t.ok ? "Test sent." : "Test didn't go through."; renderAlerts(); }
+      if(a === "spot") navigator.geolocation?.getCurrentPosition(p => setHome(p.coords.latitude, p.coords.longitude), () => { alertMsg = "Location is blocked."; renderAlerts(); });
+    }));
+    root.querySelectorAll("input[data-k]").forEach(i => i.addEventListener("change", async () => {
+      alertPrefs[i.dataset.k] = i.checked; try { localStorage.setItem("tb-alert-prefs", JSON.stringify(alertPrefs)); } catch {}
+      try { await syncAlerts(); alertMsg = "Saved."; } catch(e){ alertMsg = "Couldn't save: " + e.message; } renderAlerts();
+    }));
+  }
+}
+alertsReady.then(() => renderAlerts());
 
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }

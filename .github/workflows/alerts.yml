@@ -1,0 +1,61 @@
+name: Deploy alerts server
+
+# Puts the alerts server (worker/) on Cloudflare whenever it changes. Does nothing until the repo has two secrets:
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Publishes the server's address to the data branch for the app.
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**", ".github/workflows/alerts.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: alerts-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check Cloudflare is connected
+        id: setup
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Cloudflare isn't connected yet. Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets, then run this workflow."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.go == 'yes'
+      - uses: actions/setup-node@v4
+        if: steps.setup.outputs.go == 'yes'
+        with:
+          node-version: 22
+      - name: Deploy
+        if: steps.setup.outputs.go == 'yes'
+        working-directory: worker
+        run: node deploy.mjs
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.go == 'yes'
+        with:
+          ref: data
+          path: store
+      - name: Publish the server address for the app
+        if: steps.setup.outputs.go == 'yes'
+        run: |
+          mkdir -p store/data
+          printf '{"worker":"%s"}\n' "$(cat worker/alerts-url.txt)" > store/data/alerts.json
+          cd store
+          git config user.name "stormmap-bot"
+          git config user.email "stormmap-bot@users.noreply.github.com"
+          git add data/alerts.json
+          if git diff --cached --quiet; then echo "Address unchanged"; exit 0; fi
+          git commit -m "Alerts server address"
+          for i in 1 2 3; do git push origin HEAD:data && break; git pull --rebase origin data; done
