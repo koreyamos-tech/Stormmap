@@ -163,6 +163,14 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .ans.orange{--tc:#ff9f1c} .ans.yellow{--tc:#ffd84d} .ans.green{--tc:#5fd3c9} .ans.blue{--tc:#4fb3ff}
 @keyframes ansPulse{50%{box-shadow:0 0 0 5px #ff2d5540}}
 @media (prefers-reduced-motion:reduce){.ans.red{animation:none}}
+.tl{padding:9px 0 8px;border-top:1px solid var(--line)} .tl:first-child{border-top:0;padding-top:0}
+.tlh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.tlh b{font-size:15.5px;color:var(--ink)} .tlh span{color:var(--accent);font-weight:700;font-size:14.5px;white-space:nowrap}
+.tl.now .tlh b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff9f1c;margin-right:7px;vertical-align:2px;box-shadow:0 0 0 3px #ff9f1c33}
+.tl.now .tlh span{color:#ffb020}
+.tl small{display:block;color:var(--mute);font-size:12px;margin-top:5px}
+.tl .chips2{margin-top:7px} .tl .chips2 span.top{border-color:#ff9f1c99;color:#ffd9a6}
+.tlnote{font-size:11.5px;color:var(--mute);margin-top:6px;line-height:1.4}
 .modeSw small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:3px}
 #home .modeSw{width:100%;margin:16px 0 6px}
 body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
@@ -1591,6 +1599,75 @@ function compassSVG(bearingDeg, mi, motionDeg, empty){
 }
 const heroHTML = (tone, icon, kicker, title, text, act, meter) => `<div class="hero ${tone}"><div class="hic">${ico(icon)}</div><div><div class="k">${kicker}</div><h3>${esc(title)}</h3>${text ? `<p>${text}</p>` : ""}${act ? `<div class="do">${act}</div>` : ""}</div>${meter || ""}</div>`;
 
+// ---- Storm timeline: read the live radar along the storm-motion line through your spot ----
+// IEM's NEXRAD mosaic at zoom 8 (about 0.5 km per pixel). Every color maps to an exact dBZ through IEM's palette (LUT).
+const ZQ = 8, qCache = new Map();
+function dbzTile(x, y, stamp){
+  const key = `${x}/${y}/${stamp}`;
+  if(!qCache.has(key)){ if(qCache.size > 40) qCache.clear();
+    qCache.set(key, (async () => { await lutReady; if(!LUT) return null;
+      const b = await radarIO.fetchBytes(`${RBASE}/${ZQ}/${x}/${y}.png?_=${stamp}`);
+      const {W, H, rgba} = await RankCore.pngRGBA(b, radarIO), out = new Float32Array(W * H).fill(NaN);
+      for(let i = 0; i < W * H; i++){ if(rgba[i*4+3] < 16) continue; const ix = LUT.get((rgba[i*4] << 16) | (rgba[i*4+1] << 8) | rgba[i*4+2]); if(ix != null && ix * 0.5 - 32 >= 5) out[i] = ix * 0.5 - 32; }
+      return {W, out}; })().catch(() => null)); }
+  return qCache.get(key);
+}
+async function dbzAt(lat, lon, stamp){
+  const n = 256 * 2 ** ZQ, sn = Math.sin(lat * Math.PI / 180), px = (lon + 180) / 360 * n, py = (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n;
+  const t = await dbzTile(Math.floor(px / 256), Math.floor(py / 256), stamp); if(!t) return null;
+  const v = t.out[(Math.floor(py) & 255) * t.W + (Math.floor(px) & 255)]; return isNaN(v) ? 0 : v;
+}
+// Walk upstream from your spot along the storm motion: what's over you now, when it leaves, when the next storm arrives.
+async function stormScan(lat, lon){
+  if(!canRadar) return null;
+  const k = Math.cos(lat * Math.PI / 180), now = Date.now();
+  const near = cellsFeed.filter(c => c.sknt > 0).map(c => ({c, d: Math.hypot((c.lon - lon) * 111.2 * k, (c.lat - lat) * 111.2)})).filter(o => o.d < 150).sort((a, b) => a.d - b.d).slice(0, 6);
+  if(!near.length) return null;
+  let ve = 0, vn = 0, ws = 0; // storm motion: weighted average of the nearest tracked cells
+  for(const {c, d} of near){ const w = 1 / (d + 15), a = ((c.drct + 180) % 360) * Math.PI / 180, sp = c.sknt * 1.852; ve += w * sp * Math.sin(a); vn += w * sp * Math.cos(a); ws += w; }
+  ve /= ws; vn /= ws; const kmh = Math.hypot(ve, vn);
+  if(kmh < 10) return {slow: true, kmh};
+  const ue = ve / kmh, un = vn / kmh, stamp = Math.floor(now / 300000), MAX = Math.min(200, Math.round(kmh * 3));
+  const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)]; // s km upstream, x km to the side
+  const prof = [];
+  for(let s = 0; s <= MAX + 3; s++){ let m = 0; // strongest echo at this step, across an 8 km wide strip
+    for(const x of [-4, -2, 0, 2, 4]){ const v = await dbzAt(...pt(s, x), stamp); if(v == null) return null; if(v > m) m = v; }
+    prof.push(m); }
+  const STORM = 40, END = 35, ms = km => km / kmh * 3600e3;
+  const gapFrom = i => { for(let j = i; j <= MAX; j++) if(prof[j] < END && prof[j + 1] < END && prof[j + 2] < END) return j; return null; };
+  const seg = (a, b) => { let mx = 0, at = a; for(let j = a; j < b; j++) if(prof[j] > mx){ mx = prof[j]; at = j; } return {maxDbz: mx, core: pt(at)}; };
+  const res = {kmh, from: (Math.atan2(-ue, -un) * 180 / Math.PI + 360) % 360, horizon: ms(MAX), over: null, next: null};
+  let i = 0;
+  if(Math.max(prof[0], prof[1]) >= STORM){ const e = gapFrom(0), end = e == null ? MAX : e; res.over = {leave: now + ms(end), open: e == null, ...seg(0, end)}; i = end; }
+  for(let j = i; j < MAX; j++) if(prof[j] >= STORM && prof[j + 1] >= STORM){ const e = gapFrom(j), end = e == null ? MAX : e;
+    res.next = {arrive: now + ms(j), dur: ms(end - j), open: e == null, ...seg(j, end)}; break; }
+  return res;
+}
+const HAILN = [[4, "softball"], [3, "teacup"], [2.75, "baseball"], [2.5, "tennis ball"], [2, "egg"], [1.75, "golf ball"], [1.5, "ping pong ball"], [1.25, "half dollar"], [1, "quarter"], [0.88, "nickel"], [0.75, "penny"]];
+const hailName = v => (HAILN.find(([h]) => v >= h - 0.01) || [0, "small"])[1];
+function cellNear(ll, km = 25){ const k = Math.cos(ll[0] * Math.PI / 180); let best = null, bd = km;
+  for(const c of cellsFeed){ const d = Math.hypot((c.lon - ll[1]) * 111.2 * k, (c.lat - ll[0]) * 111.2); if(d < bd){ bd = d; best = c; } } return best; }
+// Biggest dangers of one storm, most serious first: NWS warning details, then radar storm tracking, then the echo itself.
+function stormDangers(sg, kmh, warn, ffw){
+  const c = cellNear(sg.core), P = warn?.parameters || {}, out = [];
+  if(warn?.event === "Tornado Warning") out.push([100, "tornado", /OBSERVED/i.test(P.tornadoDetection?.[0] || "") ? "Tornado confirmed" : "Tornado possible"]);
+  else if(c && c.tvs && c.tvs !== "NONE") out.push([90, "tornado", "Strong rotation: tornado possible"]);
+  else if(c && (parseInt(c.meso) || 0) >= 5) out.push([65, "tornado", "Rotating storm"]);
+  const hail = Math.max(parseFloat(P.maxHailSize?.[0]) || 0, c ? +c.max_size || 0 : 0);
+  if(hail >= 0.75) out.push([hail >= 1.75 ? 86 : hail >= 1 ? 76 : 55, "hail", `Hail up to ${hail}" (${hailName(hail)})`]);
+  else if(c && c.posh >= 30) out.push([50, "hail", "Hail possible"]);
+  const gust = parseInt(P.maxWindGust?.[0]) || 0;
+  if(gust) out.push([gust >= 70 ? 88 : 74, "wind", `Wind gusts to ${gust} mph`]);
+  else if(kmh >= 65 || sg.maxDbz >= 58) out.push([45, "wind", "Strong gusts"]);
+  if(ffw) out.push([80, "flood", "Flash flooding"]);
+  else if(sg.maxDbz >= 50) out.push([40, "rain", "Heavy rain"]);
+  out.push([35, "thunder", "Lightning"]);
+  return out.sort((a, b) => b[0] - a[0]);
+}
+const dangerChips = ds => `<div class="chips2">${ds.slice(0, 4).map(([, ic, t], i) => `<span${i ? "" : ' class="top"'}>${ico(ic)}${esc(t)}</span>`).join("")}</div>`;
+const dangerLine = ds => ds[0][0] >= 45 ? ds[0][2] : ""; // empty when it's only lightning / heavy rain
+const plainStorm = ds => ds.some(d => d[1] === "rain") ? "Heavy rain and lightning" : "Lightning";
+
 async function renderHomeV2(moved){
   homeLyr.clearLayers();
   for(const id of ["hmOther", "hmNow", "hmHours", "hmReports"]) if(!homeLoc) $(id).innerHTML = "";
@@ -1607,6 +1684,7 @@ async function renderHomeV2(moved){
   const [alerts, wx, aq] = await Promise.all([
     getJSON(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`).then(j => j.features.map(f => f.properties)).catch(() => []),
     wxAt(lat, lon).catch(() => null), aqAt(lat, lon).catch(() => null)]);
+  const scanP = stormScan(lat, lon).catch(() => null);
   const o1 = outlooks[1] || await getOutlook(1).catch(() => null);
   const dn = o => { if(!o) return 0; let v = 0; for(const f of o.cat.features) if(f.properties.DN > v && inGeom(lon, lat, f.geometry)) v = f.properties.DN; return v; };
   const lv1 = dn(o1), tonight = new Date().getHours() >= 17 ? "tonight" : "today";
@@ -1642,20 +1720,35 @@ async function renderHomeV2(moved){
     return {c, d, t, close, brg: (Math.atan2(p[0], p[1]) * 180 / Math.PI + 360) % 360}; }).filter(o => o.d < 160).sort((a, b) => a.d - b.d);
   const near = storms[0], coming = storms.filter(o => o.t > 0 && o.t < 3 && o.close < 16).sort((a, b) => a.t - b.t)[0], S = coming || near;
   const traits = c => [c.tvs && c.tvs !== "NONE" ? "shows strong rotation" : (parseInt(c.meso) || 0) >= 5 ? "is rotating" : "", c.max_size >= 1 ? `may have hail up to ${c.max_size}"` : ""].filter(Boolean).join(" and ");
-  if(S){ const c = S.c, tr = traits(c), mv = (c.drct + 180) % 360;
+  const scan = await scanP, ffw = alerts.some(a => a.event === "Flash Flood Warning"), warnHere = tw || sw;
+  const dOver = scan?.over ? stormDangers(scan.over, scan.kmh, warnHere, ffw) : null, dNext = scan?.next ? stormDangers(scan.next, scan.kmh, scan.over ? null : warnHere, scan.over ? false : ffw) : null;
+  const clock = t => esc(fmtTime(new Date(t)).replace(/ [A-Z]{2,4}$/, ""));
+  if(scan && !scan.slow){
+    let tl = "";
+    if(scan.over) tl += `<div class="tl now"><div class="tlh"><b>Over you now</b><span>${scan.over.open ? `passes in ${durTxt(scan.horizon)}+` : `passes in ${cd(scan.over.leave)}`}</span></div>${dangerChips(dOver)}${scan.over.open ? "" : `<small>Should clear out around ${clock(scan.over.leave)}</small>`}</div>`;
+    if(scan.next) tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Next storm behind it" : "Next storm"}</b><span>arrives in ${cd(scan.next.arrive)}</span></div>${dangerChips(dNext)}<small>Around ${clock(scan.next.arrive)} · lasts about ${durTxt(scan.next.dur)}${scan.next.open ? "+" : ""}</small></div>`;
+    else tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Nothing behind it" : "No storms headed your way"}</b><span>next ${durTxt(scan.horizon)}</span></div><small>Radar shows no storms upstream of you for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles.</small></div>`;
+    $("hmStorm").innerHTML = `<div class="hm-card"><h4>Storms at your spot</h4><div class="storm2">${S ? compassSVG(S.brg, S.d * 0.621, (S.c.drct + 180) % 360) : compassSVG(0, 0, 0, true)}<div class="t" style="flex:1;min-width:0">${tl}</div></div>
+      <div class="tlnote">Estimated from live radar and storm motion (from the ${dirName(scan.from)} at ${Math.round(scan.kmh * 0.621)} mph). Storms can grow, weaken or turn, so check back.</div></div>`;
+  }
+  else if(S){ const c = S.c, tr = traits(c), mv = (c.drct + 180) % 360;
     const txt = coming ? `<b>Headed your way.</b> ${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph. Reaches you in <b>${cd(Date.now() + S.t * 3600e3)}</b> (about ${esc(fmtTime(new Date(Date.now() + S.t * 3600e3)).replace(/ [A-Z]{2,4}$/, ""))}).`
       : `${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${c.sknt ? `${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph` : "slowly"}. ${S.t > 0 && S.close < 40 ? `It should pass about ${Math.round(S.close * 0.621)} miles from you.` : "It isn't heading straight for you."}`;
-    $("hmStorm").innerHTML = `<div class="hm-card"><h4>${coming ? "Storm headed your way" : "Nearest strong storm"}</h4><div class="storm2">${compassSVG(S.brg, S.d * 0.621, mv)}<div class="t">${txt}${tr ? ` It ${tr}.` : ""}</div></div></div>`; }
+    $("hmStorm").innerHTML = `<div class="hm-card"><h4>${coming ? "Storm headed your way" : "Nearest strong storm"}</h4><div class="storm2">${compassSVG(S.brg, S.d * 0.621, mv)}<div class="t">${txt}${tr ? ` It ${tr}.` : ""}${scan?.slow ? " Storms around you are barely moving, so arrival times are hard to call: watch the radar." : ""}</div></div></div>`; }
   else $("hmStorm").innerHTML = `<div class="hm-card"><h4>Nearest strong storm</h4><div class="storm2">${compassSVG(0, 0, 0, true)}<div class="t">No strong storms within 100 miles right now.</div></div></div>`;
   // The 3-second answer for the top of the page
   const arrive = coming ? Date.now() + coming.t * 3600e3 : null;
   let firstStorm = null;
   if(wx && wx.hourly){ const off = (wx.utc_offset_seconds || 0) * 1000, i = wx.hourly.weather_code.findIndex(c => c >= 95); if(i >= 0) firstStorm = Math.max(Date.now(), Date.parse(wx.hourly.time[i] + ":00Z") - off); }
   const left = a => endOf(a) ? cd(endOf(a), "big") : "<b>NOW</b>", n1 = LV_N[lv1] || 0;
-  if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", "Lowest floor, small interior room, away from windows.", left(tw), "left in warning");
-  else if(sw) ansHome = ansHTML("orange", "Severe thunderstorm warning", "Get indoors, away from windows", "Damaging wind and large hail likely at your spot.", left(sw), "left in warning");
+  const passTxt = scan?.over && !scan.over.open ? `Storm passes in ${cd(scan.over.leave)}.` : "";
+  const nextTxt = scan?.next ? `Next storm in ${cd(scan.next.arrive)}.` : scan && !scan.slow ? "Nothing behind it." : "";
+  if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", passTxt || "Lowest floor, small interior room, away from windows.", left(tw), "left in warning");
+  else if(sw) ansHome = ansHTML("orange", "Severe thunderstorm warning", "Get indoors, away from windows", [dOver && dangerLine(dOver) ? esc(dangerLine(dOver)) + "." : "Damaging wind and large hail likely.", passTxt].filter(Boolean).join(" "), left(sw), "left in warning");
   else if(otherWarn) ansHome = ansHTML("orange", esc(otherWarn.event), esc(otherWarn.event.replace(/ Warning$/, "")) + " warning for your area", esc((helpFor(otherWarn)[1].match(/^[^.]+/) || [""])[0]) + ".", left(otherWarn), "left in warning");
-  else if(coming) ansHome = ansHTML(coming.t < 0.5 ? "orange" : "yellow", "Storm headed your way", `Strong storm to your ${dirName(coming.brg)}, moving ${Math.round(coming.c.sknt * 1.15)} mph`, "Bring things in and be ready to go inside.", cd(arrive, "big"), "until it reaches you");
+  else if(scan?.over) ansHome = ansHTML(dOver[0][0] >= 65 ? "orange" : "yellow", "Storm over you now", dangerLine(dOver) ? "Biggest danger: " + esc(dangerLine(dOver).replace(/^./, c => c.toLowerCase())) : plainStorm(dOver) + ": stay inside", nextTxt || "Stay inside until it passes.", scan.over.open ? `<b>${Math.round(scan.horizon / 3600e3)}</b><small>hr+</small>` : cd(scan.over.leave, "big"), "until it passes");
+  else if(scan?.next && scan.next.arrive - Date.now() < 3 * 3600e3) ansHome = ansHTML(dNext[0][0] >= 65 || scan.next.arrive - Date.now() < 30*60e3 ? "orange" : "yellow", "Next storm headed your way", dangerLine(dNext) ? "Biggest danger: " + esc(dangerLine(dNext).replace(/^./, c => c.toLowerCase())) : plainStorm(dNext) + " on the way", `Lasts about ${durTxt(scan.next.dur)}${scan.next.open ? "+" : ""}. Bring things in before it gets here.`, cd(scan.next.arrive, "big"), "until it arrives");
+  else if(coming && (!scan || scan.slow)) ansHome = ansHTML(coming.t < 0.5 ? "orange" : "yellow", "Storm headed your way", `Strong storm to your ${dirName(coming.brg)}, moving ${Math.round(coming.c.sknt * 1.15)} mph`, "Bring things in and be ready to go inside.", cd(arrive, "big"), "until it reaches you");
   else if(twa || swa) ansHome = ansHTML("yellow", twa ? "Tornado watch" : "Severe thunderstorm watch", "Be ready: storms could turn severe fast", "Keep your phone charged with alerts on.", left(twa || swa), "left in watch");
   else if(firstStorm && (lv1 >= 2 || n1)) ansHome = ansHTML(lv1 >= 3 ? "yellow" : "blue", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", "No warnings at your spot right now.", firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start");
   else if(n1) ansHome = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, "No warnings at your spot right now.", `<b>${n1}</b><small>/5</small>`, "severe risk");
