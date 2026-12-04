@@ -18,5 +18,8 @@ A one-page web app that ranks today's chase targets.
 - The radar is a composite mosaic, not single-site Level II velocity.
 - Base map: Esri dark gray canvas.
 
+## How rankings stay fast
+A GitHub Actions job (`.github/workflows/rank-targets.yml`) runs `scripts/build-targets.mjs` every 15 minutes. It ranks the targets and saves them to `data/targets.json`, and the page loads that file right away. The page only scans the HRRR itself when that file is more than 40 minutes old or out of date with the SPC outlook, or when you tap Re-rank. The ranking code lives in `rank-core.js` and is shared by the page and the job. To pause the job, open the repo's Actions tab, pick "Rank targets", and choose Disable workflow.
+
 ## Running it
 Open `index.html` in Chrome or Safari. Everything runs in the browser, and every data source is free with no key.

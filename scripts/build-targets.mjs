@@ -1,0 +1,34 @@
+// Runs in GitHub Actions every 15 minutes: ranks today's targets and writes data/targets.json,
+// so the app can show rankings instantly instead of scanning the HRRR on the phone.
+import { createRequire } from "node:module";
+import { writeFileSync, mkdirSync } from "node:fs";
+
+const require = createRequire(import.meta.url);
+const RankCore = require("../rank-core.js");
+
+const UA = { "User-Agent": "Stormmap target board (github.com/koreyamos-tech/Stormmap)" };
+async function getJSON(url) {
+  const r = await fetch(url, { headers: UA });
+  if (!r.ok) { const e = new Error(`${new URL(url).host} returned ${r.status}`); e.status = r.status; throw e; }
+  return r.json();
+}
+
+const [cat, torn, watchGj] = await Promise.all([
+  getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson"),
+  getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson"),
+  getJSON("https://mesonet.agron.iastate.edu/json/spcwatch.py").catch(() => ({ features: [] }))
+]);
+const watches = watchGj.features.filter(f => new Date(f.properties.expire) > new Date());
+const issue = cat.features[0]?.properties?.ISSUE_ISO || null;
+
+const result = await RankCore.computeTargets({ cat, torn, watches, getJSON, onStatus: s => console.log(s) });
+const out = {
+  generated: new Date().toISOString(),
+  issue,
+  scanned: result.scanned,
+  none: !!result.none,
+  picks: result.picks
+};
+mkdirSync("data", { recursive: true });
+writeFileSync("data/targets.json", JSON.stringify(out));
+console.log(`Wrote ${out.picks.length} targets (scanned ${out.scanned}, outlook ${issue})`);
