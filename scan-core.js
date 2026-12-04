@@ -94,6 +94,7 @@
   }
 
   // Walk upstream from the spot along the storm motion, sampling an 8 km wide strip every km.
+  // now: the radar picture's own time (it runs a few minutes behind the clock), so arrival times aren't late.
   // Returns {kmh, from, horizon, over, next, clear} or null (no tracked storms within 150 km), or {slow: true}.
   //   over:  {leave, open, maxDbz, core}   storm overhead now; open = it reaches past the scan
   //   next:  {arrive, dur, open, maxDbz, core}
@@ -118,6 +119,14 @@
     if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
       while (!last.open) { const s2 = startFrom(i); if (s2 < 0) break; const e2 = gapFrom(s2); last = { end: e2 == null ? MAX : e2, open: e2 == null }; i = last.end; } }
     if (last) res.clear = { at: now + ms(last.end), open: last.open };
+    // Just passed: the spot is clear, and a storm sits just downstream (its back edge went by a few minutes ago).
+    if (!res.over && prof[0] < END && prof[1] < END && prof[2] < END) {
+      let s0 = -1, mx = 0;
+      for (let s = 1; s <= 15; s++) { let m = 0;
+        for (const x of [-4, -2, 0, 2, 4]) { const v = await dbzAt(...pt(-s, x)); if (v == null) { m = 0; break; } if (v > m) m = v; }
+        if (s0 < 0 && m >= STORM) s0 = s; if (s0 > 0) mx = Math.max(mx, m); }
+      if (s0 > 0) res.passed = { at: now - ms(s0), maxDbz: mx }; // when its back edge went by
+    }
     return res;
   }
 

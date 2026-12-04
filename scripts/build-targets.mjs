@@ -17,6 +17,7 @@ const require = createRequire(import.meta.url);
 const RankCore = require("../rank-core.js");
 const { updateScorecard } = await import("./scorecard.mjs");
 const { updateCouplets } = await import("./couplets.mjs");
+const { updateTimers } = await import("./timers.mjs");
 
 const UA = { "User-Agent": "Stormmap target board (github.com/koreyamos-tech/Stormmap)" };
 async function getJSON(url) {
@@ -39,7 +40,7 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
 function publish(msg) {
   if (!STORE) return;
@@ -98,16 +99,17 @@ async function rankings() {
 }
 async function scorecard() { try { await updateScorecard({ RankCore, getJSON }); } catch (e) { log("scorecard", `failed: ${e.message}`); } }
 async function couplets() { try { await updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns }); } catch (e) { log("couplets", `failed: ${e.message}`); } }
+async function timers() { try { log("timers", JSON.stringify(await updateTimers({ RankCore, getJSON, fetchBytes, inflate, towns }))); } catch (e) { log("timers", `failed: ${e.message}`); } }
 
 // ---------- one full pass, then keep scanning couplets ----------
 const t0 = Date.now(), RUN = (+process.env.RUN_MINUTES || 0) * 60e3, EVERY = 4 * 60e3;
-await rankings(); await scorecard(); let lastScan = Date.now(); await couplets();
-publish("Update targets, scorecard and couplets");
+await rankings(); await scorecard(); let lastScan = Date.now(); await couplets(); await timers();
+publish("Update targets, scorecard, couplets and timer grades");
 for (let k = 1; RUN && t0 + k * EVERY + 60e3 < t0 + RUN; k++) {
   const next = Math.max(t0 + k * EVERY, lastScan + 3 * 60e3); // keep scans at least 3 min apart even if a pass ran long
   if (next + 60e3 > t0 + RUN) break;
   await sleep(Math.max(0, next - Date.now()));
-  lastScan = Date.now(); await couplets();
+  lastScan = Date.now(); await couplets(); await timers();
   await rankings(); // only rebuilds what's stale or failed
   await scorecard();
   publish("Update couplets and any stale rankings");

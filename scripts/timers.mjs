@@ -1,0 +1,85 @@
+// Grades the storm timers: predict, then watch what really happens.
+//
+// Every few minutes this picks spots just ahead of strong storms anywhere in the US and predicts when the storm will
+// arrive there, with the same engine the app's timers and the lock-screen alerts use (scan-core.js). It then keeps
+// checking the radar at those spots: when the storm really arrives, it saves that time and the "passes in" prediction
+// the app would show at that moment, then saves when the storm really passed.
+// Results (last 30 days) go to data/timers.json: how often arrival and pass times landed within 5 and 10 minutes,
+// the typical miss, and whether storms tend to come early or late compared with the prediction.
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const ScanCore = require("../scan-core.js");
+
+const FILE = "data/timers.json", DAYS = 30, MAX_OPEN = 24, NEW_PER_RUN = 6, GAP = 12 * 60e3, MIN = 60e3;
+const VALID = "https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json";
+
+const km = (a, b) => { const k = Math.cos(a[0] * Math.PI / 180); return Math.hypot((b[1] - a[1]) * 111.2 * k, (b[0] - a[0]) * 111.2); };
+const stats = errs => {
+  if (!errs.length) return { n: 0 };
+  const abs = errs.map(Math.abs).sort((a, b) => a - b);
+  return { n: errs.length, within5: errs.filter(e => Math.abs(e) <= 5).length, within10: errs.filter(e => Math.abs(e) <= 10).length,
+    medianMiss: +abs[Math.floor(abs.length / 2)].toFixed(1), bias: +(errs.reduce((s, e) => s + e, 0) / errs.length).toFixed(1) };
+};
+
+export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, towns, now = Date.now() }) {
+  const db = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : { started: new Date(now).toISOString(), open: [], done: [] };
+  const cells = (await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson")).features
+    .map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+  let at = now; try { at = Date.parse((await getJSON(VALID)).meta.valid) || now; } catch { } // radar picture time
+  const lut = ScanCore.paletteLUT(await fetchBytes(ScanCore.PALETTE, "bytes=0-4095"));
+  const dbzAt = ScanCore.radarReader({ fetchBytes: u => fetchBytes(u), inflate, lut, z: 8, stamp: Math.floor(at / 60e3) });
+  const scan = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, now: at }).catch(() => null);
+  let checked = 0, made = 0;
+
+  // 1) Watch the open predictions
+  const still = [];
+  for (const p of db.open) {
+    const last = p.obs[p.obs.length - 1];
+    if (last && at - last[0] < 60e3) { still.push(p); continue; } // same radar picture as last time
+    const r = await scan(p); checked++;
+    const over = r && r.over ? 1 : 0, prev = last || [p.made, 0], gap = at - prev[0] > GAP;
+    p.obs.push([at, over]); if (p.obs.length > 80) p.obs.splice(1, p.obs.length - 80);
+    if (!p.actArrive && over) {
+      p.actArrive = Math.round((prev[0] + at) / 2); if (gap) p.gapArrive = true;
+      if (r.over && !r.over.open) p.predLeave = Math.round(r.over.leave); // what "Storm passes" would have said at that moment
+    } else if (p.actArrive && !p.actLeave) {
+      if (!over && prev[1]) { p.pendLeave = Math.round((prev[0] + at) / 2); p.pendGap = gap; }
+      else if (!over && p.pendLeave) { p.actLeave = p.pendLeave; if (p.pendGap) p.gapLeave = true; }
+      else if (over) { delete p.pendLeave; delete p.pendGap; }
+    }
+    const status = p.actLeave ? "ok" : !p.actArrive && at > p.predArrive + 60 * MIN ? "noshow" : at - p.made > 4 * 60 * MIN ? "timeout" : null;
+    if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); }
+    else still.push(p);
+  }
+  db.open = still;
+
+  // 2) New predictions just ahead of strong, moving storms
+  const fresh = c => now - Date.parse(c.valid) < 20 * MIN;
+  const cand = cells.filter(c => c.max_dbz >= 50 && c.sknt >= 15 && fresh(c)).sort((a, b) => b.max_dbz - a.max_dbz);
+  for (const c of cand) {
+    if (db.open.length >= MAX_OPEN || made >= NEW_PER_RUN) break;
+    const dir = ((c.drct + 180) % 360) * Math.PI / 180, d = c.sknt * 1.852 / 3; // about 20 minutes ahead of the cell
+    const lat = c.lat + d * Math.cos(dir) / 111.2, lon = c.lon + d * Math.sin(dir) / (111.2 * Math.cos(c.lat * Math.PI / 180));
+    if (db.open.some(p => km([p.lat, p.lon], [lat, lon]) < 25)) continue;
+    const r = await scan({ lat, lon }); checked++;
+    if (!r || r.slow || r.over || !r.next) continue;
+    const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
+    const place = RankCore.describePlace(towns, lat, lon).place;
+    db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
+      predArrive: Math.round(r.next.arrive), predDur: Math.round(r.next.dur), mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
+    made++;
+  }
+
+  // 3) Scores for the last 30 days
+  db.done = db.done.filter(p => now - p.closed < DAYS * 24 * 60 * MIN).slice(-400);
+  const arr = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (p.actArrive - p.predArrive) / MIN);
+  const pas = db.done.filter(p => p.actLeave && p.predLeave && !p.gapLeave).map(p => (p.actLeave - p.predLeave) / MIN);
+  const graded = db.done.filter(p => p.status !== "timeout" || p.actArrive);
+  db.summary = { arrive: stats(arr), pass: stats(pas), noshow: graded.filter(p => p.status === "noshow").length, graded: graded.length };
+  db.recent = db.done.slice(-12).reverse().map(p => ({ place: p.place, made: p.made, predArrive: p.predArrive, actArrive: p.actArrive || null,
+    predLeave: p.predLeave || null, actLeave: p.actLeave || null, status: p.status, mph: p.mph }));
+  db.updated = new Date(now).toISOString(); db.radarAt = new Date(at).toISOString();
+  writeFileSync(FILE, JSON.stringify(db));
+  return { open: db.open.length, made, checked, graded: db.summary.graded };
+}

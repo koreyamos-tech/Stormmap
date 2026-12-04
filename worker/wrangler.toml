@@ -5,7 +5,7 @@ compatibility_date = "2025-09-01"
 workers_dev = true
 
 [triggers]
-crons = ["*/2 * * * *", "*/15 * * * *"]
+crons = ["*/2 * * * *", "1-59/2 * * * *", "*/15 * * * *"]
 
 [[kv_namespaces]]
 binding = "ALERTS"

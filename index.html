@@ -178,6 +178,17 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .tmr .n{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tmr.zero{border-top-color:#2a3654} .tmr.zero .l{color:var(--mute)} .tmr.zero .v{color:#5d6b8a}
 .tmr.t1{--tc:#ff9f1c} .tmr.t2{--tc:#4fb3ff} .tmr.t3{--tc:#5fd3c9}
+.since{margin-top:8px;background:var(--card);border:1px solid #2f6c9a;border-radius:12px;padding:9px 12px 8px;animation:sinceIn 1.4s ease-out 2}
+@keyframes sinceIn{0%{box-shadow:0 0 0 0 #4fb3ffaa}70%{box-shadow:0 0 0 9px #4fb3ff00}}
+.since .sh{display:flex;align-items:center;gap:8px} .since .sh b{font-size:13.5px;color:var(--ink)} .since .sh span{font-size:12px;color:var(--mute);flex:1}
+.since .sh button{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:8px;padding:3px 9px;font-size:12px;min-height:0}
+.since ul{list-style:none;margin:6px 0 0;padding:0} .since li{font-size:13.5px;line-height:1.35;padding:3px 0 3px 14px;position:relative;color:var(--ink)}
+.since li::before{content:"";position:absolute;left:0;top:9px;width:7px;height:7px;border-radius:50%;background:#4fb3ff}
+.since li.bad::before{background:#ff4f6d} .since li.ok::before{background:#5fd3c9}
+.rib{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;height:24px} .rib i{border-radius:5px} .rib i:first-child{box-shadow:inset 0 0 0 2px #ffffff66}
+.ribl{display:grid;grid-template-columns:repeat(12,1fr);font-size:11px;color:var(--mute);margin-top:4px;white-space:nowrap}
+.ribs{margin:9px 0 7px;font-weight:600;font-size:14.5px;line-height:1.35}
+.ribk{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--mute)} .ribk i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .modeSw small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:3px}
 #home .modeSw{width:100%;margin:16px 0 6px}
 body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
@@ -391,6 +402,7 @@ header .sm{display:none}
       <div class="hm-loc"><div><div class="hm-k">Your spot</div><div class="hm-place" id="hmPlace">Not set yet</div></div><button type="button" id="hmLoc">Use my location</button></div>
       <div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div>
       <div id="hmBanner"></div>
+      <div id="hmRibbon" class="v2-only"></div>
       <div id="hmOther" class="v2-only"></div>
       <div id="hmStorm"></div>
       <div id="hmNow" class="v2-only"></div>
@@ -414,6 +426,7 @@ header .sm{display:none}
     <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only"><summary><h2>Timer track record</h2><span class="sum" id="sum-tscore"></span></summary><div id="tscore" class="empty">Loading…</div></details>
     <details class="sec fold"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Storm reports, last 6 hours</h2><span class="sum" id="sum-lsrs"></span></summary><div id="lsrs" class="empty">Loading…</div></details>
@@ -428,6 +441,7 @@ header .sm{display:none}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="rank-core.js?v=20261204m"></script>
+<script src="scan-core.js?v=20261204a"></script>
 <script>
 {
 // ---------- config ----------
@@ -925,8 +939,9 @@ async function loadWatches(){
       <span class="status">Hail up to ${esc(p.max_hail_size)}" · gusts to ${esc(p.max_wind_gust_knots)} kt</span> · <a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC</a></div>`; }).join("") : "No active watches.";
   setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
+let warnReady = false, lastCouplets = null;
 async function loadWarnings(){
-  const gj = await getJSON(SRC.sbw);
+  const gj = await getJSON(SRC.sbw); warnReady = true;
   const now = new Date();
   const feats = gj.features.filter(f => { const p = f.properties;
     return ["TO","SV"].includes(p.phenomena) && p.significance === "W" && !["CAN","EXP"].includes(p.status) && new Date(p.polygon_end || p.expire) > now; });
@@ -1173,7 +1188,8 @@ function renderTargets(cands, keepView){
   lyr.tgt.clearLayers();
   $("modesTop").innerHTML = modeBar(); bindModes($("modesTop")); $("daysTop").innerHTML = dayBar(); bindDays($("daysTop"));
   if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; if(V2){ ansPro = ""; showAnswer(); } return; }
-  if(V2){ ansPro = answerPro(list); showAnswer(); }
+  if(V2){ const cur = proSnap(list); snapNow.pro = cur; if(sinceHTML.pro === null && cur.tor != null && cur.cp) sinceHTML.pro = sinceGone.pro ? "" : sinceBox("pro", sincePro(cur));
+    ansPro = answerPro(list) + (sinceHTML.pro || ""); showAnswer(); }
   const sub = t => `Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`;
   // Keep whatever sections were open through the redraw.
   const openNow = new Set([...document.querySelectorAll("#targets .tgt")].flatMap(el => [...el.querySelectorAll("details[open]")].map(d => el.dataset.k + "|" + d.dataset.s).concat(el.classList.contains("open") ? [el.dataset.k + "|card"] : [])));
@@ -1367,9 +1383,28 @@ async function loadScore(){
 // Saved by the background job (scripts/couplets.mjs): every couplet the app would show is logged with the tornado chance it got,
 // then checked against NWS tornado reports within 10 mi of the storm's path.
 let coupletStats = null;
+// Timer track record: how close the storm timers have been (graded by the background job, scripts/timers.mjs).
+let timerStats = null;
+async function loadTimers(){
+  const el = $("tscore");
+  let tj; try { tj = await getJSON(PRE_BASE + "data/timers.json?t=" + Date.now()); }
+  catch { el.className = "empty"; el.textContent = "Timer grading starts with the next background update."; setSum("tscore", "starting"); return; }
+  const S = tj.summary || {}, A = S.arrive || {n: 0}, P = S.pass || {n: 0}; timerStats = S;
+  const started = new Date(tj.started).toLocaleDateString([], {month: "short", day: "numeric"}), pc = (a, n) => n ? Math.round(a / n * 100) + "%" : "–";
+  const tile = (nm, X) => X.n ? `<div><b>${pc(X.within10, X.n)}</b><span>${nm} within 10 min (${X.within10} of ${X.n}), within 5 min ${X.within5} of ${X.n}. Typical miss ${X.medianMiss} min${Math.abs(X.bias) >= 1 ? `; storms came ${Math.abs(X.bias)} min ${X.bias > 0 ? "later" : "earlier"} than predicted on average` : ""}.</span></div>` : "";
+  let html = `<p>The app predicts when storms will reach spots just ahead of them, with the same radar engine as the timers and countdown alerts, then checks the radar to see when each storm really arrived and passed.</p>`;
+  if(!A.n && !P.n) html += `<p>Grading started ${started}. ${(tj.open || []).length} storm${(tj.open || []).length === 1 ? " is" : "s are"} being watched right now; results build up here.</p>`;
+  else html += `<div class="sc-tiles">${tile("Arrival times", A)}${tile("Pass times", P)}${S.graded ? `<div><b>${S.noshow}</b><span>of ${S.graded} storms fell apart or turned before reaching the spot.</span></div>` : ""}</div>`;
+  const t = ms => ms ? new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "–";
+  const diff = (a, b) => a && b ? ` (${a >= b ? "+" : "−"}${Math.round(Math.abs(a - b) / 60e3)} min)` : "";
+  for(const r of (tj.recent || []).slice(0, 8))
+    html += `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.status === "ok" ? '<span class="r tor">Graded</span>' : r.status === "noshow" ? '<span class="r miss">Fell apart</span>' : '<span class="r wait">Partial</span>'}</div>`;
+  el.className = ""; el.innerHTML = html;
+  setSum("tscore", A.n ? `${pc(A.within10, A.n)} of arrivals within 10 min` : `${(tj.open || []).length} storms being watched`);
+}
 async function loadCouplets(){
   const el = $("cscore");
-  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); }
+  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; }
   catch { el.className = "empty"; el.textContent = "Couplet logging starts with the next background update."; return; }
   const S = sc.summary || {}, started = new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"});
   coupletStats = S;
@@ -1614,82 +1649,58 @@ const heroHTML = (tone, icon, kicker, title, text, act, meter) => `<div class="h
 
 // ---- Storm timeline: read the live radar along the storm-motion line through your spot ----
 // IEM's NEXRAD mosaic at zoom 8 (about 0.5 km per pixel). Every color maps to an exact dBZ through IEM's palette (LUT).
-const ZQ = 8, qCache = new Map();
-function dbzTile(x, y, stamp){
-  const key = `${x}/${y}/${stamp}`;
-  if(!qCache.has(key)){ if(qCache.size > 40) qCache.clear();
-    qCache.set(key, (async () => { await lutReady; if(!LUT) return null;
-      const b = await radarIO.fetchBytes(`${RBASE}/${ZQ}/${x}/${y}.png?_=${stamp}`);
-      const {W, H, rgba} = await RankCore.pngRGBA(b, radarIO), out = new Float32Array(W * H).fill(NaN);
-      for(let i = 0; i < W * H; i++){ if(rgba[i*4+3] < 16) continue; const ix = LUT.get((rgba[i*4] << 16) | (rgba[i*4+1] << 8) | rgba[i*4+2]); if(ix != null && ix * 0.5 - 32 >= 5) out[i] = ix * 0.5 - 32; }
-      return {W, out}; })().catch(() => null)); }
-  return qCache.get(key);
+const radarReaders = new Map();
+async function readerNow(){ // one tile cache per 5-minute radar frame (zoom 8, about 0.5 km per pixel), plus that frame's time
+  await lutReady; if(!LUT) return null;
+  const stamp = Math.floor(Date.now() / 300000);
+  if(!radarReaders.has(stamp)){ radarReaders.clear();
+    radarReaders.set(stamp, {read: ScanCore.radarReader({fetchBytes: u => radarIO.fetchBytes(u), inflate: radarIO.inflate, lut: LUT, z: 8, stamp}),
+      at: getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json?_=" + stamp).then(j => Math.min(Date.now(), Date.parse(j.meta.valid) || Date.now())).catch(() => Date.now())}); }
+  return radarReaders.get(stamp);
 }
-async function dbzAt(lat, lon, stamp){
-  const n = 256 * 2 ** ZQ, sn = Math.sin(lat * Math.PI / 180), px = (lon + 180) / 360 * n, py = (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n;
-  const t = await dbzTile(Math.floor(px / 256), Math.floor(py / 256), stamp); if(!t) return null;
-  const v = t.out[(Math.floor(py) & 255) * t.W + (Math.floor(px) & 255)]; return isNaN(v) ? 0 : v;
-}
-// Walk upstream from your spot along the storm motion: what's over you now, when it leaves, when the next storm arrives.
+// The same engine (scan-core.js) runs the lock-screen countdown alerts and the timer grading, so all three agree.
 async function stormScan(lat, lon){
   if(!canRadar) return null;
-  const k = Math.cos(lat * Math.PI / 180), now = Date.now();
-  const near = cellsFeed.filter(c => c.sknt > 0).map(c => ({c, d: Math.hypot((c.lon - lon) * 111.2 * k, (c.lat - lat) * 111.2)})).filter(o => o.d < 150).sort((a, b) => a.d - b.d).slice(0, 6);
-  if(!near.length) return null;
-  let ve = 0, vn = 0, ws = 0; // storm motion: weighted average of the nearest tracked cells
-  for(const {c, d} of near){ const w = 1 / (d + 15), a = ((c.drct + 180) % 360) * Math.PI / 180, sp = c.sknt * 1.852; ve += w * sp * Math.sin(a); vn += w * sp * Math.cos(a); ws += w; }
-  ve /= ws; vn /= ws; const kmh = Math.hypot(ve, vn);
-  if(kmh < 10) return {slow: true, kmh};
-  const ue = ve / kmh, un = vn / kmh, stamp = Math.floor(now / 300000), MAX = Math.min(200, Math.round(kmh * 3));
-  const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)]; // s km upstream, x km to the side
-  const prof = [];
-  for(let s = 0; s <= MAX + 3; s++){ let m = 0; // strongest echo at this step, across an 8 km wide strip
-    for(const x of [-4, -2, 0, 2, 4]){ const v = await dbzAt(...pt(s, x), stamp); if(v == null) return null; if(v > m) m = v; }
-    prof.push(m); }
-  const STORM = 40, END = 35, ms = km => km / kmh * 3600e3;
-  const gapFrom = i => { for(let j = i; j <= MAX; j++) if(prof[j] < END && prof[j + 1] < END && prof[j + 2] < END) return j; return null; };
-  const seg = (a, b) => { let mx = 0, at = a; for(let j = a; j < b; j++) if(prof[j] > mx){ mx = prof[j]; at = j; } return {maxDbz: mx, core: pt(at)}; };
-  const res = {kmh, from: (Math.atan2(-ue, -un) * 180 / Math.PI + 360) % 360, horizon: ms(MAX), over: null, next: null};
-  let i = 0;
-  if(Math.max(prof[0], prof[1]) >= STORM){ const e = gapFrom(0), end = e == null ? MAX : e; res.over = {leave: now + ms(end), open: e == null, ...seg(0, end)}; i = end; }
-  for(let j = i; j < MAX; j++) if(prof[j] >= STORM && prof[j + 1] >= STORM){ const e = gapFrom(j), end = e == null ? MAX : e;
-    res.next = {arrive: now + ms(j), dur: ms(end - j), open: e == null, ...seg(j, end)}; break; }
-  // All clear: the trailing edge of the last storm within view (about 3 hours upstream)
-  let last = res.over ? {end: Math.round((res.over.leave - now) / 3600e3 * kmh), open: res.over.open} : null;
-  for(let j = res.next ? Math.round((res.next.arrive - now) / 3600e3 * kmh) : MAX; j < MAX; ){
-    let st = -1; for(let q = j; q < MAX; q++) if(prof[q] >= STORM && prof[q + 1] >= STORM){ st = q; break; }
-    if(st < 0) break; const e = gapFrom(st); last = {end: e == null ? MAX : e, open: e == null}; if(e == null) break; j = e; }
-  res.clear = last ? {at: now + ms(last.end), open: last.open} : null;
-  return res;
+  const rd = await readerNow(); if(!rd) return null;
+  return ScanCore.scanLine({lat, lon, cells: cellsFeed, dbzAt: rd.read, now: await rd.at}); // timed from the radar picture's own time
 }
-const HAILN = [[4, "softball"], [3, "teacup"], [2.75, "baseball"], [2.5, "tennis ball"], [2, "egg"], [1.75, "golf ball"], [1.5, "ping pong ball"], [1.25, "half dollar"], [1, "quarter"], [0.88, "nickel"], [0.75, "penny"]];
-const hailName = v => (HAILN.find(([h]) => v >= h - 0.01) || [0, "small"])[1];
-function cellNear(ll, km = 25){ const k = Math.cos(ll[0] * Math.PI / 180); let best = null, bd = km;
-  for(const c of cellsFeed){ const d = Math.hypot((c.lon - ll[1]) * 111.2 * k, (c.lat - ll[0]) * 111.2); if(d < bd){ bd = d; best = c; } } return best; }
-// Biggest dangers of one storm, most serious first: NWS warning details, then radar storm tracking, then the echo itself.
-function stormDangers(sg, kmh, warn, ffw){
-  const c = cellNear(sg.core), P = warn?.parameters || {}, out = [];
-  if(warn?.event === "Tornado Warning") out.push([100, "tornado", /OBSERVED/i.test(P.tornadoDetection?.[0] || "") ? "Tornado confirmed" : "Tornado possible"]);
-  else if(c && c.tvs && c.tvs !== "NONE") out.push([90, "tornado", "Strong rotation: tornado possible"]);
-  else if(c && (parseInt(c.meso) || 0) >= 5) out.push([65, "tornado", "Rotating storm"]);
-  const hail = Math.max(parseFloat(P.maxHailSize?.[0]) || 0, c ? +c.max_size || 0 : 0);
-  if(hail >= 0.75) out.push([hail >= 1.75 ? 86 : hail >= 1 ? 76 : 55, "hail", `Hail up to ${hail}" (${hailName(hail)})`]);
-  else if(c && c.posh >= 30) out.push([50, "hail", "Hail possible"]);
-  const gust = parseInt(P.maxWindGust?.[0]) || 0;
-  if(gust) out.push([gust >= 70 ? 88 : 74, "wind", `Wind gusts to ${gust} mph`]);
-  else if(kmh >= 65 || sg.maxDbz >= 58) out.push([45, "wind", "Strong gusts"]);
-  if(ffw) out.push([80, "flood", "Flash flooding"]);
-  else if(sg.maxDbz >= 50) out.push([40, "rain", "Heavy rain"]);
-  out.push([35, "thunder", "Lightning"]);
-  return out.sort((a, b) => b[0] - a[0]);
-}
+const stormDangers = (sg, kmh, warn, ffw) => ScanCore.dangers(sg, kmh, cellsFeed, warn, ffw);
 const dangerChips = ds => `<div class="chips2">${ds.slice(0, 4).map(([, ic, t], i) => `<span${i ? "" : ' class="top"'}>${ico(ic)}${esc(t)}</span>`).join("")}</div>`;
 const dangerLine = ds => ds[0][0] >= 45 ? ds[0][2] : ""; // empty when it's only lightning / heavy rain
 const plainStorm = ds => ds.some(d => d[1] === "rain") ? "Heavy rain and lightning" : "Lightning";
 
+// Next 12 hours at a glance: one bar, one color per hour (green quiet, blue rain, yellow storms, orange severe, red tornado).
+const RIB = [["#3f9e8f", "Quiet"], ["#4fb3ff", "Rain"], ["#ffe066", "Storms possible"], ["#ffb020", "Storms"], ["#ff7a1a", "Severe"], ["#ff2d55", "Tornado"]];
+function ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf}){
+  const now = Date.now(), HR = 3600e3, hr = [], bins = [];
+  if(wx?.hourly){ const off = (wx.utc_offset_seconds || 0) * 1000; wx.hourly.time.forEach((t, i) => hr.push({t: Date.parse(t + ":00Z") - off, code: wx.hourly.weather_code[i], pop: wx.hourly.precipitation_probability?.[i] ?? 0})); }
+  const on = (a, s, e) => !!a && (endOf(a) || now + 99 * HR) > s && (Date.parse(a.onset || a.effective || "") || 0) < e;
+  const storms = [];
+  if(scan?.over) storms.push([now - 1, scan.over.leave, dOver?.[0]?.[0] >= 65 ? 4 : 3]);
+  if(scan?.next){ const end = scan.next.arrive + scan.next.dur; storms.push([scan.next.arrive, end, dNext?.[0]?.[0] >= 65 ? 4 : 3]);
+    if(scan.clear && scan.clear.at > end + 5*60e3) storms.push([end, scan.clear.at, 2]); }
+  for(let i = 0; i < 12; i++){
+    const s = now + i * HR, e = s + HR; let lv = 0, why = "Quiet";
+    const up = (l, w) => { if(l > lv){ lv = l; why = w; } }, h = hr.filter(x => x.t < e && x.t + HR > s);
+    if(h.some(x => x.pop >= 50 || (x.code >= 51 && x.code < 95))) up(1, "Rain");
+    if(h.some(x => x.code >= 95)) up(lv1 >= 3 ? 3 : 2, lv1 >= 3 ? "Storms, could be severe" : "Storms possible");
+    if(on(twa, s, e) || on(swa, s, e)) up(2, twa ? "Tornado watch" : "Severe thunderstorm watch");
+    for(const [a, b, l] of storms) if(a < e && b > s) up(l, l >= 4 ? "Severe storm" : l === 3 ? "Storm" : "Storms on and off");
+    if(on(otherWarn, s, e)) up(4, otherWarn.event);
+    if(on(sw, s, e)) up(4, "Severe thunderstorm warning");
+    if(on(tw, s, e)) up(5, "Tornado warning");
+    bins.push({s, lv, why});
+  }
+  const hot = bins.map((b, i) => b.lv >= 2 ? i : -1).filter(i => i >= 0), top = Math.max(...bins.map(b => b.lv));
+  const sum = top === 0 ? "Quiet for the next 12 hours." : top === 1 ? "Some rain, but no storms expected." :
+    `${top >= 5 ? "Tornado danger" : top >= 4 ? "Severe weather" : "Storms"} ${hot[0] === 0 ? "now" : "from about " + hourTxt(bins[hot[0]].s)} until about ${hourTxt(bins[hot[hot.length - 1]].s + HR)}${hot[hot.length - 1] === 11 ? ", maybe longer" : ", then calmer"}.`;
+  return `<div class="hm-card"><h4>Next 12 hours at a glance</h4><div class="rib">${bins.map(b => `<i style="background:${RIB[b.lv][0]}" title="${esc(hourTxt(b.s))}: ${esc(b.why)}"></i>`).join("")}</div>
+    <div class="ribl">${bins.map((b, i) => `<span>${i === 0 ? "Now" : i % 3 === 0 ? esc(hourTxt(b.s)) : ""}</span>`).join("")}</div>
+    <p class="ribs">${esc(sum)}</p><div class="ribk">${[0, 1, 3, 4, 5].map(l => `<span><i style="background:${RIB[l][0]}"></i>${l === 3 ? "Storms" : RIB[l][1]}</span>`).join("")}</div></div>`;
+}
 async function renderHomeV2(moved){
   homeLyr.clearLayers();
-  for(const id of ["hmOther", "hmNow", "hmHours", "hmReports"]) if(!homeLoc) $(id).innerHTML = "";
+  for(const id of ["hmOther", "hmNow", "hmHours", "hmReports", "hmRibbon"]) if(!homeLoc) $(id).innerHTML = "";
   if(!homeLoc){
     ansHome = ansHTML("blue", "Start here", "Set your spot to see what's coming", "Tap Use my location below, or tap the map.", ico("eye"), ""); showAnswer();
     $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location";
@@ -1754,7 +1765,7 @@ async function renderHomeV2(moved){
     if(scan.next) tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Next storm behind it" : "Next storm"}</b><span>arrives in ${cd(scan.next.arrive)}</span></div>${dangerChips(dNext)}<small>Around ${clock(scan.next.arrive)} · lasts about ${durTxt(scan.next.dur)}${scan.next.open ? "+" : ""}</small></div>`;
     else tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Nothing behind it" : "No storms headed your way"}</b><span>next ${durTxt(scan.horizon)}</span></div><small>Radar shows no storms upstream of you for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles.</small></div>`;
     $("hmStorm").innerHTML = `<div class="hm-card"><h4>Storms at your spot</h4>${tl}
-      <div class="tlnote">Estimated from live radar and storm motion (from the ${dirName(scan.from)} at ${Math.round(scan.kmh * 0.621)} mph). Storms can grow, weaken or turn, so check back.</div></div>`;
+      <div class="tlnote">Estimated from live radar and storm motion (from the ${dirName(scan.from)} at ${Math.round(scan.kmh * 0.621)} mph). Storms can grow, weaken or turn, so check back.${timerStats?.arrive?.n >= 5 ? ` So far, arrival times have landed within 10 minutes ${timerStats.arrive.within10} of ${timerStats.arrive.n} times.` : ""}</div></div>`;
   }
   else if(S){ const c = S.c, tr = traits(c), mv = (c.drct + 180) % 360;
     const txt = coming ? `<b>Headed your way.</b> ${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph. Reaches you in <b>${cd(Date.now() + S.t * 3600e3)}</b> (about ${esc(fmtTime(new Date(Date.now() + S.t * 3600e3)).replace(/ [A-Z]{2,4}$/, ""))}).`
@@ -1783,7 +1794,7 @@ async function renderHomeV2(moved){
   else if(firstStorm && (lv1 >= 2 || n1)) ansHome = ansHTML(lv1 >= 3 ? "yellow" : "blue", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", "No warnings at your spot right now.", firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start");
   else if(n1) ansHome = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, "No warnings at your spot right now.", `<b>${n1}</b><small>/5</small>`, "severe risk");
   else ansHome = ansHTML("green", `All clear ${tonight}`, "Nothing severe expected at your spot", SHORT[lv1] || SHORT[0], ico("shield"), "");
-  ansHome += timers;
+  const ansMain = ansHome + timers; ansHome = ansMain + (sinceHTML.home || "");
   showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
@@ -1794,12 +1805,16 @@ async function renderHomeV2(moved){
     const stormy = hrs.filter(h => h.code >= 95).length;
     $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span></div>`).join("")}</div></div>`;
   } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; }
+  // 4b) Next 12 hours at a glance: one color bar
+  $("hmRibbon").innerHTML = ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf});
+  const dayLv = {}, dayValid = {};
   // 5) Next three days as cards
   let hours = []; try { hours = await stormHours(lat, lon); } catch {}
   const cards = [];
   for(const d of [1, 2, 3]){
     const o = outlooks[d] || await getOutlook(d).catch(() => null); if(!o) continue;
     const lv = dn(o), ex = await homeOutlook(d), n = LV_N[lv] || 0, col = n ? METER_C[n - 1] : lv === 2 ? "#7fd07f" : "#3a4660";
+    dayLv[d] = lv; dayValid[d] = o.valid.getTime();
     const name = d === 1 ? (tonight === "tonight" ? "Tonight" : "Today") : d === 2 ? "Tomorrow" : new Date(o.valid.getTime() + 6*3600e3).toLocaleDateString([], {weekday: "long"});
     const chips = [];
     if(d < 3 && lv >= 3){ const t = probAt(o.torn, lat, lon), h = probAt(ex.hail, lat, lon), w = probAt(ex.wind, lat, lon);
@@ -1819,6 +1834,11 @@ async function renderHomeV2(moved){
   $("hmReports").innerHTML = reps.length ? `<div class="hm-card"><h4>Reported near you · last 6 hours</h4>${reps.map(({p, d, brg}) => { const [ic, col, nm] = REP[p.typetext];
     const mag = p.typetext === "HAIL" && p.magf ? ` ${p.magf}"` : /GST/.test(p.typetext) && p.magf ? ` ${Math.round(p.magf)} ${/kt|knot/i.test(p.unit || "") ? "kt" : "mph"}` : "";
     return `<div class="rep" style="--c:${col}">${ico(ic)}<div><b>${esc(nm + mag)}</b> · ${Math.round(d * 0.621)} mi ${dirName(brg)}<small>Near ${esc(p.city)}, ${esc(p.state)} · ${cd(Date.parse(p.valid), "ago")}</small></div></div>`; }).join("")}</div>` : "";
+  // What changed since the last visit (shown once per return to the app, under the timers)
+  const cur = {k: lat.toFixed(2) + "," + lon.toFixed(2), al: alerts.filter(a => !/Test|Administrative/i.test(a.event)).map(a => ({e: a.event, end: endOf(a)})),
+    over: !!scan?.over, next: scan?.next?.arrive || null, lv1: dayLv[1] ?? lv1, lv2: dayLv[2] ?? null, d1: dayValid[1] ?? null, d2: dayValid[2] ?? null};
+  if(cellsReady) snapNow.home = cur;
+  if(sinceHTML.home === null && cellsReady){ sinceHTML.home = sinceGone.home ? "" : sinceBox("home", sinceHome(cur)); ansHome = ansMain + sinceHTML.home; showAnswer(); }
   renderLearn(Math.max(lv1, tw || sw ? 9 : otherWarn ? 7 : twa || swa ? 7 : 0));
   renderReady(lv1 >= 4 || !!(tw || sw || twa || swa));
 }
@@ -1836,11 +1856,61 @@ function renderLearn(level){
 }
 
 // ---------- page mode: Beginner / Advanced ----------
+// ---- Since you last looked: what changed while the app was in the background or closed ----
+let snapBase = (() => { try { return JSON.parse(localStorage.getItem("tb-snap") || "null"); } catch { return null; } })();
+const snapNow = {}; let sinceHTML = {home: null, pro: null}, sinceGone = {home: false, pro: false};
+function saveSnap(){ if(!snapNow.home && !snapNow.pro) return; const o = {...(snapBase || {})};
+  for(const k of ["home", "pro"]) if(snapNow[k]) o[k] = {...snapNow[k], at: Date.now()};
+  try { localStorage.setItem("tb-snap", JSON.stringify(o)); } catch {} }
+document.addEventListener("visibilitychange", () => {
+  if(document.hidden){ saveSnap(); return; }
+  try { snapBase = JSON.parse(localStorage.getItem("tb-snap") || "null"); } catch {}
+  sinceHTML = {home: null, pro: null}; sinceGone = {home: false, pro: false};
+  if(view === "home") renderHome(); else if(lastCands.length) renderTargets(lastCands, true);
+});
+window.addEventListener("pagehide", saveSnap);
+const sinceBox = (kind, items) => !items.length ? "" : `<div class="since" data-k="${kind}"><div class="sh"><b>Since you last looked</b><span>${esc(new Date(snapBase[kind].at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}</span><button type="button" class="since-x">Got it</button></div><ul>${items.map(([c, t]) => `<li class="${c}">${t}</li>`).join("")}</ul></div>`;
+const away = b => !!b?.at && Date.now() - b.at >= 4*60e3;
+const tmTxt = ms => esc(new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}));
+const lvTxt = l => LV_N[l] ? `${LV_N[l]} of 5` : l === 2 ? "storms, not severe" : "none";
+function sinceHome(cur){
+  const b = snapBase?.home; if(!away(b) || b.k !== cur.k) return [];
+  const out = [];
+  for(const a of cur.al) if(!b.al.some(x => x.e === a.e)) out.push([/Warning$/.test(a.e) ? "bad" : "", `New: <b>${esc(a.e)}</b>${a.end ? ` until ${tmTxt(a.end)}` : ""}`]);
+  for(const a of b.al) if(!cur.al.some(x => x.e === a.e)) out.push(["ok", `Ended: ${esc(a.e)}`]);
+  if(b.over && !cur.over) out.push(["ok", "The storm that was over you has passed"]);
+  if(!b.over && cur.over) out.push(["bad", "A storm moved over you"]);
+  if(!cur.over){
+    if(cur.next && b.next && b.next > Date.now() && Math.abs(cur.next - b.next) >= 10*60e3) out.push(["", `Next storm now ${Math.round(Math.abs(cur.next - b.next) / 60e3)} min ${cur.next < b.next ? "sooner" : "later"}: about ${tmTxt(cur.next)}`]);
+    else if(cur.next && !b.next) out.push(["", `A storm is headed your way: about ${tmTxt(cur.next)}`]);
+    else if(!cur.next && b.next && b.next > Date.now()) out.push(["ok", "No storms headed your way anymore"]);
+  }
+  if(b.d1 === cur.d1 && b.lv1 !== cur.lv1) out.push([cur.lv1 > b.lv1 ? "bad" : "ok", `Today's severe risk went ${cur.lv1 > b.lv1 ? "up" : "down"} to ${lvTxt(cur.lv1)}`]);
+  if(b.d2 === cur.d2 && cur.lv2 != null && b.lv2 != null && b.lv2 !== cur.lv2) out.push([cur.lv2 > b.lv2 ? "" : "ok", `Tomorrow's risk went ${cur.lv2 > b.lv2 ? "up" : "down"} to ${lvTxt(cur.lv2)}`]);
+  return out.slice(0, 5);
+}
+function proSnap(list){
+  let tor = null; if(warnReady){ tor = 0; lyr.warn.eachLayer(l => { if(l.feature?.properties?.phenomena === "TO") tor++; }); }
+  const cps = (lastCouplets?.recent || []).filter(t => Date.now() - Date.parse(t.last) < 20*60e3).sort((a, b) => b.pmax - a.pmax);
+  return {day: curDay, top: list[0] ? {p: list[0].place, sc: +modeScore(list[0]).toFixed(1)} : null, tor, cp: lastCouplets ? (cps[0] ? {id: cps[0].id, p: cps[0].pmax, place: cps[0].place} : {id: null, p: 0}) : null};
+}
+function sincePro(cur){
+  const b = snapBase?.pro; if(!away(b)) return [];
+  const out = [];
+  if(b.day === cur.day && b.top && cur.top){ if(b.top.p !== cur.top.p) out.push(["", `#1 target is now <b>${esc(cur.top.p)}</b> (was ${esc(b.top.p)})`]);
+    else if(Math.abs(cur.top.sc - b.top.sc) >= 0.5) out.push([cur.top.sc > b.top.sc ? "" : "ok", `#1 target score ${b.top.sc.toFixed(1)} → ${cur.top.sc.toFixed(1)}`]); }
+  if(cur.tor != null && b.tor != null && cur.tor !== b.tor) out.push([cur.tor > b.tor ? "bad" : "ok", `Tornado warnings in the US: ${b.tor} → ${cur.tor}`]);
+  if(cur.cp && b.cp && cur.cp.p >= 0.3 && (cur.cp.id !== b.cp.id || cur.cp.p >= b.cp.p + 0.1)) out.push(["bad", `Strongest couplet now ~${o10(cur.cp.p * 100)} near ${esc(cur.cp.place)}`]);
+  return out.slice(0, 5);
+}
 // The 3-second answer: one sentence and one big number at the top of each page (preview design).
 let ansHome = "", ansPro = "";
 function showAnswer(){ if(!V2) return; $("answer").innerHTML = view === "pro" ? ansPro : ansHome; }
 const ansHTML = (tone, kicker, main, sub, big, lbl) => `<div class="ans ${tone}"><div class="tx"><div class="k">${kicker}</div><div class="m">${main}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div><div class="big">${big}${lbl ? `<span class="lbl">${lbl}</span>` : ""}</div></div>`;
-$("answer").addEventListener("click", () => {
+$("answer").addEventListener("click", e => {
+  const sx = e.target.closest(".since-x");
+  if(sx){ const box = sx.closest(".since"); sinceGone[box.dataset.k] = true; sinceHTML[box.dataset.k] = ""; box.remove(); return; }
+  if(e.target.closest(".since")) return;
   const el = view === "pro" ? document.querySelector("#targets .tgt") : $("hmBanner");
   if(el) el.scrollIntoView({behavior: "smooth", block: "start"});
 });
@@ -1894,12 +1964,13 @@ installHint();
 
 // ---------- alerts (push notifications) ----------
 // Sign this phone up with the alerts server (worker/ on Cloudflare) for its spot. Needs the installed app on iPhone.
-const ALERT_TYPES = [["warnings", "Warnings for your spot", "Tornado, severe thunderstorm and flash flood warnings.", true, false],
+const ALERT_TYPES = [["warnings", "Storm warnings for your spot", "Tornado, severe thunderstorm and flash flood warnings.", true, false],
+  ["timers", "Storm countdowns", "When a storm is about 10 minutes away, and when it has passed: all clear, or when the next one gets there.", true, false],
+  ["hazards", "Other warnings for your spot", "Flood, winter storm, heat, high wind, fire, hurricane and more, with what to do.", true, false],
   ["watches", "Watches for your spot", "Tornado and severe thunderstorm watches.", true, false],
-  ["approach", "Storm headed your way", "A strong storm will reach your spot within about 45 minutes.", true, false],
   ["upgrades", "SPC upgrades", "Today, tomorrow or day 3 raised to Slight risk or higher at your spot.", false, true],
   ["couplets", "Couplets and TVS nearby", "A couplet with a 3/10 or higher tornado chance, or a TVS, within 60 miles.", false, true]];
-let alertPrefs = (() => { try { return JSON.parse(localStorage.getItem("tb-alert-prefs") || "null"); } catch { return null; } })() || Object.fromEntries(ALERT_TYPES.map(t => [t[0], t[3]]));
+let alertPrefs = {...Object.fromEntries(ALERT_TYPES.map(t => [t[0], t[3]])), ...((() => { try { return JSON.parse(localStorage.getItem("tb-alert-prefs") || "null"); } catch { return null; } })() || {})};
 let alertWorker; // undefined = not looked up yet, null = server not set up yet
 const alertsReady = getJSON(PRE_BASE + "data/alerts.json?t=" + Date.now()).then(j => alertWorker = j.worker || null).catch(() => alertWorker = null);
 const b64ToU8 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
@@ -1988,7 +2059,7 @@ async function boot(){
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
-  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
+  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
   vSync(map, vmap, 7); updateVel();
 }
 boot();
@@ -1999,6 +2070,7 @@ setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*
 setInterval(slow, 10*60*1000);
 setInterval(() => safe(loadScore, "score"), 30*60*1000);
 setInterval(() => safe(loadCouplets, "cscore"), 15*60*1000);
+setInterval(() => safe(loadTimers, "tscore"), 15*60*1000);
 setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));
