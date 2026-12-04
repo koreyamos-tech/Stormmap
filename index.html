@@ -147,6 +147,22 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 /* --- page modes --- */
 body.view-home .pro-only, body.view-pro .home-only{display:none!important}
 .modeSw{display:block;width:calc(100% - 28px);margin:16px 14px 22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;text-align:left}
+body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empty{display:none!important}
+.ans{--tc:#4fb3ff;display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);border-left:5px solid var(--tc);background:linear-gradient(90deg,color-mix(in srgb,var(--tc) 16%,transparent),var(--card) 70%);cursor:pointer}
+.ans .tx{flex:1;min-width:0}
+.ans .k{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--tc);font-weight:700}
+.ans .m{font-size:16.5px;font-weight:700;line-height:1.25;margin-top:1px;color:var(--ink)}
+.ans .s{font-size:12.5px;color:var(--mute);margin-top:2px;line-height:1.35}
+.ans .s b{color:var(--ink)}
+.ans .big{text-align:right;color:var(--tc);white-space:nowrap;flex:none}
+.ans .big b{font:700 34px/1 "Barlow Condensed",sans-serif}
+.ans .big small{font-size:12px;font-weight:700;margin:0 3px 0 2px}
+.ans .big .lbl{display:block;font-size:10px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin-top:3px;font-weight:600}
+.ans .big .ico{width:32px;height:32px}
+.ans.red{--tc:#ff4f6d;animation:ansPulse 1.6s ease-in-out infinite}
+.ans.orange{--tc:#ff9f1c} .ans.yellow{--tc:#ffd84d} .ans.green{--tc:#5fd3c9} .ans.blue{--tc:#4fb3ff}
+@keyframes ansPulse{50%{box-shadow:0 0 0 5px #ff2d5540}}
+@media (prefers-reduced-motion:reduce){.ans.red{animation:none}}
 .modeSw small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:3px}
 #home .modeSw{width:100%;margin:16px 0 6px}
 body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
@@ -347,6 +363,7 @@ header .sm{display:none}
   <button id="locBtn" type="button" class="pro-only"><span class="lg">Use my location</span><span class="sm">Locate me</span></button>
   <button id="runBtn" type="button" class="pro-only">Re-rank<span class="lg"> targets</span></button>
 </header>
+<div id="answer" class="v2-only" role="status" aria-live="polite"></div>
 <div class="pv v2-flex" id="pv"><span>Preview of the new design</span><a href="?preview=0">Back to current</a></div>
 <div class="install" id="install"><span id="installTxt"></span><span class="sp"></span><button type="button" id="installGo" hidden>Install</button><button type="button" id="installX" aria-label="Dismiss">✕</button></div>
 <div class="wrap">
@@ -457,6 +474,22 @@ const uv = (s, d) => [-s*Math.sin(d*Math.PI/180), -s*Math.cos(d*Math.PI/180)];
 const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
 // Odds shown out of 10, like the scores: 5% -> "0.5/10", 30% -> "3/10", under 0.5% -> "<0.1/10".
 const o10 = pct => { const x = Math.round(+pct || 0) / 10; return (x < 0.1 ? "<0.1" : String(x)) + "/10"; };
+// Countdowns: "38 min", "1 hr 15 min", "2 days 4 hr". Spans made by cd() keep ticking on their own.
+function durParts(ms){ const m = Math.max(1, Math.round(ms / 60000));
+  if(m >= 1440){ let d = Math.floor(m / 1440), h = Math.round((m % 1440) / 60); if(h === 24){ d++; h = 0; } return [[d, d > 1 ? "days" : "day"]].concat(h ? [[h, "hr"]] : []); }
+  if(m >= 180) return [[Math.round(m / 60), "hr"]];
+  if(m >= 60){ const h = Math.floor(m / 60), r = m % 60; return [[h, "hr"]].concat(r ? [[r, "min"]] : []); }
+  return [[m, "min"]]; }
+const durTxt = ms => durParts(ms).map(([n, u]) => n + " " + u).join(" ");
+function cdHTML(t, m){ const d = t - Date.now();
+  if(m === "ago") return d > -60e3 ? "just now" : durTxt(-d) + " ago";
+  if(d <= 0) return m === "big" ? "<b>NOW</b>" : m === "left" ? "ending now" : "now";
+  if(m === "big") return durParts(d).map(([n, u]) => `<b>${n}</b><small>${u}</small>`).join("");
+  return durTxt(d) + (m === "left" ? " left" : ""); }
+const cd = (t, m = "in") => `<span class="cd" data-t="${Math.round(t)}" data-m="${m}">${cdHTML(t, m)}</span>`;
+const tickCd = () => document.querySelectorAll(".cd").forEach(el => { el.innerHTML = cdHTML(+el.dataset.t, el.dataset.m); });
+setInterval(tickCd, 20000);
+document.addEventListener("visibilitychange", () => { if(!document.hidden) tickCd(); });
 const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)%360/22.5)%16];
 
 // ---------- map ----------
@@ -1118,19 +1151,20 @@ function renderTargets(cands, keepView){
   const list = stablePick(cands);
   lyr.tgt.clearLayers();
   $("modesTop").innerHTML = modeBar(); bindModes($("modesTop")); $("daysTop").innerHTML = dayBar(); bindDays($("daysTop"));
-  if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; return; }
+  if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; if(V2){ ansPro = ""; showAnswer(); } return; }
+  if(V2){ ansPro = answerPro(list); showAnswer(); }
   const sub = t => `Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`;
   // Keep whatever sections were open through the redraw.
   const openNow = new Set([...document.querySelectorAll("#targets .tgt")].flatMap(el => [...el.querySelectorAll("details[open]")].map(d => el.dataset.k + "|" + d.dataset.s).concat(el.classList.contains("open") ? [el.dataset.k + "|card"] : [])));
   $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t), sc = modeScore(t);
     const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi from you` : "";
-    const h = t.hodo, line = [t.tor ? `Tor ${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}` : "", `peak ${fmtHour(t.time)}`, h ? `SRH ${h.srh1} · ${h.shr6} kt shear` : ""].filter(Boolean).join(" · ");
+    const h = t.hodo, line = [t.tor ? `Tor ${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}` : "", V2 ? "{{PEAK}}" : `peak ${fmtHour(t.time)}`, h ? `SRH ${h.srh1} · ${h.shr6} kt shear` : ""].filter(Boolean).join(" · ");
     const k = t.lat.toFixed(1) + "," + t.lon.toFixed(1);
     return `<div class="tgt" data-i="${i}" data-k="${k}" tabindex="0">
       <div class="score" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div>
       <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${dist}</div>
       <div class="both">${esc(sub(t))}</div>
-      <div class="line">${esc(line)}${w.length ? ` · <span class="w">${w.length} caution${w.length > 1 ? "s" : ""}</span>` : ""}</div>
+      <div class="line">${esc(line).replace("{{PEAK}}", V2 ? peakHTML(t.time) : "")}${w.length ? ` · <span class="w">${w.length} caution${w.length > 1 ? "s" : ""}</span>` : ""}</div>
       <div class="hint">Tap for details</div>
       <div class="more">
       ${sx("why", "Why this spot", `${r.length} reasons${w.length ? `, ${w.length} cautions` : ""}`, `<ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>`)}
@@ -1156,7 +1190,7 @@ function renderTargets(cands, keepView){
   const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && view === "pro" && fittedDay !== curDay && !HASH.length && g.getLayers().length){ fittedDay = curDay; map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
   lastPicks = list;
   strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div>` + list.map((t, i) => { const sc = modeScore(t);
-    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${o10(t.tor.any)} · EF2+ ~${o10(t.tor.sig2)}` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
+    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${o10(t.tor.any)} · EF2+ ~${o10(t.tor.sig2)}` : (t.tp ? t.tp + "% tor" : "")} · ${V2 ? peakHTML(t.time) : `peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}`}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
   bindModes(strip); bindDays(strip);
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
@@ -1555,12 +1589,13 @@ function compassSVG(bearingDeg, mi, motionDeg, empty){
     <defs><marker id="ah" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto"><path d="M0 0L6 3L0 6z" fill="#ffd166"/></marker></defs>
     <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="#ff9f1c" stroke="#0b1020" stroke-width="1.5"/></svg>`}`;
 }
-const heroHTML = (tone, icon, kicker, title, text, act, meter) => `<div class="hero ${tone}"><div class="hic">${ico(icon)}</div><div><div class="k">${esc(kicker)}</div><h3>${esc(title)}</h3>${text ? `<p>${text}</p>` : ""}${act ? `<div class="do">${act}</div>` : ""}</div>${meter || ""}</div>`;
+const heroHTML = (tone, icon, kicker, title, text, act, meter) => `<div class="hero ${tone}"><div class="hic">${ico(icon)}</div><div><div class="k">${kicker}</div><h3>${esc(title)}</h3>${text ? `<p>${text}</p>` : ""}${act ? `<div class="do">${act}</div>` : ""}</div>${meter || ""}</div>`;
 
 async function renderHomeV2(moved){
   homeLyr.clearLayers();
   for(const id of ["hmOther", "hmNow", "hmHours", "hmReports"]) if(!homeLoc) $(id).innerHTML = "";
   if(!homeLoc){
+    ansHome = ansHTML("blue", "Start here", "Set your spot to see what's coming", "Tap Use my location below, or tap the map.", ico("eye"), ""); showAnswer();
     $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location";
     $("hmBanner").innerHTML = heroHTML("blue", "eye", "Start here", "Where are you?", "Share your location or tap the map. This page will tell you in plain words if severe weather is a threat where you are, when, and what to do.");
     $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); renderReady(false); return;
@@ -1575,8 +1610,9 @@ async function renderHomeV2(moved){
   const o1 = outlooks[1] || await getOutlook(1).catch(() => null);
   const dn = o => { if(!o) return 0; let v = 0; for(const f of o.cat.features) if(f.properties.DN > v && inGeom(lon, lat, f.geometry)) v = f.properties.DN; return v; };
   const lv1 = dn(o1), tonight = new Date().getHours() >= 17 ? "tonight" : "today";
-  const until = a => a.ends || a.expires ? `until ${fmtTime(new Date(a.ends || a.expires))}` : "";
-  const kick = (name, a) => [name, until(a)].filter(Boolean).join(" · ");
+  const endOf = a => a.ends || a.expires ? Date.parse(a.ends || a.expires) : null;
+  const until = a => endOf(a) ? `${cd(endOf(a), "left")} · until ${esc(fmtTime(new Date(endOf(a))).replace(/ [A-Z]{2,4}$/, ""))}` : "";
+  const kick = (name, a) => [esc(name), until(a)].filter(Boolean).join(" · ");
   const has = e => alerts.find(a => a.event === e);
   const tw = has("Tornado Warning"), sw = has("Severe Thunderstorm Warning"), twa = has("Tornado Watch"), swa = has("Severe Thunderstorm Watch");
   const MAIN = ["Tornado Warning", "Severe Thunderstorm Warning", "Tornado Watch", "Severe Thunderstorm Watch"];
@@ -1596,7 +1632,7 @@ async function renderHomeV2(moved){
   // 2) Every other alert for your spot (flood, heat, winter, wind, fire, fog, tropical…), in plain words.
   const shown = others.filter(a => a !== otherWarn);
   $("hmOther").innerHTML = shown.map(a => { const [ic, help] = helpFor(a), tone = /Warning$/.test(a.event) ? "orange" : /Watch$/.test(a.event) ? "yellow" : "blue";
-    return `<div class="oal ${tone}"><h5>${ico(ic)}${esc(a.event)}</h5><small>${esc(until(a))}</small><p>${esc(help)}</p></div>`; }).join("");
+    return `<div class="oal ${tone}"><h5>${ico(ic)}${esc(a.event)}</h5><small>${until(a)}</small><p>${esc(help)}</p></div>`; }).join("");
   // 3) Nearest strong storm, with a compass.
   const k = Math.cos(lat * Math.PI / 180);
   const storms = cellsFeed.filter(c => c.max_dbz >= 45).map(c => {
@@ -1607,10 +1643,24 @@ async function renderHomeV2(moved){
   const near = storms[0], coming = storms.filter(o => o.t > 0 && o.t < 3 && o.close < 16).sort((a, b) => a.t - b.t)[0], S = coming || near;
   const traits = c => [c.tvs && c.tvs !== "NONE" ? "shows strong rotation" : (parseInt(c.meso) || 0) >= 5 ? "is rotating" : "", c.max_size >= 1 ? `may have hail up to ${c.max_size}"` : ""].filter(Boolean).join(" and ");
   if(S){ const c = S.c, tr = traits(c), mv = (c.drct + 180) % 360;
-    const txt = coming ? `<b>Headed your way.</b> ${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph. Should reach you around <b>${fmtTime(new Date(Date.now() + S.t * 3600e3))}</b> (about ${Math.max(5, Math.round(S.t * 60 / 5) * 5)} min).`
+    const txt = coming ? `<b>Headed your way.</b> ${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph. Reaches you in <b>${cd(Date.now() + S.t * 3600e3)}</b> (about ${esc(fmtTime(new Date(Date.now() + S.t * 3600e3)).replace(/ [A-Z]{2,4}$/, ""))}).`
       : `${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${c.sknt ? `${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph` : "slowly"}. ${S.t > 0 && S.close < 40 ? `It should pass about ${Math.round(S.close * 0.621)} miles from you.` : "It isn't heading straight for you."}`;
     $("hmStorm").innerHTML = `<div class="hm-card"><h4>${coming ? "Storm headed your way" : "Nearest strong storm"}</h4><div class="storm2">${compassSVG(S.brg, S.d * 0.621, mv)}<div class="t">${txt}${tr ? ` It ${tr}.` : ""}</div></div></div>`; }
   else $("hmStorm").innerHTML = `<div class="hm-card"><h4>Nearest strong storm</h4><div class="storm2">${compassSVG(0, 0, 0, true)}<div class="t">No strong storms within 100 miles right now.</div></div></div>`;
+  // The 3-second answer for the top of the page
+  const arrive = coming ? Date.now() + coming.t * 3600e3 : null;
+  let firstStorm = null;
+  if(wx && wx.hourly){ const off = (wx.utc_offset_seconds || 0) * 1000, i = wx.hourly.weather_code.findIndex(c => c >= 95); if(i >= 0) firstStorm = Math.max(Date.now(), Date.parse(wx.hourly.time[i] + ":00Z") - off); }
+  const left = a => endOf(a) ? cd(endOf(a), "big") : "<b>NOW</b>", n1 = LV_N[lv1] || 0;
+  if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", "Lowest floor, small interior room, away from windows.", left(tw), "left in warning");
+  else if(sw) ansHome = ansHTML("orange", "Severe thunderstorm warning", "Get indoors, away from windows", "Damaging wind and large hail likely at your spot.", left(sw), "left in warning");
+  else if(otherWarn) ansHome = ansHTML("orange", esc(otherWarn.event), esc(otherWarn.event.replace(/ Warning$/, "")) + " warning for your area", esc((helpFor(otherWarn)[1].match(/^[^.]+/) || [""])[0]) + ".", left(otherWarn), "left in warning");
+  else if(coming) ansHome = ansHTML(coming.t < 0.5 ? "orange" : "yellow", "Storm headed your way", `Strong storm to your ${dirName(coming.brg)}, moving ${Math.round(coming.c.sknt * 1.15)} mph`, "Bring things in and be ready to go inside.", cd(arrive, "big"), "until it reaches you");
+  else if(twa || swa) ansHome = ansHTML("yellow", twa ? "Tornado watch" : "Severe thunderstorm watch", "Be ready: storms could turn severe fast", "Keep your phone charged with alerts on.", left(twa || swa), "left in watch");
+  else if(firstStorm && (lv1 >= 2 || n1)) ansHome = ansHTML(lv1 >= 3 ? "yellow" : "blue", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", "No warnings at your spot right now.", firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start");
+  else if(n1) ansHome = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, "No warnings at your spot right now.", `<b>${n1}</b><small>/5</small>`, "severe risk");
+  else ansHome = ansHTML("green", `All clear ${tonight}`, "Nothing severe expected at your spot", SHORT[lv1] || SHORT[0], ico("shield"), "");
+  showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
     $("hmNow").innerHTML = `<div class="hm-card"><h4>Right now</h4><div class="now-main">${ico(wk)}<span class="t">${Math.round(c.temperature_2m)}°</span><div><div class="c">${esc(wl)}</div><div class="f">Feels like ${Math.round(c.apparent_temperature)}°</div></div></div>
@@ -1632,9 +1682,10 @@ async function renderHomeV2(moved){
       chips.push(`${ico("tornado")}Tornado ${t.v ? o10(t.v) : "<" + o10(2)}`, `${ico("hail")}Hail ${h.v ? o10(h.v) : "<" + o10(5)}`, `${ico("wind")}Wind ${w.v ? o10(w.v) : "<" + o10(5)}`); }
     else if(lv >= 3){ const sv = probAt(o.prob, lat, lon); chips.push(`${ico("alert")}Any severe ${sv.v ? o10(sv.v) : "<" + o10(5)}`); }
     const w0 = o.valid.getTime(), w1 = w0 + 24*3600e3, hr = hours.filter(([t]) => t >= w0 && t < w1).map(([t]) => t);
-    const when = hr.length ? `Storms most likely ${hourTxt(hr[0])}${hr.length > 1 ? `–${hourTxt(hr[hr.length - 1] + 3600e3)}` : ""}` : "";
+    const span = hr.length ? `${hourTxt(hr[0])}${hr.length > 1 ? `–${hourTxt(hr[hr.length - 1] + 3600e3)}` : ""}` : "";
+    const when = !hr.length ? "" : d > 1 ? `Storms most likely ${span}` : hr[0] > Date.now() ? `Storms most likely in ${cd(hr[0])} (${span})` : `Storms possible now through ${hourTxt(hr[hr.length - 1] + 3600e3)}`;
     cards.push(`<div class="dcard" style="--c:${col}"><div class="top"><span class="nm">${esc(name)}</span><span class="lvb">${n ? `${n} of 5 · ${esc(LEVELS[lv][0].split(" · ")[1])}` : lv === 2 ? "Storms" : "Quiet"}</span></div>
-      <p>${esc(SHORT[lv] || SHORT[0])}</p>${chips.length ? `<div class="chips2">${chips.map(c => `<span>${c}</span>`).join("")}</div>` : ""}${when ? `<div class="when">${esc(when)}</div>` : ""}</div>`);
+      <p>${esc(SHORT[lv] || SHORT[0])}</p>${chips.length ? `<div class="chips2">${chips.map(c => `<span>${c}</span>`).join("")}</div>` : ""}${when ? `<div class="when">${when}</div>` : ""}</div>`);
   }
   $("hmDays").innerHTML = `<div class="hm-card"><h4>Next three days</h4><div class="d3">${cards.join("")}</div><p class="w" style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances of each within 25 miles of you, from the Storm Prediction Center.</p></div>`;
   // 6) Storm reports near you (last 6 hours)
@@ -1643,7 +1694,7 @@ async function renderHomeV2(moved){
     return {p, d, brg: (Math.atan2((plon - lon) * k, plat - lat) * 180 / Math.PI + 360) % 360}; }).filter(o => o.d < 97 && REP[o.p.typetext]).sort((a, b) => Date.parse(b.p.valid) - Date.parse(a.p.valid)).slice(0, 6);
   $("hmReports").innerHTML = reps.length ? `<div class="hm-card"><h4>Reported near you · last 6 hours</h4>${reps.map(({p, d, brg}) => { const [ic, col, nm] = REP[p.typetext];
     const mag = p.typetext === "HAIL" && p.magf ? ` ${p.magf}"` : /GST/.test(p.typetext) && p.magf ? ` ${Math.round(p.magf)} ${/kt|knot/i.test(p.unit || "") ? "kt" : "mph"}` : "";
-    return `<div class="rep" style="--c:${col}">${ico(ic)}<div><b>${esc(nm + mag)}</b> · ${Math.round(d * 0.621)} mi ${dirName(brg)}<small>Near ${esc(p.city)}, ${esc(p.state)} · ${fmtTime(new Date(p.valid))}</small></div></div>`; }).join("")}</div>` : "";
+    return `<div class="rep" style="--c:${col}">${ico(ic)}<div><b>${esc(nm + mag)}</b> · ${Math.round(d * 0.621)} mi ${dirName(brg)}<small>Near ${esc(p.city)}, ${esc(p.state)} · ${cd(Date.parse(p.valid), "ago")}</small></div></div>`; }).join("")}</div>` : "";
   renderLearn(Math.max(lv1, tw || sw ? 9 : otherWarn ? 7 : twa || swa ? 7 : 0));
   renderReady(lv1 >= 4 || !!(tw || sw || twa || swa));
 }
@@ -1661,6 +1712,30 @@ function renderLearn(level){
 }
 
 // ---------- page mode: Beginner / Advanced ----------
+// The 3-second answer: one sentence and one big number at the top of each page (preview design).
+let ansHome = "", ansPro = "";
+function showAnswer(){ if(!V2) return; $("answer").innerHTML = view === "pro" ? ansPro : ansHome; }
+const ansHTML = (tone, kicker, main, sub, big, lbl) => `<div class="ans ${tone}"><div class="tx"><div class="k">${kicker}</div><div class="m">${main}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div><div class="big">${big}${lbl ? `<span class="lbl">${lbl}</span>` : ""}</div></div>`;
+$("answer").addEventListener("click", () => {
+  const el = view === "pro" ? document.querySelector("#targets .tgt") : $("hmBanner");
+  if(el) el.scrollIntoView({behavior: "smooth", block: "start"});
+});
+// Peak time as a countdown ("peak in 2 hr"), or "peaking now".
+function peakHTML(time){ const t = +new Date(time), d = t - Date.now();
+  return d > 45*60e3 ? `peak in ${cd(t)}` : d > -75*60e3 ? "peaking now" : `peak was ${esc(fmtHour(t).replace(/ [A-Z]{2,4}$/, ""))}`; }
+function answerPro(list){
+  const t = list[0], sc = modeScore(t), now = Date.now(), peak = +new Date(t.time), from = userLoc || homeLoc;
+  const mi = from ? kmBetween(from, [t.lat, t.lon]) * 0.621 : null, drive = mi != null ? Math.round(mi * 1.25 / 55 * 60) * 60e3 : null; // road ≈ 1.25× straight line at ~55 mph
+  const who = curDay === 1 ? "Today's" : curDay === 2 ? "Tomorrow's" : new Date(peak).toLocaleDateString([], {weekday: "long"}) + "'s";
+  let sub;
+  if(peak - now > 45*60e3){
+    if(drive != null){ const leave = peak - drive - 30*60e3; // be there 30 min before peak
+      sub = leave - now > 5*60e3 ? `<b>Leave in ${cd(leave)}</b> · ${Math.round(mi)} mi, about ${durTxt(drive)} drive · peak in ${cd(peak)}` : `<b>Leave now</b> · ${Math.round(mi)} mi, about ${durTxt(drive)} drive · peak in ${cd(peak)}`; }
+    else sub = `Peak in ${cd(peak)} · tap Locate me for a leave-by time`;
+  } else sub = peakHTML(peak).replace(/^./, c => c.toUpperCase()) + (mi != null ? ` · ${Math.round(mi)} mi from you` : "");
+  const tor = t.tor ? ` · Tor ${o10(t.tor.any)}` : "";
+  return `<div class="ans blue" style="--tc:${color(sc)}"><div class="tx"><div class="k">${who} best target${tor}</div><div class="m">${esc(t.place)}</div><div class="s">${sub}</div></div><div class="big"><b>${sc.toFixed(1)}</b><span class="lbl">score / 10</span></div></div>`;
+}
 function setView(v){
   view = v; try { localStorage.setItem("tb-view", v); } catch {}
   document.body.classList.toggle("view-home", v === "home"); document.body.classList.toggle("view-pro", v === "pro");
@@ -1670,6 +1745,7 @@ function setView(v){
   v === "home" ? homeLyr.addTo(map) : map.removeLayer(homeLyr);
   lyr.cat.setStyle(f => ({color: f.properties.stroke, fillColor: f.properties.fill, weight: v === "home" ? 1.5 : 1.2, opacity: .8, fillOpacity: v === "home" ? 0.2 : 0.07}));
   setTimeout(() => { map.invalidateSize(); vmap.invalidateSize(); if(v === "pro"){ vSync(map, vmap, 7); updateVel(true); } }, 50);
+  showAnswer();
   if(v === "home"){ homeCentered = false; renderHome(); } else if(lastCands.length) renderTargets(lastCands, fittedDay === curDay);
 }
 document.querySelectorAll(".views button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
