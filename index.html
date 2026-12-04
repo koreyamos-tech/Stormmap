@@ -889,6 +889,7 @@ setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 const vBin = v => Math.abs(v) >= 55 ? "50+ kt" : `${Math.abs(v) - 5}–${Math.abs(v) + 4} kt`;
 const V_N = PHONE ? 5 : 10;
 let vOg = false, vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "", vStick = 0;
+let vWant = null, velMoveT = null;
 let aoiItems = [], aoiHide = []; // aoiHide: circles you removed from the maps (until the app is reopened)
 document.addEventListener("click", e => { const b = e.target.closest("[data-circ]"); if(!b) return;
   if(b.dataset.circ === "hide"){ const ll = b.dataset.ll.split(",").map(Number); aoiHide.push(ll);
@@ -905,7 +906,7 @@ const aoiMain = L.layerGroup().addTo(map), aoiV = L.layerGroup().addTo(vmap);
 function vSync(from, to, minZ){ if(vSyncing) return; vSyncing = true; to.setView(from.getCenter(), Math.max(from.getZoom(), minZ), {animate:false}); vSyncing = false; }
 map.on("move moveend zoomend", () => vSync(map, vmap, 7));
 vmap.on("move", () => vSync(vmap, map, 0));
-vmap.on("moveend", () => updateVel());
+vmap.on("moveend", () => { clearTimeout(velMoveT); velMoveT = setTimeout(() => updateVel(), 500); }); // wait for the map to settle before picking a radar
 for(const m of [map, vmap]) m.on("dragstart", () => { vStick = 0; });
 function showV(){
   vLayers.forEach((l, k) => l.setOpacity(k === vIdx ? 0.92 : 0));
@@ -927,6 +928,7 @@ async function updateVel(force){
   const ogSite = "k" + site.id.toLowerCase();
   // Display: NOAA's super-res (250 m) velocity in standard green/red. Scan: IEM's storm-relative velocity (has readable colors).
   // Both lookups start together, and the scan for couplets starts the moment its own list arrives: it doesn't wait for NOAA's display layer.
+  vWant = site.id;
   const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else velGateDone(); };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
@@ -963,8 +965,9 @@ async function scanVelocity(site, ts){
   const key = site.id + ts; if(key === aoiKey) return; aoiKey = key;
   $("aoiList").className = "empty"; $("aoiList").textContent = `Scanning K${site.id} velocity…`; if(!aoiItems.length) $("aoiSum").textContent = "scanning…";
   if(!cellsAll.length) await loadCells().catch(() => {});
-  const keep = await RankCore.scanCouplets({site, ts, getTile: velTile, cellsAll});
-  if(vSite !== site.id) return;
+  // a newer scan (the map moved to another radar) makes this one stop downloading tiles and drop its result
+  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? velTile(url) : Promise.resolve(null), cellsAll});
+  if(aoiKey !== key || vWant !== site.id) return;
   const towns = await townsReady;
   // remember which circle's description is open, so the refresh can put it back
   const wasOpen = []; for(const [m, g] of [[map, aoiMain], [vmap, aoiV]]) g.eachLayer(l => { if(l.isPopupOpen && l.isPopupOpen()) wasOpen.push([m, l.getLatLng()]); });
