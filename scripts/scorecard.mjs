@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const FILE = "data/scorecard.json";
 const RADIUS_KM = 40.2; // 25 miles
 const GRADE_MIN = 0.5;  // couplets are graded only when the app gave them more than a 50% tornado chance
-const FLAG_MIN = 0.33;  // ...but anything over 33% was shown to people as a flag, so it still counts as "we had it flagged"
+const FLAG_MIN = 0.15;  // ...but anything over 15% is shown in Advanced as a flag (for its potential), so it still counts as "we had it flagged"
 const H = 3600e3;
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };

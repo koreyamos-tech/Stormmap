@@ -69,10 +69,11 @@
     return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
   }
   // A dBZ reader with its own tile cache. fetchBytes(url) -> Uint8Array; inflate(Uint8Array) -> Uint8Array (zlib "deflate").
-  function radarReader({ fetchBytes, inflate, lut, stamp = Math.floor(Date.now() / 300000), z = Z }) {
+  // layer: "" for the newest radar picture, "-m10m" for the one from 10 minutes earlier (IEM keeps the last hour in 5-minute steps).
+  function radarReader({ fetchBytes, inflate, lut, stamp = Math.floor(Date.now() / 300000), z = Z, layer = "" }) {
     const cache = new Map();
     const tile = (x, y) => { const k = x + "/" + y;
-      if (!cache.has(k)) cache.set(k, fetchBytes(`${TILE}/${z}/${x}/${y}.png?_=${stamp}`).then(b => decodeTile(b, inflate, lut))
+      if (!cache.has(k)) cache.set(k, fetchBytes(`${TILE}${layer}/${z}/${x}/${y}.png?_=${stamp}`).then(b => decodeTile(b, inflate, lut))
         .catch(() => { setTimeout(() => cache.delete(k), 15000); return null; })); // a failed tile is retried on the next scan
       return cache.get(k); };
     return async (lat, lon) => {
@@ -105,19 +106,22 @@
   let LEARN = null;
   function setLearn(l) { LEARN = l && l.v === 1 ? l : null; }
   const inCoverage = (lat, lon) => lat > 24.5 && lat < 49.5 && lon > -125 && lon < -66.5; // the mosaic covers the lower 48 only
-  async function scanLine({ lat, lon, cells, dbzAt, now = Date.now() }) {
+  // dbzAtPrev (optional): a reader for the radar picture from prevMin minutes earlier. With it, the storm's closing speed is
+  // MEASURED from how far its leading edge moved between the two pictures, instead of trusting radar storm-tracking motion alone.
+  async function scanLine({ lat, lon, cells, dbzAt, now = Date.now(), dbzAtPrev = null, prevMin = 10 }) {
     if (!inCoverage(lat, lon)) return { error: "coverage" };
     const mv = motionAt(lat, lon, cells); if (!mv) return null;
     const { ve, vn, kmh } = mv; if (kmh < 10) return { slow: true, kmh };
     const k = Math.cos(lat * Math.PI / 180), ue = ve / kmh, un = vn / kmh, MAX = Math.min(200, Math.round(kmh * 3));
     const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)];
     const prof = [];
-    for (let s = 0; s <= MAX + 3; s++) { let m = 0;
+    const GAP = Math.max(3, Math.min(8, Math.round(kmh / 10))); // a storm has passed only after about 6 minutes' worth of quiet radar behind it (3 to 8 km)
+    for (let s = 0; s <= MAX + GAP + 1; s++) { let m = 0;
       const half = 4 + 0.08 * s; // the strip widens with distance: a small error in storm direction adds up far out
       for (const f of [-1, -0.5, 0, 0.5, 1]) { const v = await dbzAt(...pt(s, f * half)); if (v == null) return { error: "radar" }; if (v > m) m = v; }
       prof.push(m); }
     const ms = km => km / kmh * 3600e3;
-    const gapFrom = i => { for (let j = i; j <= MAX; j++) if (prof[j] < END && prof[j + 1] < END && prof[j + 2] < END) return j; return null; };
+    const gapFrom = i => { for (let j = i; j <= MAX; j++) { let q = true; for (let g = 0; g < GAP; g++) if (!(prof[j + g] < END)) { q = false; break; } if (q) return j; } return null; };
     const seg = (a, b) => { let mx = 0, at = a; for (let j = a; j < Math.max(b, a + 1); j++) if (prof[j] > mx) { mx = prof[j]; at = j; } return { maxDbz: mx, core: pt(at) }; };
     const startFrom = i => { for (let j = i; j < MAX; j++) if (prof[j] >= STORM && prof[j + 1] >= STORM) return j; return -1; };
     const res = { kmh, from: (Math.atan2(-ue, -un) * 180 / Math.PI + 360) % 360, horizon: ms(MAX), over: null, next: null, clear: null };
@@ -135,7 +139,24 @@
         if (s0 < 0 && m >= STORM) s0 = s; if (s0 > 0) mx = Math.max(mx, m); }
       if (s0 > 0) res.passed = { at: now - ms(s0), maxDbz: mx }; // when its back edge went by
     }
-    const T = LEARN && LEARN.timer, f = T && T.arrive && T.arrive.active ? T.arrive.f : 1, g = T && T.pass && T.pass.active ? T.pass.f : 1;
+    // Measured closing speed: where was this storm's leading edge on the earlier radar picture?
+    res.method = 1;
+    if (dbzAtPrev && res.next && st > 2) {
+      const reach = Math.min(MAX + GAP, st + Math.ceil(kmh * 2.2 * prevMin / 60) + 6); let prev = [], ok = true;
+      for (let s = 0; s <= reach + 1 && ok; s++) { let m = 0; const half = 4 + 0.08 * s;
+        for (const f2 of [-1, -0.5, 0, 0.5, 1]) { const v = await dbzAtPrev(...pt(s, f2 * half)); if (v == null) { ok = false; break; } if (v > m) m = v; } prev.push(m); }
+      if (ok) { let sp = -1; for (let j = 0; j < reach; j++) if (prev[j] >= STORM && prev[j + 1] >= STORM) { sp = j; break; }
+        res.method = 2;
+        if (sp < 0) res.next.fresh = true;                     // nothing there 10 minutes ago: it just developed (or just moved into view)
+        else { const obs = (sp - st) / (prevMin / 60);          // km/h the leading edge really closed at
+          res.next.obsKmh = Math.round(obs);
+          if (obs < 0.25 * kmh) res.next.stalled = true;        // not closing in: don't trust the countdown
+          else { const v = Math.max(0.6 * kmh, Math.min(2.2 * kmh, 0.65 * obs + 0.35 * kmh)); res.next.arrive = now + st / v * 3600e3; } } }
+    }
+    // Is this storm solid enough to tell someone it's coming? It must have a real core (45+ dBZ), be more than a sliver
+    // (4+ minutes long, or a 55+ dBZ core), and, when the earlier radar picture was read, already have been there and be closing in.
+    if (res.next) { const n = res.next; n.solid = n.maxDbz >= 45 && (n.open || n.dur >= 4 * 60e3 || n.maxDbz >= 55) && !(res.method === 2 && (n.stalled || n.fresh)); }
+    const T = LEARN && LEARN.timer, A = T && (res.method === 2 ? T.arrive2 : T.arrive), f = A && A.active ? A.f : 1, g = T && T.pass && T.pass.active ? T.pass.f : 1;
     res.raw = { arrive: res.next ? res.next.arrive : null, leave: res.over ? res.over.leave : null };
     if (f !== 1 || g !== 1) {
       const onlyOver = res.over && !res.next;
@@ -147,6 +168,12 @@
     return res;
   }
 
+  // Only a solid storm gets announced with a countdown. Anything less is moved to res.maybe ("watching") and no arrival is promised.
+  function firm(res) {
+    if (!res || res.error || res.slow || !res.next || res.next.solid) return res;
+    res.maybe = res.next; res.next = null; res.clear = res.over ? { at: res.over.leave, open: res.over.open } : null;
+    return res;
+  }
   // How sure the arrival time is, stated when the prediction is made and graded later (scripts/timers.mjs).
   // p = the chance we expect it to land within 10 minutes. Close, strong, wide storms are easier to time than far, weak, narrow ones.
   function confidence(res, now = Date.now()) {
@@ -156,6 +183,7 @@
     if (n.maxDbz < 45) { p -= 0.15; why.push("weak, could fall apart"); } else if (n.maxDbz >= 55) { p += 0.05; why.push("strong core"); }
     if (!n.open && n.dur < 8 * 60e3) { p -= 0.15; why.push("narrow, could slip past"); }
     if (res.kmh > 90) { p -= 0.05; why.push("moving very fast"); }
+    if (n.stalled) { p -= 0.3; why.push("not closing in right now"); } else if (n.fresh) { p -= 0.1; why.push("it just developed"); } else if (n.obsKmh != null) { p += 0.05; why.push("speed measured on two radar pictures"); }
     p = Math.max(0.3, Math.min(0.95, p));
     return { p: +p.toFixed(2), level: p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low", why };
   }
@@ -201,5 +229,5 @@
     if (/broadcast|media|social/.test(l)) return { label: s, kind: "media", confirmed: false };
     return { label: s ? (/public/.test(l) ? "Public report" : s) : "Report", kind: "public", confirmed: false };
   }
-  return { setLearn, confidence, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+  return { setLearn, confidence, firm, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
 });

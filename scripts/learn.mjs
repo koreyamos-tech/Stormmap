@@ -82,16 +82,17 @@ export function fitCouplet(cp) {
 }
 export function fitTimer(tm) {
   const done = tm?.done || [], med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 1; };
-  const one = (ratios, need) => { const r = ratios.filter(x => isFinite(x) && x > 0.3 && x < 3), n = r.length, f = clamp(1 + (med(r) - 1) * n / (n + 12), 0.8, 1.25);
+  const one = (ratios, need) => { const r = ratios.filter(x => isFinite(x) && x > 0.3 && x < 3), n = r.length, f = clamp(1 + (med(r) - 1) * n / (n + 6), 0.6, 2.2); // misses were large on the first night, so corrections may be large too
     return { n, f: +f.toFixed(3), need, active: n >= need && Math.abs(f - 1) >= 0.02 }; };
-  const arr = done.filter(p => p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (p.actArrive - p.made) / lead : NaN; });
+  const arrOf = m => done.filter(p => (p.m || 1) === m && p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (p.actArrive - p.made) / lead : NaN; });
   const pas = done.filter(p => p.actLeave && p.actArrive && (p.rawLeave ?? p.predLeave) && !p.gapLeave).map(p => { const d = (p.rawLeave ?? p.predLeave) - p.actArrive; return d > 3 * 60e3 ? (p.actLeave - p.actArrive) / d : NaN; });
-  return { arrive: one(arr, 8), pass: one(pas, 8) };
+  // arrive: for predictions made from storm-tracking motion alone (the alerts server); arrive2: for predictions that measured the closing speed (the app)
+  return { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
 }
 const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
   const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json")) };
-  const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive, p = out.timer.pass;
+  const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive2.n >= out.timer.arrive2.need ? out.timer.arrive2 : out.timer.arrive, p = out.timer.pass;
   if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
     N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
   else N.push(r.feats ? `Rankings: ${r.days} verified storm days studied, but the corrections didn't beat the original formula on days held back for testing, so rankings are unchanged.`

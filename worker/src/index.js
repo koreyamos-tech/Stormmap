@@ -334,7 +334,7 @@ async function timerCheck(env) {
   const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env), dbzAt = await radarReader(run, now);
   const queue = []; let noted = false;
   for (const s of todo) {
-    let res = null; try { res = await ScanCore.scanLine({ lat: s.spot[0], lon: s.spot[1], cells, dbzAt, now: at }); } catch { }
+    let res = null; try { res = ScanCore.firm(await ScanCore.scanLine({ lat: s.spot[0], lon: s.spot[1], cells, dbzAt, now: at })); } catch { } // no "storm arriving" alert unless the storm is solid
     if (!res || res.error) continue;
     // receipt bookkeeping: the first check with the storm overhead after an arrival alert = when it really got here
     if (res.over) { const a = Object.entries(sent).filter(([k]) => k.startsWith("tm:a:") && k.endsWith(":" + s.id)).map(([, v]) => v).sort((x, y) => y.at - x.at)[0];

@@ -29,7 +29,9 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
   let at = now; try { at = Date.parse((await getJSON(VALID)).meta.valid) || now; } catch { } // radar picture time
   const lut = ScanCore.paletteLUT(await fetchBytes(ScanCore.PALETTE, "bytes=0-4095"));
   const dbzAt = ScanCore.radarReader({ fetchBytes: u => fetchBytes(u), inflate, lut, z: 8, stamp: Math.floor(at / 60e3) });
-  const scan = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, now: at }).catch(() => null);
+  const dbzAtPrev = ScanCore.radarReader({ fetchBytes: u => fetchBytes(u), inflate, lut, z: 8, stamp: Math.floor(at / 60e3), layer: "-m10m" }); // 10 minutes earlier
+  const scan = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, now: at }).catch(() => null);          // watching a spot: is the storm over it?
+  const predict = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, dbzAtPrev, now: at }).catch(() => null); // a new prediction, the way the app makes it
   let checked = 0, made = 0;
 
   // 1) Watch the open predictions
@@ -65,12 +67,12 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const dir = ((c.drct + 180) % 360) * Math.PI / 180, d = c.sknt * 1.852 / 3; // about 20 minutes ahead of the cell
     const lat = c.lat + d * Math.cos(dir) / 111.2, lon = c.lon + d * Math.sin(dir) / (111.2 * Math.cos(c.lat * Math.PI / 180));
     if (db.open.some(p => km([p.lat, p.lon], [lat, lon]) < 25)) continue;
-    const r = await scan({ lat, lon }); checked++;
-    if (!r || r.slow || r.error || r.over || !r.next) continue;
+    const r = await predict({ lat, lon }); checked++;
+    if (!r || r.slow || r.error || r.over || !r.next || !r.next.solid) continue; // grade what people are actually told: solid storms only
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place;
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
     made++;
   }
 
