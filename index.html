@@ -627,6 +627,7 @@ header .sm{display:none}
       <div id="hmOther" class="v2-only"></div>
       <div id="hmStorm"></div>
       <div id="hmReceipts" class="v2-only"></div>
+      <div id="trHome"></div>
       <div class="hm-card" id="hmAlerts"></div>
       <div id="hmNow" class="v2-only"></div>
       <div id="hmHours" class="v2-only"></div>
@@ -657,6 +658,7 @@ header .sm{display:none}
     <details class="sec fold pro-only"><summary><h2>Storm reports, last 6 hours</h2><span class="sum" id="sum-lsrs"></span></summary><div id="lsrs" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
+    <div id="trPro"></div>
     <div class="grp pro-only tr-sec" id="trGrp">Track record: every grade</div>
     <details class="sec fold pro-only tr-sec"><summary><h2>Yesterday's storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
@@ -2389,14 +2391,16 @@ function renderReceipts(){
   const el = $("hmReceipts"); if(!el || !V2) return;
   const bw = bestWorst(); if($("tsMiss")) $("tsMiss").innerHTML = bw;
   const tj = timerData, A = tj?.summary?.arrive || {n: 0};
-  const rows = (tj?.recent || []).filter(r => r.actArrive && r.predArrive).slice(0, 3);
+  const recR = tj?.recent || [], rows = [...recR, ...(tj?.done || []).slice(0, Math.max(0, (tj?.done || []).length - recR.length)).reverse()].filter(r => r.predArrive && (r.actArrive || r.status === "noshow")); // every graded timer, newest first
   if(!rows.length){ el.innerHTML = tj ? `<div class="hm-card"><h4>Receipts</h4><p class="w" style="margin:0;font-size:13px;color:var(--mute)">The app checks its own storm timers against the radar. The first results show up here after the next storms are graded.</p></div>` : ""; return; }
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
+  const rc = r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. ${r.actArrive ? `<em>It arrived ${esc(t(r.actArrive))}.</em>` : `<em style="color:#ff8a1f">It never arrived.</em>`}</div><small>${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}. "Arrived" = the first radar picture showing the storm (40+ dBZ) over that exact point.</small></div>`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${A.n ? `<div class="racc"><b>${Math.round(A.within10 / A.n * 100)}%</b><span>of storm arrival times landed within 10 minutes<br>(${A.within10} of ${A.n} graded, last 30 days)</span></div>` : ""}${bw}
-    ${rows.map(r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em>It arrived ${esc(t(r.actArrive))}.</em></div><small>${esc(off(r))} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}. "Arrived" = the first radar picture showing the storm (40+ dBZ) over that exact point.</small></div>`).join("")}
-    <button type="button" class="spset" style="display:block;width:100%;margin:8px 0" onclick="const g=document.getElementById('trGrp');g.scrollIntoView({behavior:'smooth',block:'start'})">See every grade: daily report cards, targets, couplets and all timers</button>
+    ${rows.slice(0, 3).map(rc).join("")}
+    ${rows.length > 3 ? `<details class="hm-sx"><summary>Show all ${rows.length} receipts</summary><div>${rows.slice(3).map(rc).join("")}</div></details>` : ""}
+    <button type="button" class="spset" style="display:block;width:100%;margin:8px 0" onclick="const g=document.getElementById('trGrp');g.scrollIntoView({behavior:'smooth',block:'start'})">Jump to every grade: report cards, targets, couplets and timers</button>
     <details class="hm-sx"><summary>How these are graded</summary><div><ul>
       <li><b>Where:</b> one exact point, about 20 minutes ahead of a strong storm (50+ dBZ core, moving 15+ kt). The storm has to cross that point, not just pass nearby: the check looks at a strip about 5 miles wide along the storm's path.</li>
       <li><b>The prediction:</b> the arrival time the app's timer showed for that point at the moment it was made. It is saved then and never changed.</li>
@@ -3164,6 +3168,7 @@ function setView(v){
   document.body.classList.toggle("view-about", v === "about"); if(v === "about") scrollTo(0, 0);
   document.body.classList.toggle("view-home", v === "home"); document.body.classList.toggle("view-pro", v === "pro"); document.body.classList.toggle("view-photo", v === "photo");
   rankMode = v === "photo" ? "photo" : proMode;
+  { const dst = $(v === "home" ? "trHome" : "trPro"), secs = [...document.querySelectorAll(".tr-sec")]; if(secs[0]?.parentNode !== dst.parentNode || secs[0]?.previousElementSibling !== dst) dst.after(...secs); } // Beginner shows every grade right under Receipts
   renderSites(); if(lockSite) updateHiRes(true).catch(() => {}); // a locked radar only applies on Advanced
   v === "photo" ? (lyr.sunset.addTo(map), wildLyr.addTo(map), map.removeLayer(aoiMain), loadSunset()) : (map.removeLayer(lyr.sunset), map.removeLayer(wildLyr));
   document.querySelectorAll(".views button").forEach(b => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", b.dataset.view === v); });
