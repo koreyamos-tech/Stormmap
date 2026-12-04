@@ -5,7 +5,6 @@
   else root.RankCore = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   const METEO = "https://api.open-meteo.com/v1/forecast";
-  const GEO = "https://api.bigdatacloud.net/data/reverse-geocode-client";
   const CAT_SCORE = {2: 0.5, 3: 2, 4: 4, 5: 6, 6: 8, 8: 10};
   const HRLY = ["cape","convective_inhibition","dew_point_2m","wind_speed_10m","wind_direction_10m","wind_speed_850hPa","wind_direction_850hPa","wind_speed_500hPa","wind_direction_500hPa"];
   const MAX_POINTS = 150, CHUNK = 75, HOURS = 12;
@@ -42,6 +41,30 @@
   const uv = (s, d) => [-s * Math.sin(d * Math.PI / 180), -s * Math.cos(d * Math.PI / 180)];
   const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
   const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v) * 180 / Math.PI) + 360) % 360 / 22.5) % 16];
+
+  // Nearest town from the bundled US places list (data/towns.json), e.g. "8 mi SW of Winnfield, LA" + "Winn Parish".
+  function bearing(a, b) {
+    const t = Math.PI / 180, y = Math.sin((b[1] - a[1]) * t) * Math.cos(b[0] * t);
+    const x = Math.cos(a[0] * t) * Math.sin(b[0] * t) - Math.sin(a[0] * t) * Math.cos(b[0] * t) * Math.cos((b[1] - a[1]) * t);
+    return (Math.atan2(y, x) / t + 360) % 360;
+  }
+  function countyLabel(name, st) {
+    if (!name) return "";
+    if (/(County|Parish|Borough)$/i.test(name)) return name;
+    return name + (st === "LA" ? " Parish" : " County");
+  }
+  function describePlace(towns, lat, lon) {
+    if (!towns || !towns.towns) return {place: `${lat.toFixed(2)}, ${lon.toFixed(2)}`, county: ""};
+    let best = null, bd = Infinity;
+    for (const t of towns.towns) {
+      const dLat = t[3] - lat, dLon = (t[4] - lon) * Math.cos(lat * Math.PI / 180), d = dLat * dLat + dLon * dLon;
+      if (d < bd) { bd = d; best = t; }
+    }
+    const km = kmBetween([best[3], best[4]], [lat, lon]), mi = Math.round(km * 0.621);
+    const dir = COMPASS[Math.round(bearing([best[3], best[4]], [lat, lon]) / 22.5) % 16];
+    const place = mi < 3 ? `${best[0]}, ${best[1]}` : `${mi} mi ${dir} of ${best[0]}, ${best[1]}`;
+    return {place, county: `${countyLabel(towns.counties[best[2]], best[1])}, ${best[1]}`};
+  }
 
   function spcAt(cat, torn, lon, lat) {
     let dn = 0, tp = 0, sig = false;
@@ -110,7 +133,7 @@
     }
   }
 
-  async function computeTargets({cat, torn, watches = [], getJSON, onStatus, onProg, now = Date.now()}) {
+  async function computeTargets({cat, torn, watches = [], towns = null, getJSON, onStatus, onProg, now = Date.now()}) {
     let pool = cat.features.filter(f => f.properties.DN >= 4);
     if (!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
     if (!pool.length) return {picks: [], scanned: 0, none: true};
@@ -144,25 +167,31 @@
       const score = clamp(0.5 * spc + 0.5 * best.env + (inTorWatch ? 0.5 : 0), 0, 10);
       return {...p, ...best, spc, inTorWatch, score};
     }).filter(Boolean).sort((a, b) => b.score - a.score);
-    const picks = [];
-    for (const s of scored) { if (picks.length >= 5) break; if (picks.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) picks.push(s); }
-    if (!picks.length) return {picks, scanned: scored.length};
-    const photoQ = new URLSearchParams({latitude: picks.map(p => p.lat.toFixed(2)).join(","), longitude: picks.map(p => p.lon.toFixed(2)).join(","),
+    // Keep the 12 best chase spots (at least 100 km apart), score photo value for all of them,
+    // then blend: overall = 65% chase + 35% photo. The page picks the top 5 for whichever mode is selected.
+    const cands = [];
+    for (const s of scored) { if (cands.length >= 12) break; if (cands.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 100)) cands.push(s); }
+    if (!cands.length) return {cands, scanned: scored.length};
+    const photoQ = new URLSearchParams({latitude: cands.map(p => p.lat.toFixed(2)).join(","), longitude: cands.map(p => p.lon.toFixed(2)).join(","),
       hourly: "temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily: "sunset", models: "gfs_hrrr", past_days: "1", forecast_days: "2", timezone: "GMT"});
-    await Promise.all([
-      ...picks.map(async p => {
-        try { const g = await getJSON(`${GEO}?latitude=${p.lat.toFixed(3)}&longitude=${p.lon.toFixed(3)}&localityLanguage=en`);
-          p.place = `${g.city || g.locality || "Near " + p.lat.toFixed(1) + ", " + p.lon.toFixed(1)}, ${(g.principalSubdivisionCode || "").replace("US-", "")}`; }
-        catch { p.place = `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; }
-      }),
-      (async () => {
-        try { let js = await withRetry(getJSON, METEO + "?" + photoQ, onStatus); if (!Array.isArray(js)) js = [js];
-          picks.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch (e) { /* skip */ } }); }
-        catch (e) { /* photo scores are optional */ }
-      })()
-    ]);
-    return {picks, scanned: scored.length};
+    try { let js = await withRetry(getJSON, METEO + "?" + photoQ, onStatus); if (!Array.isArray(js)) js = [js];
+      cands.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch (e) { /* skip */ } }); }
+    catch (e) { /* photo scores are optional */ }
+    cands.forEach(p => {
+      p.chase = p.score;
+      p.overall = p.photo ? 0.65 * p.score + 0.35 * p.photo.score : p.score;
+      Object.assign(p, describePlace(towns, p.lat, p.lon));
+    });
+    return {cands, scanned: scored.length};
   }
 
-  return {CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, computeTargets, HOURS};
+  // Top 5 for a mode ("overall" | "chase" | "photo"), at least 120 km apart.
+  function pickBy(cands, mode) {
+    const key = p => mode === "photo" ? (p.photo ? p.photo.score : -1) : mode === "chase" ? p.chase : p.overall;
+    const out = [];
+    for (const s of [...cands].sort((a, b) => key(b) - key(a))) { if (out.length >= 5) break; if (out.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) out.push(s); }
+    return out;
+  }
+
+  return {CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

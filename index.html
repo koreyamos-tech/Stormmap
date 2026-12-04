@@ -58,6 +58,11 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .strip b{display:block;font:700 16px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip span.ph{color:var(--photo);font-weight:600}
+.modes{display:flex;gap:4px;flex:0 0 auto;align-self:center;background:rgba(16,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:4px}
+.modes button{min-height:36px;padding:4px 10px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px}
+.modes button.on{background:var(--warm);color:#111}
+#modesTop .modes{display:inline-flex;margin:2px 0 8px}
+.tgt .both{font-size:13px;color:var(--photo);margin-top:2px}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -83,6 +88,7 @@ header .sm{display:none}
   <aside>
     <div class="sec">
       <h2>Today's targets</h2>
+      <div id="modesTop"></div>
       <div class="status" id="tStatus">Waiting for the SPC outlook…</div>
       <div class="prog"><div id="tProg"></div></div>
       <div id="targets"></div>
@@ -92,7 +98,7 @@ header .sm{display:none}
     <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
     <div class="note">
       Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). The shear values are proxies, not true 0–6 km or 0–1 km shear, and the storm motion is a Bunkers-style estimate. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. NWS warnings always come first.
-      Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR), BigDataCloud.
+      Overall rank blends 65% chase score and 35% photo score. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
     </div>
   </aside>
 </div>
@@ -349,25 +355,26 @@ async function loadMDs(){
 // The page shows those instantly and only scans the HRRR itself when they're stale or you tap Re-rank.
 const PRE_URL = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/main/data/targets.json";
 let running = false, pre = null, preReady = null;
+const townsReady = getJSON("data/towns.json").catch(() => null);
 function refreshPre(){ preReady = getJSON(PRE_URL + "?t=" + Date.now()).then(j => pre = j).catch(() => pre = null); return preReady; }
 refreshPre();
 const hydrate = picks => picks.map(p => ({...p, time: new Date(p.time)}));
-const preFresh = () => pre && pre.picks && Date.now() - new Date(pre.generated).getTime() < 40*60*1000;
+const preFresh = () => pre && pre.cands && Date.now() - new Date(pre.generated).getTime() < 40*60*1000;
 function showNone(){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; }
 function showPre(){
   if(pre.none) return showNone();
-  renderTargets(hydrate(pre.picks));
+  renderTargets(hydrate(pre.cands));
   $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. Updates every 15 minutes; tap Re-rank for a fresh scan.`;
 }
-function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank4") || "null"); if(!c) return null; c.picks = hydrate(c.picks); return c; } catch { return null; } }
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank5") || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }
 async function rankTargets(force){
   if(running || !cat) return;
   if(!force){
     await preReady;
     if(preFresh() && (!pre.issue || new Date(pre.issue).getTime() === lastIssue)) return showPre();
     const c = loadCache();
-    if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.picks.length){
-      renderTargets(c.picks);
+    if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.cands.length){
+      renderTargets(c.cands);
       $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh scan.`;
       return;
     }
@@ -375,12 +382,12 @@ async function rankTargets(force){
   running = true; $("runBtn").disabled = true;
   const prog = $("tProg"); prog.style.width = "0";
   try {
-    const res = await RankCore.computeTargets({cat, torn, watches, getJSON, onStatus: t => $("tStatus").textContent = t, onProg: f => prog.style.width = (f*85) + "%"});
+    const towns = await townsReady;
+    const res = await RankCore.computeTargets({cat, torn, watches, towns, getJSON, onStatus: t => $("tStatus").textContent = t, onProg: f => prog.style.width = (f*85) + "%"});
     prog.style.width = "100%";
     if(res.none) return showNone();
-    const picks = hydrate(res.picks);
-    renderTargets(picks);
-    try { localStorage.setItem("tb-rank4", JSON.stringify({issue:lastIssue, at:Date.now(), picks:res.picks})); } catch {}
+    renderTargets(hydrate(res.cands));
+    try { localStorage.setItem("tb-rank5", JSON.stringify({issue:lastIssue, at:Date.now(), cands:res.cands})); } catch {}
     $("tStatus").textContent = `Ranked ${res.scanned} points at ${fmtTime(new Date())}. Peak hours from the next ${RankCore.HOURS} hours of HRRR.`;
   } catch(e){
     $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
@@ -403,20 +410,33 @@ function reasons(t){
   if(t.rmSpd > 45) w.push("Fast storm motion makes them hard to keep up with");
   return {r, w};
 }
-function renderTargets(list){
+// Rank mode: overall (65% chase + 35% photo), chase only, or photo only.
+let rankMode = (() => { try { return localStorage.getItem("tb-mode") || "overall"; } catch { return "overall"; } })();
+const MODES = [["overall","Overall"],["chase","Chase"],["photo","Photo"]];
+const modeScore = t => rankMode === "photo" ? (t.photo ? t.photo.score : 0) : rankMode === "chase" ? t.chase : t.overall;
+const modeBar = () => `<div class="modes" role="group" aria-label="Rank by">${MODES.map(([k, n]) => `<button type="button" data-m="${k}" class="${k === rankMode ? "on" : ""}" aria-pressed="${k === rankMode}">${n}</button>`).join("")}</div>`;
+function setMode(m){ rankMode = m; try { localStorage.setItem("tb-mode", m); } catch {} if(lastCands.length) renderTargets(lastCands); }
+function bindModes(root){ root.querySelectorAll(".modes button").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); setMode(b.dataset.m); })); }
+let lastCands = [];
+function renderTargets(cands){
+  lastCands = cands;
+  const list = RankCore.pickBy(cands, rankMode);
   lyr.tgt.clearLayers();
+  $("modesTop").innerHTML = modeBar(); bindModes($("modesTop"));
   if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; return; }
-  $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t);
-    const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi away` : "";
+  const sub = t => `Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`;
+  $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t), sc = modeScore(t);
+    const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi from you` : "";
     return `<div class="tgt" data-i="${i}" tabindex="0">
-      <div class="score" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div>
-      <div><h3>${esc(t.place)}</h3><div class="meta">${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
+      <div class="score" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small></div>
+      <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${t.county ? " · " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
+      <div class="both">${esc(sub(t))}${rankMode === "overall" && t.photo ? " · Overall blends 65% chase, 35% photo" : ""}</div>
       <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
       ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>` : ""}
       <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div></div></div>`; }).join("");
-  list.forEach((t, i) => {
-    L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(t.score)};box-shadow:0 0 0 2px ${color(t.score)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
-      .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>Chase ${t.score.toFixed(1)} / 10${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`).addTo(lyr.tgt);
+  list.forEach((t, i) => { const sc = modeScore(t);
+    L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(sc)};box-shadow:0 0 0 2px ${color(sc)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
+      .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>${esc(t.county || "")}<br>${esc(sub(t))}`).addTo(lyr.tgt);
   });
   document.querySelectorAll(".tgt").forEach(el => { const go = () => { const t = list[+el.dataset.i];
       document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
@@ -424,11 +444,13 @@ function renderTargets(list){
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
   const g = L.featureGroup(lyr.tgt.getLayers()); if(g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
   lastPicks = list;
-  strip.innerHTML = list.map((t, i) => `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${t.tp ? t.tp + "% tor · " : ""}${esc(t.rmDir)} ${Math.round(t.rmSpd)} kt · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span>${t.photo ? `<span class="ph">Photo ${t.photo.score.toFixed(1)} · ${esc(t.photo.tag)}</span>` : ""}</div></div>`).join("");
+  strip.innerHTML = modeBar() + list.map((t, i) => { const sc = modeScore(t);
+    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tp ? t.tp + "% tor · " : ""}${esc(t.rmDir)} ${Math.round(t.rmSpd)} kt · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
+  bindModes(strip);
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
       document.querySelectorAll(".tgt").forEach((x, k) => x.classList.toggle("on", k === i));
-      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${reasons(t).r.slice(1).map(esc).join("<br>")}${t.photo ? `<br><b style="color:#8fd0ff">Photo ${t.photo.score.toFixed(1)}</b>: ${esc(fmtNote(t.photo.notes[0]))}` : ""}`).openOn(map); };
+      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${esc(t.county || "")}<br>${reasons(t).r.slice(1).map(esc).join("<br>")}${t.photo ? `<br><b style="color:#8fd0ff">Photo ${t.photo.score.toFixed(1)}</b>: ${esc(fmtNote(t.photo.notes[0]))}` : ""}`).openOn(map); };
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
 }
 let lastPicks = [];
@@ -459,7 +481,7 @@ $("locBtn").addEventListener("click", () => {
   navigator.geolocation.getCurrentPosition(p => {
     userLoc = [p.coords.latitude, p.coords.longitude];
     lyr.me.clearLayers(); L.circleMarker(userLoc, {radius:7, color:"#fff", weight:2, fillColor:"#3fb6ff", fillOpacity:1}).bindPopup("You").addTo(lyr.me);
-    $("locBtn").textContent = "Location on"; if(lastPicks.length) renderTargets(lastPicks);
+    $("locBtn").textContent = "Location on"; if(lastCands.length) renderTargets(lastCands);
   }, () => { $("locBtn").textContent = "Location blocked"; });
 });
 }

@@ -1,7 +1,7 @@
 // Runs in GitHub Actions every 15 minutes: ranks today's targets and writes data/targets.json,
 // so the app can show rankings instantly instead of scanning the HRRR on the phone.
 import { createRequire } from "node:module";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 const RankCore = require("../rank-core.js");
@@ -21,14 +21,15 @@ const [cat, torn, watchGj] = await Promise.all([
 const watches = watchGj.features.filter(f => new Date(f.properties.expire) > new Date());
 const issue = cat.features[0]?.properties?.ISSUE_ISO || null;
 
-const result = await RankCore.computeTargets({ cat, torn, watches, getJSON, onStatus: s => console.log(s) });
+const towns = JSON.parse(readFileSync("data/towns.json", "utf8"));
+const result = await RankCore.computeTargets({ cat, torn, watches, towns, getJSON, onStatus: s => console.log(s) });
 const out = {
   generated: new Date().toISOString(),
   issue,
   scanned: result.scanned,
   none: !!result.none,
-  picks: result.picks
+  cands: result.cands || []
 };
 mkdirSync("data", { recursive: true });
 writeFileSync("data/targets.json", JSON.stringify(out));
-console.log(`Wrote ${out.picks.length} targets (scanned ${out.scanned}, outlook ${issue})`);
+console.log(`Wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
