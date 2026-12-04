@@ -995,8 +995,8 @@ function renderFlags(){
     .sort((a, b) => me ? kmBetween(me, [a.lat, a.lon]) - kmBetween(me, [b.lat, b.lon]) : b.formed - a.formed)[0];
   if(fresh){ const s = fresh, meso = parseInt(s.meso) || 0, tvs = s.tvs && s.tvs !== "NONE", w = warnAt([s.lat, s.lon]), mv = s.sknt ? `${dirName((s.drct + 180) % 360)} at ${Math.round(s.sknt * 1.15)} mph` : "nearly stationary";
     pick.push({kind: "sc", site: s.nexrad, lat: s.lat, lon: s.lon, km: 8, pct: 0, col: "#ff8a1f", place: s.place || `K${s.nexrad}`, title: "New supercell", warn: w, when: fmtTime(new Date(s.valid)),
-      head: `New supercell · ${scAge(s)}`, foot: `Meso ${meso}${tvs ? " + TVS" : ""} · ${s.max_dbz} dBZ${s.max_size > 0 ? ` · hail to ${s.max_size}"` : ""} · ${mv} · ${w === "TO" ? "TOR warning" : w === "SV" ? "SVR warning" : "no warning"}`,
-      why: `Radar storm tracking on K${s.nexrad} shows a mesocyclone (strength ${meso})${tvs ? " and a tornado vortex signature" : ""} inside a ${s.max_dbz} dBZ core${s.max_size > 0 ? ` with hail to ${s.max_size}"` : ""}. It became a supercell around ${fmtTime(new Date(s.formed))} and is moving ${mv}.${me ? ` ${Math.round(kmBetween(me, [s.lat, s.lon]) * 0.621)} mi ${dirName(brgTo(me, [s.lat, s.lon]))} of ${homeLoc ? "your spot" : "you"}.` : ""} Watch the velocity side for the rotation tightening.`}); }
+      head: `New supercell · ${scAge(s)}`, foot: `Meso ${meso}${tvs ? " + TVS" : ""} · ${s.max_dbz} dBZ${s.max_size >= 0.25 ? ` · hail to ${s.max_size}"` : ""} · ${mv} · ${w === "TO" ? "TOR warning" : w === "SV" ? "SVR warning" : "no warning"}`,
+      why: `Radar storm tracking on K${s.nexrad} shows a mesocyclone (strength ${meso})${tvs ? " and a tornado vortex signature" : ""} inside a ${s.max_dbz} dBZ core${s.max_size >= 0.25 ? ` with hail to ${s.max_size}"` : ""}. It became a supercell around ${fmtTime(new Date(s.formed))} and is moving ${mv}.${me ? ` ${Math.round(kmBetween(me, [s.lat, s.lon]) * 0.621)} mi ${dirName(brgTo(me, [s.lat, s.lon]))} of ${homeLoc ? "your spot" : "you"}.` : ""} Watch the velocity side for the rotation tightening.`}); }
   if(!pick.length){ el.innerHTML = ""; return; }
   el.innerHTML = pick.map((c, i) => `<div class="cflag" data-i="${i}" style="--cc:${c.col || (c.pct >= 50 ? "#ff3b5c" : "#ff8a1f")}"><div class="snapw"></div><div class="cft">${c.kind === "sc" ? '<span class="nwb">NEW</span>' : `<span class="pt">~${c.pct}% tornado</span>`}<b>${esc(c.title)}</b> · ${esc(c.place)}
     <small>K${esc(c.site)} · ${esc(c.when)}${c.warn === "TO" ? " · inside a tornado warning" : c.warn === "SV" ? " · inside a severe t-storm warning" : " · no warning covers it"}</small><p>${esc(c.why)}</p>
@@ -1507,7 +1507,7 @@ function drawCells(){
     if(c.sknt > 0 && (detail || c.tvs)){ const d = toDir(c) * Math.PI / 180, km = c.sknt * 1.852 * 0.5; // 30 minutes ahead
       L.polyline([[c.lat, c.lon], offsetKm(c.lat, c.lon, km * Math.cos(d), km * Math.sin(d))], {color: c.tvs ? "#ff2d55" : c.meso ? "#ffb020" : "#e6eeff", weight: 2, opacity: .85, dashArray: "4 4", interactive: false}).addTo(cellLyr); }
     const s = scAt(c);
-    const tags = [s ? `<span class="t">Supercell${scAge(s) ? " · " + scAge(s) : ""}</span>` : "", c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${c.mesoN})</span>` : "", c.max_size > 0 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${o10(c.posh)}</span>` : ""].join("");
+    const tags = [s ? `<span class="t">Supercell${scAge(s) ? " · " + scAge(s) : ""}</span>` : "", c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${c.mesoN})</span>` : "", c.max_size >= 0.25 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${o10(c.posh)}</span>` : ""].join("");
     L.marker([c.lat, c.lon], {icon: cellIcon(c, s), zIndexOffset: c.tvs ? 900 : s ? 800 : c.meso ? 600 : 0})
       .bindPopup(`<div class="cellPop"><b>Storm ${esc(c.storm_id)} · K${esc(c.nexrad)}</b><br>${c.max_dbz} dBZ · tops ${Math.round(c.top)}k ft${c.sknt ? ` · moving ${dirName(toDir(c))} at ${c.sknt} kt` : " · nearly stationary"}<div class="tags">${tags}</div>
         <small>Scan ${fmtTime(new Date(c.valid))}</small><button type="button" data-cell="${esc(c.nexrad + c.storm_id)}">Plan intercept</button></div>`).addTo(cellLyr);
@@ -1522,7 +1522,7 @@ map.on("popupopen", e => { const b = e.popup.getElement()?.querySelector("button
 const ATTR = "https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson", scHist = new Map(); let scBusy = null, townsData = null;
 townsReady.then(t => { townsData = t; if(supercells.length){ for(const s of supercells) if(!s.place) s.place = scPlace(s); renderSupercells(); } });
 const scPlace = s => townsData ? RankCore.describePlace(townsData, s.lat, s.lon).place : "";
-const scNew = s => !!s.formed && Date.now() - s.formed < 30*60e3;
+const scNew = s => !!s.formed && Date.now() - s.formed < 30*60e3 && ((s.hits || 1) >= 2 || s.first < Date.parse(s.valid) - 60e3);
 const scAge = s => s.formed ? (scNew(s) ? `formed ~${Math.max(1, Math.round((Date.now() - s.formed) / 60e3))} min ago` : `a supercell for ~${durTxt(Date.now() - s.formed)}`) : s.long ? "a supercell for 1+ hour" : "";
 const brgTo = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
 function scAt(c){ return supercells.find(s => kmBetween([s.lat, s.lon], [c.lat, c.lon]) < 8) || null; }
@@ -1531,7 +1531,7 @@ function updateSupercells(){
   for(const c of cellsFeed.filter(c => ScanCore.isSupercell(c)).sort((a, b) => a.range - b.range)){
     if(out.some(s => kmBetween([s.lat, s.lon], [c.lat, c.lon]) < 10)) continue; // the same storm on two radars: keep the closer radar's view
     const old = prev.find(s => kmBetween([s.lat, s.lon], [c.lat, c.lon]) < 15);
-    out.push({...c, formed: old?.formed ?? null, long: old?.long ?? false, place: scPlace(c) || old?.place || ""});
+    out.push({...c, formed: old?.formed ?? null, long: old?.long ?? false, first: old?.first, hits: old ? old.hits + (old.valid !== c.valid ? 1 : 0) : 1, place: scPlace(c) || old?.place || ""});
   }
   supercells = out;
   if(out.length && !scBusy) scBusy = scFormation().catch(() => {}).finally(() => { scBusy = null; drawCells(); renderSupercells(); renderFlags(); });
@@ -1544,17 +1544,20 @@ async function scFormation(){
     .then(gj => scHist.set(m, gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})))).catch(() => {})));
   for(const s of supercells){
     const t0 = Date.parse(s.valid), dir = ((s.drct + 180) % 360) * Math.PI / 180, v = (s.sknt || 0) * 1.852 / 60; // km per minute
-    let first = t0, gap = null, known = true;
+    let first = t0, gap = null, known = true, miss = 0, lastNo = null;
     for(const m of marks){
       if(m >= t0 - 60e3) continue; // this mark isn't older than the current scan
       const snap = scHist.get(m); if(!snap){ known = false; break; }
       const near = snap.filter(x => { const dt = (t0 - Date.parse(x.valid)) / 60e3; if(dt < -1 || x.max_dbz < 35) return false;
         return kmBetween(offsetKm(s.lat, s.lon, -v * dt * Math.cos(dir), -v * dt * Math.sin(dir)), [x.lat, x.lon]) < Math.min(25, 10 + 0.2 * Math.max(0, dt)); });
       const sc = near.filter(x => ScanCore.isSupercell(x));
-      if(sc.length){ first = Math.min(first, ...sc.map(x => Date.parse(x.valid))); continue; }
-      gap = near.length ? Math.max(...near.map(x => Date.parse(x.valid))) : Math.min(m, first); break; // last look before it was a supercell
+      if(sc.length){ first = Math.min(first, ...sc.map(x => Date.parse(x.valid))); miss = 0; lastNo = null; continue; }
+      // Radar rotation detections flicker scan to scan: it only counts as "not a supercell yet" after two looks in a row without one.
+      miss++; if(miss === 1) lastNo = near.length ? Math.max(...near.map(x => Date.parse(x.valid))) : Math.min(m, first);
+      if(miss >= 2){ gap = lastNo; break; }
     }
-    s.formed = gap != null ? Math.round((gap + first) / 2) : null; s.long = gap == null && known;
+    if(gap == null && miss === 1) gap = lastNo; // not a supercell at the oldest look
+    s.first = first; s.formed = gap != null ? Math.round((gap + first) / 2) : null; s.long = gap == null && known;
   }
 }
 function renderSupercells(){
@@ -1568,7 +1571,7 @@ function renderSupercells(){
   el.innerHTML = `<p class="scHow">Storms with a mesocyclone (strength 5+) in a 50+ dBZ core, or a TVS, on NEXRAD storm tracking. <b>NEW</b> = became a supercell in the last 30 minutes.</p>`
     + list.slice(0, 12).map(({s, d}, i) => { const meso = parseInt(s.meso) || 0, tvs = s.tvs && s.tvs !== "NONE";
       return `<div class="item scItem" data-i="${i}">${scNew(s) ? '<span class="nwb">NEW</span>' : ""}<b>Supercell</b> · ${esc(s.place || `K${s.nexrad} ${s.azimuth}°/${s.range} km`)}${d != null ? ` <span class="status">${Math.round(d * 0.621)} mi ${dirName(brgTo(me, [s.lat, s.lon]))}</span>` : ""}
-        <small>${[tvs ? "<b>TVS</b>" : "", `Meso ${meso}`, `${s.max_dbz} dBZ`, s.max_size > 0 ? `hail to ${s.max_size}"` : "", s.sknt ? `moving ${dirName((s.drct + 180) % 360)} at ${Math.round(s.sknt * 1.15)} mph` : "nearly stationary", `K${esc(s.nexrad)}`, scAge(s)].filter(Boolean).join(" · ")}</small>
+        <small>${[tvs ? "<b>TVS</b>" : "", `Meso ${meso}`, `${s.max_dbz} dBZ`, s.max_size >= 0.25 ? `hail to ${s.max_size}"` : "", s.sknt ? `moving ${dirName((s.drct + 180) % 360)} at ${Math.round(s.sknt * 1.15)} mph` : "nearly stationary", `K${esc(s.nexrad)}`, scAge(s)].filter(Boolean).join(" · ")}</small>
         <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="icpt">Plan intercept</button></div></div>`; }).join("")
     + (list.length > 12 ? `<div class="item status">+${list.length - 12} more on the map</div>` : "");
   el.querySelectorAll(".scItem").forEach(it => { const s = list[+it.dataset.i].s;
