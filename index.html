@@ -1150,7 +1150,7 @@ $("rPlay").addEventListener("click", () => setPlay(!rPlay));
 
 document.addEventListener("visibilitychange", () => { if(document.hidden){ clearTimeout(rTimer); } else if(rPlay){ setPlay(true); } });
 const strip = L.DomUtil.create("div", "strip", $("map"));
-// Beginner on a phone: a small map preview (not draggable, so the page scrolls freely) with an Open map button.
+// Beginner on a phone: a map preview you can drag, pinch and zoom, with an Open map button for the big view.
 const mapBtn = L.DomUtil.create("button", "mapbtn", $("map")); mapBtn.type = "button"; mapBtn.textContent = "Open map";
 L.DomEvent.disableClickPropagation(mapBtn);
 const PHONEW = matchMedia("(max-width: 860px)");
@@ -2147,8 +2147,9 @@ async function loadLearn(){
   $("learn").className = ""; $("learn").innerHTML = `<p class="scHow">After every storm day the app checks its own predictions against NWS storm reports and radar, then corrects itself. A correction only switches on once there's enough verified data, and ranking changes must first beat the original formula on storm days held back for testing.</p>`
     + (l.notes || []).map(n => { const i = n.indexOf(":"); return `<div class="item"><b>${esc(n.slice(0, i))}</b>${esc(n.slice(i))}</div>`; }).join("")
     + `<div class="item status">Updated ${esc(fmtTime(new Date(l.updated)))}</div>`;
-  if(lastCands.length){ lastCands.forEach(p => RankCore.finalize(p)); renderTargets(lastCands, true); }
-  if(view === "home") renderHome();
+  const on2 = l.rank?.active || l.tor?.active, onT = l.timer?.arrive?.active || l.timer?.pass?.active; // only redraw when a correction actually changes something
+  if(on2 && lastCands.length){ lastCands.forEach(p => RankCore.finalize(p)); renderTargets(lastCands, true); }
+  if(onT && view === "home") renderHome();
 }
 async function loadTimers(){
   const el = $("tscore");
@@ -3067,21 +3068,29 @@ async function boot(){
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
   checkAlertServer();
-  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); safe(loadLearn, "learn"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
+  // Safety first: warnings, reports and storm positions load right away. Track records and discussions wait a moment so they don't compete.
+  fast(); safe(loadLearn, "learn"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
+  setTimeout(() => { safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); }, 2500);
+  setTimeout(() => { safe(loadMDs, "mds"); safe(loadScore, "score"); }, 5000);
   vSync(map, vmap, 7); updateVel();
 }
 boot();
 setPlay(true);
-setInterval(fast, 2*60*1000);
-setInterval(async () => { await safe(loadCells); if(view === "home") renderHome(); }, 2*60*1000);
-setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
-setInterval(slow, 10*60*1000);
-setInterval(() => safe(loadScore, "score"), 30*60*1000);
-setInterval(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
-setInterval(() => safe(loadTimers, "tscore"), 15*60*1000);
-setInterval(() => safe(loadLearn, "learn"), 30*60*1000);
-setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
-setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
+// Timers only do work while the app is on screen; coming back after a while refreshes everything at once.
+const every = (fn, ms) => setInterval(() => { if(!document.hidden) fn(); }, ms);
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => { if(document.hidden){ hiddenAt = Date.now(); return; }
+  if(hiddenAt && Date.now() - hiddenAt > 90e3){ fast(); refreshRadar(); safe(loadCells).then(() => { if(view === "home") renderHome(); }); if(view === "pro") updateVel(true); if(view === "photo") loadSunset(); } });
+every(fast, 2*60*1000);
+every(async () => { await safe(loadCells); if(view === "home") renderHome(); }, 2*60*1000);
+every(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
+every(slow, 10*60*1000);
+every(() => safe(loadScore, "score"), 30*60*1000);
+every(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
+every(() => safe(loadTimers, "tscore"), 15*60*1000);
+every(() => safe(loadLearn, "learn"), 30*60*1000);
+every(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
+every(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => { boardFresh = true; rankTargets(true); });
 $("locBtn").addEventListener("click", () => {
   if(!navigator.geolocation){ $("locBtn").textContent = "No location"; return; }
