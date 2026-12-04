@@ -429,7 +429,8 @@ async function velTile(url){
   let cv = document.createElement("canvas"); cv.width = cv.height = 256;
   const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, 256, 256).data, out = new Float32Array(65536).fill(NaN);
-  for(let i = 0; i < 65536; i++){ if(d[i*4+3] < 200) continue; const v = VCOL.get(d[i*4] + "," + d[i*4+1] + "," + d[i*4+2]); if(v !== undefined) out[i] = v; }
+  for(let i = 0; i < 65536; i++){ if(d[i*4+3] < 200) continue; const k = d[i*4] + "," + d[i*4+1] + "," + d[i*4+2], v = VCOL.get(k);
+    if(v !== undefined) out[i] = v; else if(k === "144,0,160") out[i] = 999; } // 999 = range folded (purple)
   cv.width = cv.height = 0; cv = null;
   return out;
 }
@@ -449,13 +450,19 @@ async function scanVelocity(site, ts){
     jobs.push(velTile(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts.replace(/[-:TZ]/g, "").slice(0, 12)}/${Z}/${tx}/${ty}.png`).then(t => ({tx, ty, t})));
   const tiles = await Promise.all(jobs);
   // Bucket strong pixels (|v| >= 25 kt) into 3 km boxes; keep inbound and outbound separately.
-  const B = 3, bx = new Map();
+  const B = 3, bx = new Map(), qual = new Map(); // qual: per box, how much data is range folded
   for(const {tx, ty, t} of tiles){ if(!t) continue;
-    for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(!(Math.abs(v) >= 25)) continue;
+    for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(isNaN(v)) continue;
       const px = tx * 256 + i + 0.5, py = ty * 256 + j + 0.5, ex = (px - cx) * kmPx, ny = (cy - py) * kmPx, r = Math.hypot(ex, ny);
       if(r < 8 || r > 230) continue; // skip clutter near the radar
-      const k = Math.floor(ex / B) + "," + Math.floor(ny / B); let b = bx.get(k); if(!b){ b = {in: [], out: []}; bx.set(k, b); }
+      const k = Math.floor(ex / B) + "," + Math.floor(ny / B);
+      let q = qual.get(k); if(!q){ q = {all: 0, rf: 0}; qual.set(k, q); } q.all++; if(v === 999){ q.rf++; continue; }
+      if(!(Math.abs(v) >= 25)) continue;
+      let b = bx.get(k); if(!b){ b = {in: [], out: []}; bx.set(k, b); }
       (v < 0 ? b.in : b.out).push([ex, ny, v]); } }
+  // Share of range-folded data within ~6 km: lots of purple means the velocities there can't be trusted.
+  const rfNear = (x, y) => { let a = 0, f = 0; const X = Math.floor(x / B), Y = Math.floor(y / B);
+    for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++){ const q = qual.get((X + dx) + "," + (Y + dy)); if(q){ a += q.all; f += q.rf; } } return a ? f / a : 0; };
   // A box counts if it has at least 4 pixels (~1 radar gate) at its strength.
   const strength = arr => { if(arr.length < 4) return null; const m = arr.map(p => Math.abs(p[2])).sort((a, b) => b - a)[3];
     const top = arr.filter(p => Math.abs(p[2]) >= m); return {v: m, x: top.reduce((s, p) => s + p[0], 0) / top.length, y: top.reduce((s, p) => s + p[1], 0) / top.length, n: top.length}; };
@@ -468,12 +475,13 @@ async function scanVelocity(site, ts){
     const mxk = (i.x + o.x) / 2, myk = (i.y + o.y) / 2, r = Math.hypot(mxk, myk), ax = mxk / r, ay = myk / r;
     const cross = (ax * dy - ay * dx) / dist, along = (ax * dx + ay * dy) / dist, vrot = (i.v + o.v) / 2;
     const kind = cross < -0.55 ? "cyclonic" : cross > 0.55 ? "anticyclonic" : along > 0.55 ? "divergence" : along < -0.55 ? "convergence" : "shear";
-    found.push({kind, vrot, dv: i.v + o.v, inV: i.v, outV: o.v, dist, x: mxk, y: myk, r});
+    if(rfNear(mxk, myk) > 0.15) continue; // surrounded by range folding: likely bad data
+    found.push({kind, vrot, dv: i.v + o.v, inV: i.v, outV: o.v, dist, x: mxk, y: myk, r, lop: Math.min(i.v, o.v) / Math.max(i.v, o.v) < 0.5});
   }
   // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
-  for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
+  for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
   // Tight couplets (within ~2 mi) outrank broad ones: broad spin is a mesocyclone, tight spin is where tornadoes come from.
-  const rank = f => f.kind === "cyclonic" ? f.vrot + (f.dist <= 3.3 ? 12 : 0) : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
+  const rank = f => f.kind === "cyclonic" ? f.vrot + (f.dist <= 3.3 ? 12 : 0) - (f.lop ? 15 : 0) : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
   found.sort((a, b) => rank(b) - rank(a));
   const keep = [];
   for(const f of found){
@@ -501,7 +509,9 @@ async function scanVelocity(site, ts){
                     : (f.vrot >= 40 ? "Strong broad mesocyclone" : f.vrot >= 30 ? "Mesocyclone" : "Broad rotation");
       why = `Cyclonic couplet: ${vBin(-f.inV)} inbound next to ${vBin(f.outV)} outbound, about ${mi} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity. ` +
         (tight ? (f.vrot >= 50 ? "Tornadic-strength spin in a tight area: check for a hook and a tornado warning. " : f.vrot >= 40 ? "Tight and strong: a tornado is possible if it tightens further or lowers. " : f.vrot >= 30 ? "Organized and tight, worth watching scan to scan. " : "Weak spin. ")
-               : (f.vrot >= 40 ? "Strong but spread over several miles: a healthy mesocyclone, not a tornado signature yet. Watch for it to tighten. " : "Broad spin across several miles, typical of a supercell's mesocyclone. ")) + beam + warnTxt + ctx;
+               : (f.vrot >= 40 ? "Strong but spread over several miles: a healthy mesocyclone, not a tornado signature yet. Watch for it to tighten. " : "Broad spin across several miles, typical of a supercell's mesocyclone. ")) + beam + warnTxt + ctx +
+        (f.lop ? " Low confidence: one side is much stronger than the other, which can be a data error. Check that it holds for a few scans." : "");
+      if(f.lop) title = "Possible " + title.toLowerCase();
     } else if(f.kind === "anticyclonic"){
       title = "Anticyclonic rotation"; why = `Clockwise couplet (~${Math.round(f.vrot)} kt): usually a left-moving split or the north end of a bowing line. Rarely tornadic, but it marks an organized storm. ` + beam + warnTxt + ctx;
     } else if(f.kind === "shear"){
