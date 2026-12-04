@@ -66,10 +66,17 @@
     return {place, county: `${countyLabel(towns.counties[best[2]], best[1])}, ${best[1]}`};
   }
 
-  function spcAt(cat, torn, lon, lat) {
+  // Day 3 has no tornado lines, only "any severe" odds: estimate tornado odds as ~20% of that (5→1, 15→3, 30→6).
+  function spcAt(cat, torn, lon, lat, prob) {
     let dn = 0, tp = 0, sig = false;
     for (const f of cat.features) if (f.properties.DN > dn && inGeom(lon, lat, f.geometry)) dn = f.properties.DN;
-    for (const f of torn.features) {
+    if (!torn && prob) {
+      let sv = 0;
+      for (const f of prob.features) { if (!inGeom(lon, lat, f.geometry)) continue;
+        if (f.properties.LABEL === "SIGN") sig = true; else { const v = parseFloat(f.properties.LABEL); if (!isNaN(v)) sv = Math.max(sv, v < 1 ? v * 100 : v); } }
+      return {dn, tp: Math.round(sv * 0.2), sig, sevP: Math.round(sv), tpEst: true};
+    }
+    for (const f of (torn ? torn.features : [])) {
       if (!inGeom(lon, lat, f.geometry)) continue;
       if (f.properties.LABEL === "SIGN") sig = true;
       else { const v = parseFloat(f.properties.LABEL); if (!isNaN(v)) tp = Math.max(tp, v < 1 ? v * 100 : v); }
@@ -166,38 +173,59 @@
     }
   }
 
-  async function computeTargets({cat, torn, watches = [], towns = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now()}) {
+  // day 1 = today (next 12 h of HRRR). day 2/3 = SPC's Day 2/3 window, 10 AM–midnight Central, HRRR where it reaches, GFS after that,
+  // and GFS as a second opinion on every target.
+  async function computeTargets({cat, torn, prob = null, watches = [], towns = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now(), day = 1}) {
     let pool = cat.features.filter(f => f.properties.DN >= 4);
     if (!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
     if (!pool.length) return {picks: [], scanned: 0, none: true};
     const b = bbox(pool);
     let step = 0.6, pts = [];
     do { pts = [];
-      for (let lat = b[1]; lat <= b[3]; lat += step) for (let lon = b[0]; lon <= b[2]; lon += step) { const s = spcAt(cat, torn, lon, lat); if (s.dn >= 3) pts.push({lat, lon, ...s}); }
+      for (let lat = b[1]; lat <= b[3]; lat += step) for (let lon = b[0]; lon <= b[2]; lon += step) { const s = spcAt(cat, torn, lon, lat, prob); if (s.dn >= 3) pts.push({lat, lon, ...s}); }
       step += 0.15;
     } while (pts.length > MAX_POINTS);
-    onStatus && onStatus(`Scanning ${pts.length} grid points with the HRRR…`);
+    const hourStart = now - (now % 3600000);
+    const p0 = cat.features[0]?.properties || {};
+    const win = day === 1 ? [hourStart, hourStart + HOURS * 3600000] : [new Date(p0.VALID_ISO).getTime(), new Date(p0.EXPIRE_ISO).getTime()];
+    const inWin = ms => ms >= win[0] && ms < win[1] && (day === 1 || (h => h >= 16 || h < 6)(new Date(ms).getUTCHours()));
+    const days = day === 1 ? 0 : Math.ceil((win[1] - Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate())) / 864e5);
+    onStatus && onStatus(`Scanning ${pts.length} grid points with the ${day === 1 ? "HRRR" : "HRRR and GFS"}…`);
     const chunks = []; for (let i = 0; i < pts.length; i += CHUNK) chunks.push(pts.slice(i, i + CHUNK));
+    const models = day === 1 ? ["gfs_hrrr"] : ["gfs_hrrr", "gfs_global"];
     let done = 0;
-    const parts = await Promise.all(chunks.map(async ch => {
+    const fetchModel = async (ch, model) => {
       const q = new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","),
-        hourly: HRLY.join(","), models: "gfs_hrrr", forecast_hours: String(HOURS), wind_speed_unit: "kn", timezone: "GMT"});
+        hourly: HRLY.join(","), models: model, wind_speed_unit: "kn", timezone: "GMT"});
+      if (day === 1) q.set("forecast_hours", String(HOURS)); else q.set("forecast_days", String(days));
       let js = await withRetry(getJSON, METEO + "?" + q, onStatus); if (!Array.isArray(js)) js = [js];
-      done += ch.length; onProg && onProg(done / pts.length);
       return js;
+    };
+    const parts = await Promise.all(chunks.map(async ch => {
+      const res = [];
+      for (const m of models) res.push(await fetchModel(ch, m)); // one model at a time keeps the model server happy
+      done += ch.length; onProg && onProg(done / pts.length);
+      return ch.map((_, i) => ({hrrr: res[0][i], gfs: res[1] ? res[1][i] : null}));
     }));
     const env = parts.flat();
-    const hourStart = now - (now % 3600000);
     const watchTor = watches.filter(w => w.properties.type === "TOR");
     const scored = pts.map((p, i) => {
-      const h = env[i]?.hourly; if (!h) return null;
+      const H = env[i]?.hrrr?.hourly, G = env[i]?.gfs?.hourly; if (!H && !G) return null;
+      const gAt = ms => { if (!G) return null; const k = G.time.findIndex(t => new Date(t + "Z").getTime() === ms); return k < 0 ? null : evalHour(G, k); };
       let best = null;
-      h.time.forEach((t, k) => { const ms = new Date(t + "Z").getTime(); if (ms < hourStart) return; const e = evalHour(h, k); if (e && (!best || e.comp > best.comp)) best = {...e, time: new Date(ms).toISOString()}; });
+      const scan = (h, src) => h && h.time.forEach((t, k) => { const ms = new Date(t + "Z").getTime(); if (!inWin(ms)) return;
+        if (src === "gfs" && H && (() => { const j = H.time.indexOf(t); return j >= 0 && H.cape[j] != null; })()) return; // HRRR wins where it has data
+        const e = evalHour(h, k); if (e && (!best || e.comp > best.comp)) best = {...e, src, time: new Date(ms).toISOString()}; });
+      scan(H, "hrrr"); if (day > 1) scan(G, "gfs");
       if (!best) return null;
+      // Second opinion: GFS at the same hour.
+      if (day > 1) { const g = best.src === "gfs" ? null : gAt(new Date(best.time).getTime());
+        best.agree = g ? {hrrr: +best.env.toFixed(1), gfs: +g.env.toFixed(1), diff: +Math.abs(best.env - g.env).toFixed(1)} : null; }
       const torBonus = p.tp >= 15 ? 3 : p.tp >= 10 ? 2 : p.tp >= 5 ? 1 : p.tp >= 2 ? 0.5 : 0;
       const spc = Math.min(10, (CAT_SCORE[p.dn] || 0) + torBonus + (p.sig ? 1 : 0));
-      const inTorWatch = watchTor.some(w => inGeom(p.lon, p.lat, w.geometry));
-      const score = clamp(0.5 * spc + 0.5 * best.env + (inTorWatch ? 0.5 : 0), 0, 10);
+      const inTorWatch = day === 1 && watchTor.some(w => inGeom(p.lon, p.lat, w.geometry));
+      const disagree = best.agree ? Math.min(1.5, best.agree.diff * 0.2) : 0;
+      const score = clamp(0.5 * spc + 0.5 * best.env + (inTorWatch ? 0.5 : 0) - disagree, 0, 10);
       return {...p, ...best, spc, inTorWatch, score};
     }).filter(Boolean).sort((a, b) => b.score - a.score);
     // Keep the 12 best chase spots (at least 100 km apart), score photo value for all of them,
@@ -206,28 +234,35 @@
     for (const s of scored) { if (cands.length >= 12) break; if (cands.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 100)) cands.push(s); }
     if (!cands.length) return {cands, scanned: scored.length};
     const photoQ = new URLSearchParams({latitude: cands.map(p => p.lat.toFixed(2)).join(","), longitude: cands.map(p => p.lon.toFixed(2)).join(","),
-      hourly: "temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily: "sunset", models: "gfs_hrrr", past_days: "1", forecast_days: "2", timezone: "GMT"});
+      hourly: "temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily: "sunset", models: day === 1 ? "gfs_hrrr" : "gfs_seamless", past_days: "1", forecast_days: String(Math.max(2, days)), timezone: "GMT"});
     try { let js = await withRetry(getJSON, METEO + "?" + photoQ, onStatus); if (!Array.isArray(js)) js = [js];
       cands.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch (e) { /* skip */ } }); }
     catch (e) { /* photo scores are optional */ }
     await addHodos(cands, getJSON, onStatus);
-    if (radarIO) { onStatus && onStatus("Checking live radar around each target…"); await addRadar(cands, {...radarIO, getJSON}); }
+    if (radarIO && day === 1) { onStatus && onStatus("Checking live radar around each target…"); await addRadar(cands, {...radarIO, getJSON}); }
     cands.forEach(p => {
-      p.base = p.score;
+      p.base = p.score; p.day = day;
       finalize(p, now);
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
-    return {cands, scanned: scored.length};
+    return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString())};
   }
 
   // Fill in hodographs for any candidates missing them (one request for all).
   async function addHodos(cands, getJSON, onStatus) {
     const need = cands.filter(p => !p.hodo); if (!need.length) return false;
-    const q = new URLSearchParams({latitude: need.map(p => p.lat.toFixed(2)).join(","), longitude: need.map(p => p.lon.toFixed(2)).join(","),
-      hourly: PROFILE_VARS.join(","), models: "gfs_hrrr", past_days: "1", forecast_days: "2", wind_speed_unit: "kn", timezone: "GMT"});
-    try { let js = await withRetry(getJSON, METEO + "?" + q, onStatus); if (!Array.isArray(js)) js = [js];
-      need.forEach((p, i) => { try { p.hodo = hodograph(js[i], new Date(p.time).getTime()); } catch (e) { /* skip */ } }); return true; }
-    catch (e) { return false; }
+    const t0 = new Date(); const today = Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth(), t0.getUTCDate());
+    let any = false;
+    for (const src of ["hrrr", "gfs"]) {
+      const grp = need.filter(p => (p.src || "hrrr") === src); if (!grp.length) continue;
+      const fd = Math.max(2, Math.ceil((Math.max(...grp.map(p => new Date(p.time).getTime())) - today) / 864e5) + 1);
+      const q = new URLSearchParams({latitude: grp.map(p => p.lat.toFixed(2)).join(","), longitude: grp.map(p => p.lon.toFixed(2)).join(","),
+        hourly: PROFILE_VARS.join(","), models: src === "gfs" ? "gfs_global" : "gfs_hrrr", past_days: "1", forecast_days: String(fd), wind_speed_unit: "kn", timezone: "GMT"});
+      try { let js = await withRetry(getJSON, METEO + "?" + q, onStatus); if (!Array.isArray(js)) js = [js];
+        grp.forEach((p, i) => { try { p.hodo = hodograph(js[i], new Date(p.time).getTime()); } catch (e) { /* skip */ } }); any = true; }
+      catch (e) { /* optional */ }
+    }
+    return any;
   }
 
 
@@ -399,6 +434,8 @@
     if (rd && hrs <= 1 && rd.mode === "none") cut(0.7, "Near peak time with no storms on radar yet");
     if (p.lon > -95.5 && p.lat < 36.5) cut(0.85, "Trees, hills and a patchy road grid cut views and escape routes");
     if (p.cin > 100) cut(0.8, `Capped (${Math.round(p.cin)} J/kg CIN): storms may not fire`);
+    if (p.agree && p.agree.diff >= 3) cut(0.85, `HRRR and GFS disagree (${p.agree.hrrr} vs ${p.agree.gfs}), so the setup could easily shift`);
+    if (p.src === "gfs") cut(0.9, "Beyond the HRRR's range: GFS only, which is coarse for storm-scale details");
     f = Math.max(f, 0.3);
     const chase = clamp((0.5 * payoff + 0.5 * p.chase) * f, 0, 10);
     const overall = p.photo ? 0.65 * chase + 0.35 * p.photo.score : chase;
