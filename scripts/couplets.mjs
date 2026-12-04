@@ -13,9 +13,9 @@ const FILE = "data/couplets.json";
 const H = 3600e3, MIN = 60e3;
 const HIT_KM = 16.1;      // 10 miles
 const MAX_RADARS = 8;
-// Only couplets the app gave MORE than a 33% tornado chance are graded (weaker ones are still logged for alerts and tracking).
-const GRADE_MIN = 0.33;
-const BUCKETS = [[GRADE_MIN, 0.50, "34–49%"], [0.50, 0.70, "50–69%"], [0.70, 1.01, "70%+"]];
+// Only couplets the app gave MORE than a 50% tornado chance are graded (weaker ones are still logged for alerts and tracking).
+const GRADE_MIN = 0.5;
+const BUCKETS = [[GRADE_MIN, 0.70, "51–69%"], [0.70, 1.01, "70%+"]];
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const iso = ms => new Date(ms).toISOString();

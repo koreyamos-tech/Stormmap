@@ -11,7 +11,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const FILE = "data/scorecard.json";
 const RADIUS_KM = 40.2; // 25 miles
-const GRADE_MIN = 0.33; // couplets are graded only when the app gave them more than a 33% tornado chance
+const GRADE_MIN = 0.5;  // couplets are graded only when the app gave them more than a 50% tornado chance
+const FLAG_MIN = 0.33;  // ...but anything over 33% was shown to people as a flag, so it still counts as "we had it flagged"
 const H = 3600e3;
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
@@ -126,26 +127,26 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
 }
 
 // The previous storm day, side by side with what the app said: written to data/report.json for the app's "Yesterday" report.
-// Covers the newest verified day: the morning's top 5 and what happened near each, every couplet flagged over 33% and whether a
+// Covers the newest verified day: the morning's top 5 and what happened near each, every couplet flagged over 33% (graded when over 50%) and whether a
 // tornado followed, every reported tornado and whether the app had flagged that storm, and the storm timers graded that day.
 function dayReport(sc, cp, RankCore) {
   const ent = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]; if (!ent) return;
   const [key, day] = ent, start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H, inDay = t => t >= start && t < end;
-  const flagged = (cp?.tracks || []).filter(tr => tr.pmax > GRADE_MIN && inDay(Date.parse(tr.first))).map(tr => { const best = (tr.path || []).reduce((a, b) => (b.p > (a?.p ?? -1) ? b : a), null) || {};
-    return { id: tr.id, place: tr.place, county: tr.county, first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null }; })
+  const flagged = (cp?.tracks || []).filter(tr => tr.pmax > FLAG_MIN && inDay(Date.parse(tr.first))).map(tr => { const best = (tr.path || []).reduce((a, b) => (b.p > (a?.p ?? -1) ? b : a), null) || {};
+    return { id: tr.id, place: tr.place, county: tr.county, first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, graded: tr.pmax > GRADE_MIN, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null }; })
     .sort((a, b) => (b.hit - a.hit) || b.pmax - a.pmax).slice(0, 12);
-  const allFlag = (cp?.tracks || []).filter(tr => tr.pmax > GRADE_MIN);
+  const allFlag = (cp?.tracks || []).filter(tr => tr.pmax > FLAG_MIN);
   const tornadoes = (day.torInfo || []).map(r => { const caught = allFlag.some(tr => (tr.path || []).some(d => { const dt = r.t - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3; return RankCore.kmBetween([d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))], [r.lat, r.lon]) <= 16.1; }));
     return { ...r, caught }; });
   const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => inDay(p.made)), ta = td.filter(p => p.actArrive && !p.gapArrive);
   const timers = { graded: td.filter(p => p.actArrive || p.status === "noshow").length, within10: ta.filter(p => Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3).length, noshow: td.filter(p => p.status === "noshow").length };
-  const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
+  const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
   const S = [];
   S.push(R.severe ? `${R.tornado} tornado${R.tornado === 1 ? "" : "es"} and ${R.severe} severe report${R.severe === 1 ? "" : "s"} came in across the country.` : "No severe weather was reported anywhere.");
   if (t1?.hit) S.push(t1.hit.tor ? `The morning's #1 target, ${t1.place}, had a tornado within 25 miles.` : top.some(p => p.hit?.tor) ? `A tornado was reported within 25 miles of a top-5 target, but not the #1 pick (${t1.place}).` : t1.hit.sev ? `The #1 target, ${t1.place}, had severe weather within 25 miles but no tornado.` : R.severe ? `Nothing severe was reported near the #1 target, ${t1.place}.` : `The #1 target was ${t1.place}; with nothing reported, there was nothing to hit.`);
   else S.push("No morning target board was frozen for this day, so targets weren't graded.");
-  if (fChecked.length) S.push(`The app flagged ${fChecked.length} couplet${fChecked.length === 1 ? "" : "s"} over 33%; a tornado followed ${fh}.`); else S.push("No couplets over 33% were flagged.");
+  if (fChecked.length) S.push(`The app put ${fChecked.length} couplet${fChecked.length === 1 ? "" : "s"} over 50%; a tornado followed ${fh}.`); else S.push("No couplets were given over a 50% chance, so none were graded.");
   if (tornadoes.length) S.push(`Of ${tornadoes.length} reported tornado${tornadoes.length === 1 ? "" : "es"}, ${caughtN} had a flag from the app in the hour before${tornadoes.length - caughtN ? `, and ${tornadoes.length - caughtN} did not` : ""}.`);
   if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived)` : ""}.`);
   writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
@@ -189,16 +190,16 @@ function reportCard(key, day, cp, RankCore) {
   if (td.length) { const sc = td.map(p => timerScore(p.actArrive ? Math.abs(p.actArrive - p.predArrive) / 60e3 : null)), on = sc.filter(x => x === 1).length, miss = sc.filter(x => x < 0).length;
     part("Storm timers", sc.reduce((a, b) => a + b, 0) / sc.length, 20);
     lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1.`); }
-  const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 33%)
+  const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
   if (tracks.length) {
     // A flag that verifies helps a lot (+1). A flag with no tornado costs more the surer the app sounded (a 90% call that busts costs the most).
     const sc = tracks.map(tr => tr.hit ? 1 : -Math.min(1, tr.pmax * 1.2)), hits = tracks.filter(tr => tr.hit).length, avg = tracks.reduce((s2, tr) => s2 + tr.pmax, 0) / tracks.length;
     part("Couplet flags", sc.reduce((a, b) => a + b, 0) / sc.length, 10); // a quiz, not an exam: half the weight of the other parts
-    lines.push(`Couplet flags (${pp()}): flagged ${tracks.length} at an average ${Math.round(avg * 100)}% chance; a tornado followed ${hits}. A hit scores +1; a bust costs more the higher the chance we gave.`);
+    lines.push(`Couplet flags (${pp()}): ${tracks.length} given over 50%, at an average ${Math.round(avg * 100)}% chance; a tornado followed ${hits}. A hit scores +1; a bust costs more the higher the chance we gave.`);
   }
   const reps = day.torReps || [];
   if (reps.length && cp?.tracks) {
-    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(tr => tr.pmax > GRADE_MIN).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
+    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(tr => tr.pmax > FLAG_MIN).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3, pos = [d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))];
       return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }))).length;
     part("Tornadoes caught", 2 * caught / reps.length - 1, 20);
