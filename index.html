@@ -125,7 +125,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204b"></script>
+<script src="rank-core.js?v=20261204c"></script>
 <script>
 {
 // ---------- config ----------
@@ -431,10 +431,15 @@ let radarBusy = false;
 async function liveRadar(cands){
   if(!canRadar || radarBusy || !cands || !cands.length) return;
   radarBusy = true;
+  const redraw = () => { if(lastCands === cands){ cands.forEach(p => RankCore.finalize(p)); renderTargets(cands, true); } };
   try {
-    if(cands.some(p => !p.hodo)) await RankCore.addHodos(cands, getJSON);
-    const ok = await RankCore.addRadar(cands, radarIO);
-    if(ok && lastCands === cands){ cands.forEach(p => RankCore.finalize(p)); renderTargets(cands, true); }
+    // Radar first (fast), so it never waits on the slower model download.
+    if(await RankCore.addRadar(cands, radarIO).catch(() => false)) redraw();
+    if(cands.some(p => !p.hodo) && await RankCore.addHodos(cands, getJSON).catch(() => false)){
+      redraw();
+      // Re-check radar now that storm motion is known, to look upstream too.
+      if(await RankCore.addRadar(cands, radarIO).catch(() => false)) redraw();
+    }
   } finally { radarBusy = false; }
 }
 const preFresh = () => pre && pre.cands && Date.now() - new Date(pre.generated).getTime() < 40*60*1000;
