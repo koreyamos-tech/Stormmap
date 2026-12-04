@@ -98,6 +98,16 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .hkey i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 @media(max-width:560px){.hodo{grid-template-columns:1fr}.hodo svg{max-width:240px}}
 .tgt .both{font-size:13px;color:var(--photo);margin-top:2px}
+.tgt .line{font-size:13px;margin-top:4px;color:var(--ink)}
+.tgt .line .w{color:#ffb3d6}
+.sx{margin-top:6px;border-top:1px solid var(--line)}
+.sx>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:8px 0 2px;cursor:pointer;font:700 14px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.3px;color:var(--photo);min-height:30px}
+.sx>summary::-webkit-details-marker{display:none}
+.sx>summary::before{content:"▸";color:var(--mute);font-size:12px;transition:transform .15s}
+.sx[open]>summary::before{transform:rotate(90deg)}
+.sx>summary b{margin-left:auto;font:600 13px Barlow,sans-serif;color:var(--ink);text-align:right}
+.aoiItem .why{display:none}.aoiItem.open .why{display:block}
+.aoiItem .pt{float:right;font-weight:700;border-radius:6px;padding:1px 6px;font-size:12px;background:#ffffff14}
 .strip .ctl{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-self:center;scroll-snap-align:start}
 .strip .ctl .modes{align-self:stretch}
 .days{display:flex;gap:4px;background:rgba(16,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:4px}
@@ -177,7 +187,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204i"></script>
+<script src="rank-core.js?v=20261204j"></script>
 <script>
 {
 // ---------- config ----------
@@ -473,6 +483,22 @@ async function velTile(url){
 }
 // Which NWS warning (if any) covers a point: "TO", "SV" or null.
 function warnAt(ll){ let w = null; lyr.warn.eachLayer(l => { const f = l.feature; if(f && inGeom(ll[1], ll[0], f.geometry)){ if(f.properties.phenomena === "TO") w = "TO"; else if(!w) w = "SV"; } }); return w; }
+// Chance a cyclonic couplet goes on to produce a tornado, from SPC's studies that matched thousands of radar
+// circulations to tornado / no-tornado outcomes (Thompson et al. 2017, Wea. Forecasting 32: 6,203 supercell and squall-line
+// circulations; Smith et al. 2015). Anchors from those papers: about half of supercells with 50-59 kt Vrot were tornadic and
+// ~71% at 67 kt; at 30-39 kt the chance was 63% / 32% / 10% for circulations <1 / 1-2 / >=2 nmi across; chances drop as the beam
+// gets higher and run 10-40% higher in the Southeast. In-between values are interpolated, so treat them as rough.
+function torChance(vrot, diamKm, ft, southeast){
+  const V = [20, 30, 35, 45, 55, 67, 75], P = [0.08, 0.20, 0.32, 0.42, 0.50, 0.71, 0.82];
+  let p = vrot <= V[0] ? P[0] * vrot / V[0] : P[P.length - 1];
+  for(let i = 1; i < V.length; i++) if(vrot <= V[i]){ p = P[i-1] + (P[i] - P[i-1]) * (vrot - V[i-1]) / (V[i] - V[i-1]); break; }
+  let odds = p / (1 - p);
+  const nmi = diamKm / 1.852;
+  odds *= nmi < 1 ? 3.6 : nmi < 2 ? 1 : 0.24;                       // tight vs broad (63% / 32% / 10% at 30-39 kt)
+  odds *= ft < 3000 ? 1 : ft < 6000 ? 0.75 : ft < 10000 ? 0.5 : 0.35; // higher beam, weaker link to the ground
+  if(southeast && vrot >= 30) odds *= 1.25;
+  return Math.min(0.9, odds / (1 + odds));
+}
 // Beam height above the radar for the 0.5° scan (4/3 earth radius model), in feet.
 const beamFt = km => { const Re = 8494, th = 0.5 * Math.PI / 180; return Math.round((Math.sqrt(km*km + Re*Re + 2*km*Re*Math.sin(th)) - Re) * 3281); };
 async function scanVelocity(site, ts){
@@ -517,8 +543,9 @@ async function scanVelocity(site, ts){
   }
   // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
   for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
-  // Tight couplets (within ~2 mi) outrank broad ones: broad spin is a mesocyclone, tight spin is where tornadoes come from.
-  const rank = f => f.kind === "cyclonic" ? f.vrot + (f.dist <= 3.3 ? 12 : 0) - (f.lop ? 15 : 0) : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
+  // Rank by a research-based tornado chance (see torChance) instead of raw speed.
+  for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 1.5, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1);
+  const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
   found.sort((a, b) => rank(b) - rank(a));
   // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
   if(!cellsAll.length) await loadCells().catch(() => {});
@@ -527,7 +554,8 @@ async function scanVelocity(site, ts){
   const keep = [];
   for(const f of found){
     if(!inStorm(f)) continue;
-    if(f.kind === "cyclonic" || f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 25) continue; }
+    if(f.kind === "cyclonic"){ if(f.p < 0.08) continue; }
+    else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
     else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
     if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
     if(keep.length >= 6) break;
@@ -548,11 +576,11 @@ async function scanVelocity(site, ts){
     let title, why;
     if(f.kind === "cyclonic"){
       const tight = f.dist <= 3.3, mi = Math.max(1, Math.round(f.dist * 0.621));
-      title = tight ? (f.vrot >= 50 ? "Very strong, tight rotation" : f.vrot >= 40 ? "Strong, tight rotation" : f.vrot >= 30 ? "Moderate tight rotation" : "Weak rotation")
-                    : (f.vrot >= 40 ? "Strong broad mesocyclone" : f.vrot >= 30 ? "Mesocyclone" : "Broad rotation");
-      why = `Cyclonic couplet: ${vBin(-f.inV)} inbound next to ${vBin(f.outV)} outbound, about ${mi} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity. ` +
-        (tight ? (f.vrot >= 50 ? "Tornadic-strength spin in a tight area: check for a hook and a tornado warning. " : f.vrot >= 40 ? "Tight and strong: a tornado is possible if it tightens further or lowers. " : f.vrot >= 30 ? "Organized and tight, worth watching scan to scan. " : "Weak spin. ")
-               : (f.vrot >= 40 ? "Strong but spread over several miles: a healthy mesocyclone, not a tornado signature yet. Watch for it to tighten. " : "Broad spin across several miles, typical of a supercell's mesocyclone. ")) + beam + warnTxt + ctx +
+      const pc = Math.round(f.p * 100);
+      title = pc >= 50 ? "High tornado chance" : pc >= 30 ? "Tornado possible" : pc >= 15 ? "Rotation, low tornado chance" : "Rotation, tornado unlikely";
+      f.pill = `~${pc}%`;
+      why = `Cyclonic couplet: ${vBin(-f.inV)} inbound next to ${vBin(f.outV)} outbound, about ${mi} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity (${tight ? "tight" : "broad"}). ` +
+        `In SPC's records of thousands of similar radar circulations, roughly ${Math.max(1, Math.round(f.p * 10))} in 10 like this produced a tornado. ` + beam + warnTxt + ctx +
         (f.lop ? " Low confidence: one side is much stronger than the other, which can be a data error. Check that it holds for a few scans." : "");
       if(f.lop) title = "Possible " + title.toLowerCase();
     } else if(f.kind === "anticyclonic"){
@@ -568,10 +596,10 @@ async function scanVelocity(site, ts){
     }
     const icon = L.divIcon({className: "", html: `<div class="aoiRing" style="width:34px;height:34px;border:3px solid ${COL[f.kind]};box-shadow:0 0 0 1px #000">${n + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     for(const lyr of [aoiMain, aoiV]) L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(lyr);
-    return {ll, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span><b>${esc(title)}</b> · ${esc(pl.place)}<div class="why">${esc(why)}</div></div>`};
+    return {ll, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span>${f.pill ? `<span class="pt">${f.pill} tornado</span>` : ""}<b>${esc(title)}</b> · ${esc(pl.place)}<div class="why">${esc(why)}</div></div>`};
   });
-  $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Automatic scan of the latest K${site.id} storm-relative velocity scan (${fmtTime(new Date(ts))}). Speeds come in 10-kt steps and the radar's storm-motion estimate. It can be fooled by bad data, so confirm on the loop.</p>`;
-  $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", () => { const it = items[+el.dataset.n]; map.setView(it.ll, Math.max(map.getZoom(), 9)); }));
+  $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings. Confirm on the loop.</p>`;
+  $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", () => { const it = items[+el.dataset.n]; el.classList.toggle("open"); map.setView(it.ll, Math.max(map.getZoom(), 9)); }));
 }
 setInterval(() => updateVel(true), 2*60*1000);
 
@@ -914,25 +942,48 @@ const modeBar = () => `<div class="modes" role="group" aria-label="Rank by">${MO
 function setMode(m){ rankMode = m; try { localStorage.setItem("tb-mode", m); } catch {} if(lastCands.length) renderTargets(lastCands); }
 function bindModes(root){ root.querySelectorAll(".modes button").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); setMode(b.dataset.m); })); }
 let lastCands = [];
+// Steadier rankings: targets already on the board get a 0.4-point edge, so a newcomer has to clearly beat one to take
+// its spot or pass it. Remembered per day and rank mode, across reloads.
+let incumbents = (() => { try { return JSON.parse(localStorage.getItem("tb-inc") || "{}"); } catch { return {}; } })();
+function stablePick(cands){
+  const k = curDay + "|" + rankMode + "|" + (cands[0]?.time ? new Date(cands[0].time).toDateString() : ""), prev = incumbents[k] || [];
+  const edge = p => prev.some(q => kmBetween([q[0], q[1]], [p.lat, p.lon]) < 60) ? 0.4 : 0, key = p => modeScore(p) + edge(p);
+  const out = [];
+  for(const s of [...cands].sort((a, b) => key(b) - key(a))){ if(out.length >= 5) break; if(out.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) out.push(s); }
+  incumbents = {[k]: out.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])};
+  try { localStorage.setItem("tb-inc", JSON.stringify(incumbents)); } catch {}
+  return out;
+}
+// Collapsible card section: tap the row to open; the row shows the headline number.
+const sx = (id, title, value, inner) => inner ? `<details class="sx" data-s="${id}"><summary>${title}<b>${value}</b></summary>${inner.replace(/^\s*<h4>[\s\S]*?<\/h4>/, "")}</details>` : "";
+const pctTxt = v => v < 1 ? "<1%" : Math.round(v) + "%";
+let fittedDay = null;
 function renderTargets(cands, keepView){
   lastCands = cands;
-  const list = RankCore.pickBy(cands, rankMode);
+  const list = stablePick(cands);
   lyr.tgt.clearLayers();
   $("modesTop").innerHTML = modeBar(); bindModes($("modesTop")); $("daysTop").innerHTML = dayBar(); bindDays($("daysTop"));
   if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; return; }
   const sub = t => `Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`;
+  // Keep whatever sections were open through the redraw.
+  const openNow = new Set([...document.querySelectorAll("#targets .tgt")].flatMap(el => [...el.querySelectorAll("details[open]")].map(d => el.dataset.k + "|" + d.dataset.s)));
   $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t), sc = modeScore(t);
     const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi from you` : "";
-    return `<div class="tgt" data-i="${i}" tabindex="0">
+    const h = t.hodo, line = [t.tor ? `Tor ${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}` : "", `peak ${fmtHour(t.time)}`, h ? `SRH ${h.srh1} · ${h.shr6} kt shear` : ""].filter(Boolean).join(" · ");
+    const k = t.lat.toFixed(1) + "," + t.lon.toFixed(1);
+    return `<div class="tgt" data-i="${i}" data-k="${k}" tabindex="0">
       <div class="score" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div>
-      <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${t.county ? " · " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
-      <div class="both">${esc(sub(t))}${rankMode === "overall" && t.photo ? " · Overall blends 65% chase, 35% photo" : rankMode === "real" ? " · Sorted by my realistic score" : ""}</div>
-      <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
-      ${realBlock(t)}
-      ${torBlock(t)}
-      ${hodoBlock(t)}
-      ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>` : ""}
-      <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.radar ? `<span class="chip">Radar part ${t.radar.used.toFixed(1)} (${Math.round(t.radarW * 100)}% weight)</span>` : ""}${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div></div></div>`; }).join("");
+      <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${dist}</div>
+      <div class="both">${esc(sub(t))}</div>
+      <div class="line">${esc(line)}${w.length ? ` · <span class="w">${w.length} caution${w.length > 1 ? "s" : ""}</span>` : ""}</div>
+      ${sx("why", "Why this spot", `${r.length} reasons${w.length ? `, ${w.length} cautions` : ""}`, `<ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>`)}
+      ${t.real ? sx("real", "Realistic take", t.real.overall.toFixed(1), realBlock(t)) : ""}
+      ${t.tor ? sx("tor", "Tornado odds", `${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}`, torBlock(t)) : ""}
+      ${h ? sx("hodo", "Hodograph", `SRH ${h.srh1} · ${h.shr6} kt`, hodoBlock(t)) : ""}
+      ${t.photo ? sx("photo", "Photography", `${t.photo.score.toFixed(1)} · ${esc(t.photo.tag)}`, `<ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>`) : ""}
+      ${sx("parts", "Score breakdown", sc.toFixed(1), `<div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.radar ? `<span class="chip">Radar part ${t.radar.used.toFixed(1)} (${Math.round(t.radarW * 100)}% weight)</span>` : ""}${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div><p class="torNote">${rankMode === "overall" && t.photo ? "Overall blends 65% chase, 35% photo. " : rankMode === "real" ? "Sorted by my realistic score. " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}</p>`)}
+      </div></div>`; }).join("");
+  document.querySelectorAll("#targets .tgt").forEach(el => el.querySelectorAll("details").forEach(d => { if(openNow.has(el.dataset.k + "|" + d.dataset.s)) d.open = true; }));
   list.forEach((t, i) => { const sc = modeScore(t);
     L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(sc)};box-shadow:0 0 0 2px ${color(sc)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
       .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>${esc(t.county || "")}<br>${esc(sub(t))}`).addTo(lyr.tgt);
@@ -940,8 +991,9 @@ function renderTargets(cands, keepView){
   document.querySelectorAll(".tgt").forEach(el => { const go = () => { const t = list[+el.dataset.i];
       document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
       map.flyTo([t.lat, t.lon], 8); if(innerWidth < 860) $("map").scrollIntoView({behavior:"smooth"}); };
-    el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
-  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && !HASH.length && g.getLayers().length){ map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
+    el.addEventListener("click", e => { if(!e.target.closest("details, a, button")) go(); }); el.addEventListener("keydown", e => { if(e.key === "Enter" && !e.target.closest("details")) go(); }); });
+  // Only auto-zoom the first time a day is shown, so updates don't yank the map around.
+  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && fittedDay !== curDay && !HASH.length && g.getLayers().length){ fittedDay = curDay; map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
   lastPicks = list;
   strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div>` + list.map((t, i) => { const sc = modeScore(t);
     return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
@@ -1095,7 +1147,7 @@ async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "
 let lastIssue = null;
 async function boot(){
   refreshRadar();
-  vSync(map, vmap, 7); updateVel();
+  vSync(map, vmap, 7); updateVel(); updateHiRes();
   preReady.then(() => { if(preFresh() && !lastPicks.length) showPre(); });
   const [o] = await Promise.all([safe(loadOutlook, "tStatus"), safe(loadWatches, "watches")]);
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
