@@ -60,7 +60,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     let reps;
     try {
       const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${key}T12:00Z&ets=${new Date(end).toISOString().slice(0, 16)}Z`);
-      reps = gj.features.map(f => f.properties).filter(isSevere).map(p => ({ tor: p.typetext === "TORNADO", lat: p.lat, lon: p.lon }));
+      reps = gj.features.map(f => f.properties).filter(isSevere).map(p => ({ tor: p.typetext === "TORNADO", lat: p.lat, lon: p.lon, t: Date.parse(p.valid) }));
     } catch (e) { console.log(`[scorecard] reports for ${key} failed: ${e.message}`); continue; }
     const check = (lat, lon) => {
       let tor = 0, sev = 0, near = Infinity;
@@ -77,6 +77,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     };
     verifySet(day.d1); verifySet(day.d2);
     day.reports = { severe: reps.length, tornado: reps.filter(r => r.tor).length };
+    day.torReps = reps.filter(r => r.tor).map(r => [+r.lat.toFixed(3), +r.lon.toFixed(3), r.t]);
     day.verifiedAt = new Date(now).toISOString(); day.final = final;
     console.log(`[scorecard] verified ${key}${final ? " (final)" : ""}: ${reps.length} severe reports, ${day.reports.tornado} tornadoes`);
   }
@@ -99,9 +100,54 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     d2top: (() => { const rows = done.map(([, d]) => d.d2).filter(s => s && s.top[0]); const n = rows.length; if (!n) return null;
       return { n, tor: +(rows.filter(s => s.top[0].hit.tor).length / n).toFixed(3), sev: +(rows.filter(s => s.top[0].hit.sev).length / n).toFixed(3) }; })()
   };
+  // Daily report card: one grade per finished day from targets, couplet honesty and tornadoes caught.
+  const cp = read("data/couplets.json");
+  for (const [key, day] of Object.entries(sc.days)) if (day.verifiedAt) day.report = reportCard(key, day, cp, RankCore);
+  sc.daily = Object.entries(sc.days).filter(([, d]) => d.report).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 21).map(([date, d]) => ({ date, final: !!d.final, ...d.report }));
   sc.recent = Object.entries(sc.days).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 14).map(([date, d]) => ({
     date, final: !!d.final, verified: !!d.verifiedAt, reports: d.reports || null,
     d1: d.d1 ? { top: d.d1.top.slice(0, 3).map(({ grid, ...p }) => p), real1: d.d1.real1, baseline: d.d1.baseline || null } : null,
     d2: d.d2 ? { top1: d.d2.top[0] || null, baseline: d.d2.baseline || null } : null }));
   writeFileSync(FILE, JSON.stringify(sc));
+}
+
+// Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
+//  - Targets (50): did a tornado (or at least severe weather) happen within 25 mi of the midday #1 / top 3?
+//  - Couplet honesty (25): Brier score of that day's couplet chances vs. what happened (0.25 = no better than a coin flip).
+//  - Tornadoes caught (25): share of the day's reported tornadoes that had a flagged couplet within 10 mi in the hour before.
+// A 85+, B 70+, C 55+, D 40+, F below.
+function reportCard(key, day, cp, RankCore) {
+  const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * 3600e3, parts = [], lines = [];
+  const t = day.d1, top = t && t.top[0];
+  if (top && top.hit) {
+    const anyTor = (day.reports?.tornado || 0) > 0, anySev = (day.reports?.severe || 0) > 0;
+    let pts = null, why;
+    if (top.hit.tor) { pts = 50; why = `#1 ${top.place} had a tornado within 25 mi`; }
+    else if (t.top.slice(0, 3).some(p => p.hit?.tor)) { pts = 40; why = `a top-3 target had a tornado within 25 mi (#1 ${top.place} didn't)`; }
+    else if (top.hit.sev) { pts = anyTor ? 25 : 35; why = `#1 ${top.place} had ${top.hit.sev} severe report${top.hit.sev > 1 ? "s" : ""} nearby but no tornado`; }
+    else if (t.top.slice(0, 3).some(p => p.hit?.sev)) { pts = 15; why = "only a lower-ranked target saw severe weather"; }
+    else if (anySev) { pts = 0; why = `no severe weather near the top 3, though ${day.reports.severe} reports came in elsewhere`; }
+    else why = "a quiet day everywhere, so the targets aren't graded";
+    if (pts != null) parts.push({ name: "Targets", pts, max: 50 });
+    lines.push(`Targets: ${why}.` + (t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a nearby tornado.` : ""));
+  }
+  const tracks = (cp?.tracks || []).filter(tr => tr.checked && Date.parse(tr.first) >= start && Date.parse(tr.first) < end);
+  if (tracks.length) {
+    const bs = tracks.reduce((s, tr) => s + (tr.pmax - (tr.hit ? 1 : 0)) ** 2, 0) / tracks.length, hits = tracks.filter(tr => tr.hit).length;
+    const avg = tracks.reduce((s, tr) => s + tr.pmax, 0) / tracks.length;
+    parts.push({ name: "Couplet honesty", pts: Math.round(25 * Math.max(0, 1 - bs / 0.25)), max: 25 });
+    lines.push(`Couplets: flagged ${tracks.length}, average chance ${Math.round(avg * 100)}%, and ${hits} (${Math.round(hits / tracks.length * 100)}%) were followed by a tornado.`);
+  }
+  const reps = day.torReps || [];
+  if (reps.length && cp?.tracks) {
+    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
+      const m = tr.mv || [0, 0], h = dt / 3600e3, pos = [d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))];
+      return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }))).length;
+    parts.push({ name: "Tornadoes caught", pts: Math.round(25 * caught / reps.length), max: 25 });
+    lines.push(`Tornadoes: ${reps.length} reported; ${caught} had a couplet flagged within 10 mi in the hour before.`);
+  }
+  if (!parts.length) return { grade: "–", score: null, parts, lines: lines.length ? lines : ["Nothing to grade: no targets were frozen and no couplets or tornadoes."] };
+  const score = Math.round(100 * parts.reduce((s, p) => s + p.pts, 0) / parts.reduce((s, p) => s + p.max, 0));
+  const grade = score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F";
+  return { grade, score, parts, lines, top: top ? top.place : null };
 }

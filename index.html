@@ -136,6 +136,59 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .cal .bar i{position:absolute;top:0;bottom:0;background:#ffffff26}
 .cal .bar b{position:absolute;top:2px;bottom:2px;width:4px;margin-left:-2px;border-radius:2px;background:#ff4fa3}
 .cal .n{text-align:right;color:var(--mute);font-size:12px}
+/* --- page modes --- */
+body.view-home .pro-only, body.view-pro .home-only{display:none!important}
+body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
+.views{display:inline-flex;gap:2px;background:#0d1424;border:1px solid var(--line);border-radius:10px;padding:3px}
+.views button{min-height:32px;padding:4px 12px;border:0;border-radius:7px;background:transparent;color:var(--mute);font-size:13px}
+.views button.on{background:var(--cool);color:#08111f}
+/* --- folded sections --- */
+details.fold>summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary h2{margin:0}
+details.fold>summary::after{content:"▸";margin-left:6px;color:var(--mute);transition:transform .15s}
+details.fold[open]>summary::after{transform:rotate(90deg)}
+details.fold>summary .sum{margin-left:auto;font-size:12px;color:var(--mute);text-align:right}
+details.fold[open]>summary{margin-bottom:8px}
+.note.fold{padding:14px;font-size:13px;color:var(--mute)}
+/* --- target rows that expand --- */
+.tgt .more{display:none}.tgt.open .more{display:block}
+.tgt .hint{font-size:12px;color:var(--mute);margin-top:4px}.tgt.open .hint{display:none}
+/* --- report card --- */
+.rc{border-top:1px solid var(--line);padding:6px 0}
+.rc>summary{list-style:none;display:flex;gap:10px;align-items:center;cursor:pointer}
+.rc>summary::-webkit-details-marker{display:none}
+.rc .g{flex:0 0 38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:700 22px "Barlow Condensed",sans-serif}
+.rc .t{font-size:13px;line-height:1.35}.rc .t b{font-size:14px}
+.rc p{font-size:13px;color:var(--mute);margin:6px 0 0 48px}
+/* --- beginner panel --- */
+#home{padding:14px}
+.hm-loc{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.hm-k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.hm-place{font:700 20px/1.15 "Barlow Condensed",sans-serif}
+.hm-tip{font-size:12px;color:var(--mute);margin:4px 0 10px}
+.banner{border-radius:12px;padding:12px 14px;margin:8px 0 10px;border:1px solid}
+.banner h3{margin:0 0 4px;font:700 20px/1.1 "Barlow Condensed",sans-serif}
+.banner p{margin:4px 0 0;font-size:14px}
+.banner.red{background:#ff2d5522;border-color:#ff2d55}.banner.red h3{color:#ff7a93}
+.banner.orange{background:#ffa50022;border-color:#ffa500}.banner.orange h3{color:#ffc04d}
+.banner.yellow{background:#ffe06622;border-color:#e6c84d}.banner.yellow h3{color:#ffe066}
+.banner.green{background:#5fd3c91a;border-color:#3a8f86}.banner.green h3{color:#7fe3d9}
+.banner.blue{background:#4fb3ff1a;border-color:#2f6c9a}.banner.blue h3{color:#8fd0ff}
+.hm-card{background:#1b2330;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+.hm-card h4{margin:0 0 2px;font:700 15px "Barlow Condensed",sans-serif;color:var(--photo);letter-spacing:.3px}
+.hm-day{border-top:1px solid var(--line)}
+.hm-day>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 0;cursor:pointer}
+.hm-day>summary::-webkit-details-marker{display:none}
+.hm-day .lv{flex:0 0 auto;min-width:44px;text-align:center;border-radius:8px;padding:4px 6px;font:700 13px Barlow,sans-serif;color:#111}
+.hm-day .d{font:700 16px "Barlow Condensed",sans-serif}.hm-day .w{font-size:13px;color:var(--mute)}
+.hm-day .body{padding:0 0 10px;font-size:14px}
+.hm-chances{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.hm-chances span{background:#ffffff10;border-radius:8px;padding:4px 8px;font-size:13px}
+.hm-sx{border-top:1px solid var(--line)}
+.hm-sx>summary{list-style:none;padding:10px 0;cursor:pointer;font:700 15px "Barlow Condensed",sans-serif;display:flex;justify-content:space-between}
+.hm-sx>summary::-webkit-details-marker{display:none}.hm-sx>summary::after{content:"▸";color:var(--mute)}.hm-sx[open]>summary::after{content:"▾"}
+.hm-sx div{font-size:14px;padding-bottom:10px}.hm-sx ul{margin:4px 0;padding-left:18px}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -167,10 +220,11 @@ header .sm{display:none}
 <body>
 <header>
   <h1>TARGET BOARD</h1>
+  <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Beginner</button><button type="button" data-view="pro">Advanced</button></div>
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
   <button id="locBtn" type="button"><span class="lg">Use my location</span><span class="sm">Locate me</span></button>
-  <button id="runBtn" type="button">Re-rank<span class="lg"> targets</span></button>
+  <button id="runBtn" type="button" class="pro-only">Re-rank<span class="lg"> targets</span></button>
 </header>
 <div class="wrap">
   <div class="maps">
@@ -178,7 +232,15 @@ header .sm{display:none}
     <div id="vpanel"><div id="vmap"></div><div class="vchip" id="vchip">Velocity</div><div id="aoi"><h3>Velocity: areas of interest</h3><div id="aoiList" class="empty">Scanning velocity…</div></div></div>
   </div>
   <aside>
-    <div class="sec">
+    <section id="home" class="home-only">
+      <div class="hm-loc"><div><div class="hm-k">Your spot</div><div class="hm-place" id="hmPlace">Not set yet</div></div><button type="button" id="hmLoc">Use my location</button></div>
+      <div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div>
+      <div id="hmBanner"></div>
+      <div id="hmStorm"></div>
+      <div id="hmDays"></div>
+      <div id="hmLearn"></div>
+    </section>
+    <div class="sec pro-only">
       <h2 id="dayTitle">Today's targets</h2>
       <div id="daysTop"></div>
       <div id="modesTop"></div>
@@ -186,21 +248,22 @@ header .sm{display:none}
       <div class="prog"><div id="tProg"></div></div>
       <div id="targets"></div>
     </div>
-    <div class="sec"><h2>Track record</h2><div id="score" class="empty">Loading…</div></div>
-    <div class="sec"><h2>Couplet track record</h2><div id="cscore" class="empty">Loading…</div></div>
-    <div class="sec"><h2>Active watches</h2><div id="watches" class="empty">Loading…</div></div>
-    <div class="sec"><h2>Mesoscale discussions</h2><div id="mds" class="empty">Loading…</div></div>
-    <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
-    <div class="note">
+    <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
+    <details class="sec fold"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only"><summary><h2>Storm reports, last 6 hours</h2><span class="sum" id="sum-lsrs"></span></summary><div id="lsrs" class="empty">Loading…</div></details>
+    <details class="note fold pro-only"><summary><h2>About the data</h2></summary>
       Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. Live NEXRAD reflectivity around each target (discrete cores vs. clustered or linear rain) feeds the chase score, counting for more as the peak hour gets closer. Tornado odds are my own estimate: SPC's tornado probability adjusted by the HRRR significant tornado parameter and live radar, with the EF-scale split scaled to STP. NWS warnings always come first.
       Overall rank blends 65% chase score and 35% photo score. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
-    </div>
+    </details>
   </aside>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204l"></script>
+<script src="rank-core.js?v=20261204m"></script>
 <script>
 {
 // ---------- config ----------
@@ -265,6 +328,8 @@ const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)
 // ---------- map ----------
 // A link like …/Stormmap/#31.3,-92.5,10 opens straight to that spot and zoom (handy for sharing a storm).
 const HASH = (location.hash.match(/^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d{1,2})$/) || []).slice(1).map(Number);
+// Page mode: "home" = Beginner (plain language, for people at home), "pro" = Advanced (chasers and photographers).
+let view = (() => { try { return localStorage.getItem("tb-view") || "home"; } catch { return "home"; } })();
 const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView(HASH.length ? [HASH[0], HASH[1]] : [35, -95], HASH.length ? HASH[2] : 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
@@ -458,6 +523,7 @@ function showV(){
   $("vchip").innerHTML = vSite ? `K${vSite} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
 }
 async function updateVel(force){
+  if(view === "home") return; // velocity panel is Advanced-only
   await nexradReady; if(!nexrad) return;
   const c = vmap.getCenter(); let site = null, bd = Infinity;
   for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } }
@@ -665,6 +731,7 @@ async function loadWatches(){
   $("watches").innerHTML = watches.length ? watches.map(f => { const p = f.properties;
     return `<div class="item"><b>${p.is_pds ? "PDS " : ""}${p.type === "TOR" ? "Tornado" : "Severe T-storm"} Watch #${esc(p.number)}</b> until ${esc(fmtTime(new Date(p.expire)))}<br>
       <span class="status">Hail up to ${esc(p.max_hail_size)}" · gusts to ${esc(p.max_wind_gust_knots)} kt</span> · <a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC</a></div>`; }).join("") : "No active watches.";
+  setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
 async function loadWarnings(){
   const gj = await getJSON(SRC.sbw);
@@ -690,6 +757,8 @@ async function loadLSR(){
   $("lsrs").innerHTML = feats.length ? feats.slice(0, 25).map(f => { const p = f.properties;
     return `<div class="item"><b style="color:${LSR_TYPES[p.typetext]}">${esc(p.typetext)}${p.magf ? " " + esc(p.magf) + (p.typetext === "HAIL" ? '"' : " kt") : ""}</b> · ${esc(p.city)}, ${esc(p.state)} <span class="status">${esc(fmtTime(new Date(p.valid)))}</span></div>`; }).join("")
     + (feats.length > 25 ? `<div class="item status">+${feats.length - 25} more on the map</div>` : "") : "No tornado, hail or wind reports.";
+  const nt = feats.filter(f => f.properties.typetext === "TORNADO").length;
+  setSum("lsrs", feats.length ? `${feats.length} reports${nt ? `, ${nt} tornado` : ""}` : "none");
 }
 async function loadMDs(){
   const js = await getJSON(SRC.mcd);
@@ -699,6 +768,7 @@ async function loadMDs(){
   $("mds").innerHTML = act.length ? act.map(m => `<div class="item"><b>MD #${esc(m.product_num)}</b> · ${esc(m.concerning)}<br>
     <span class="status">Until ${esc(fmtTime(new Date(m.utc_expire)))}${m.watch_confidence != null ? " · watch likely " + esc(m.watch_confidence) + "%" : ""}${m.most_prob_tornado ? " · tornado " + esc(m.most_prob_tornado) : ""}</span>
     · <a href="${esc(m.spcurl)}" target="_blank" rel="noopener">Read</a></div>`).join("") : "No active discussions.";
+  setSum("mds", act.length ? `${act.length} active` : "none");
 }
 
 // ---------- ranking ----------
@@ -912,7 +982,7 @@ function renderTargets(cands, keepView){
   if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; return; }
   const sub = t => `Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`;
   // Keep whatever sections were open through the redraw.
-  const openNow = new Set([...document.querySelectorAll("#targets .tgt")].flatMap(el => [...el.querySelectorAll("details[open]")].map(d => el.dataset.k + "|" + d.dataset.s)));
+  const openNow = new Set([...document.querySelectorAll("#targets .tgt")].flatMap(el => [...el.querySelectorAll("details[open]")].map(d => el.dataset.k + "|" + d.dataset.s).concat(el.classList.contains("open") ? [el.dataset.k + "|card"] : [])));
   $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t), sc = modeScore(t);
     const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi from you` : "";
     const h = t.hodo, line = [t.tor ? `Tor ${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}` : "", `peak ${fmtHour(t.time)}`, h ? `SRH ${h.srh1} · ${h.shr6} kt shear` : ""].filter(Boolean).join(" · ");
@@ -922,21 +992,26 @@ function renderTargets(cands, keepView){
       <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${dist}</div>
       <div class="both">${esc(sub(t))}</div>
       <div class="line">${esc(line)}${w.length ? ` · <span class="w">${w.length} caution${w.length > 1 ? "s" : ""}</span>` : ""}</div>
+      <div class="hint">Tap for details</div>
+      <div class="more">
       ${sx("why", "Why this spot", `${r.length} reasons${w.length ? `, ${w.length} cautions` : ""}`, `<ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>`)}
       ${t.real ? sx("real", "Realistic take", t.real.overall.toFixed(1), realBlock(t)) : ""}
       ${t.tor ? sx("tor", "Tornado odds", `${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}`, torBlock(t)) : ""}
       ${h ? sx("hodo", "Hodograph", `SRH ${h.srh1} · ${h.shr6} kt`, hodoBlock(t)) : ""}
       ${t.photo ? sx("photo", "Photography", `${t.photo.score.toFixed(1)} · ${esc(t.photo.tag)}`, `<ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>`) : ""}
       ${sx("parts", "Score breakdown", sc.toFixed(1), `<div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.radar ? `<span class="chip">Radar part ${t.radar.used.toFixed(1)} (${Math.round(t.radarW * 100)}% weight)</span>` : ""}${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div><p class="torNote">${rankMode === "overall" && t.photo ? "Overall blends 65% chase, 35% photo. " : rankMode === "real" ? "Sorted by my realistic score. " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}</p>`)}
-      </div></div>`; }).join("");
-  document.querySelectorAll("#targets .tgt").forEach(el => el.querySelectorAll("details").forEach(d => { if(openNow.has(el.dataset.k + "|" + d.dataset.s)) d.open = true; }));
+      </div></div></div>`; }).join("");
+  document.querySelectorAll("#targets .tgt").forEach(el => { if(openNow.has(el.dataset.k + "|card")) el.classList.add("open");
+    el.querySelectorAll("details").forEach(d => { if(openNow.has(el.dataset.k + "|" + d.dataset.s)) d.open = true; }); });
   list.forEach((t, i) => { const sc = modeScore(t);
     L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(sc)};box-shadow:0 0 0 2px ${color(sc)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
       .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>${esc(t.county || "")}<br>${esc(sub(t))}`).addTo(lyr.tgt);
   });
-  document.querySelectorAll(".tgt").forEach(el => { const go = () => { const t = list[+el.dataset.i];
-      document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
-      map.flyTo([t.lat, t.lon], 8); if(innerWidth < 860) $("map").scrollIntoView({behavior:"smooth"}); };
+  // Tap a target to open its details (and show it on the map); tap again to fold it.
+  document.querySelectorAll(".tgt").forEach(el => { const go = () => { const t = list[+el.dataset.i], opening = !el.classList.contains("open");
+      el.classList.toggle("open", opening);
+      document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el && opening));
+      if(opening) map.flyTo([t.lat, t.lon], 8); };
     el.addEventListener("click", e => { if(!e.target.closest("details, a, button")) go(); }); el.addEventListener("keydown", e => { if(e.key === "Enter" && !e.target.closest("details")) go(); }); });
   // Only auto-zoom the first time a day is shown, so updates don't yank the map around.
   const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && fittedDay !== curDay && !HASH.length && g.getLayers().length){ fittedDay = curDay; map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
@@ -954,13 +1029,14 @@ let lastPicks = [];
 
 // ---------- live storm cells (NEXRAD storm tracking) + intercept planner ----------
 // IEM's feed of each radar's storm-cell attributes: position, motion, max dBZ, hail size, mesocyclone and TVS flags.
-let cells = [], cellsAll = []; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
+let cells = [], cellsAll = [], cellsFeed = []; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
 const icpt = L.DomUtil.create("div", "icpt", $("map"));
 L.DomEvent.disableClickPropagation(icpt); L.DomEvent.disableScrollPropagation(icpt);
 async function loadCells(){
   const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now());
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const seen = new Map();
+  cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); // everything, for the Beginner page
   cellsAll = gj.features.filter(f => f.properties.max_dbz >= 40).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
   for(const f of gj.features){ const p = f.properties, [lon, lat] = f.geometry.coordinates;
     // Radar mesocyclone strength runs 1-25; 1-2 are weak, noisy circulations. Keep 5+, or 3-4 inside a 50+ dBZ core.
@@ -1089,6 +1165,8 @@ async function loadScore(){
     if(p2) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">Day-early pick ${esc(p2.place)}</span>${res(p2.hit)}</div>`;
   }
   el.className = ""; el.innerHTML = html;
+  setSum("score", t ? `#1 tornado ${pct(t.tor)} of ${t.n} days` : "tracking started");
+  renderDaily(sc);
 }
 
 // ---------- couplet track record ----------
@@ -1115,7 +1193,163 @@ async function loadCouplets(){
   for(const t of (sc.recent || []).slice(0, 8))
     html += `<div class="sc-row"><span class="d">${new Date(t.first).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span><span class="p">~${Math.round(t.pmax * 100)}% · ${esc(t.place)}<br><small>${t.vrotMax} kt Vrot · ${t.sightings} scan${t.sightings === 1 ? "" : "s"}</small></span>${res(t)}</div>`;
   el.className = ""; el.innerHTML = html;
+  setSum("cscore", S.checked ? `${S.hits} of ${S.checked} hit` : `${S.tracks || 0} logged`);
 }
+
+// ---------- daily report card ----------
+// One grade per storm day, computed by the background job (scripts/scorecard.mjs → reportCard).
+function renderDaily(sc){
+  const el = $("daily"), days = sc.daily || [];
+  const GC = {A: "#5fd3c9", B: "#4fb3ff", C: "#ffe066", D: "#ffa500", F: "#ff4f6d", "–": "#8a9bbd"};
+  const day = iso => new Date(iso + "T18:00:00Z").toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
+  const how = `<details class="hm-sx"><summary>How grading works</summary><div>Each storm day (6 AM to 6 AM Central) is graded out of 100 from up to three parts. A part with nothing to judge is left out.<ul>
+    <li><b>Targets (50 pts):</b> 50 if the midday #1 had a tornado within 25 mi, 40 if a top-3 target did, 25–35 if #1 got severe hail or wind, 15 if only a lower target did.</li>
+    <li><b>Couplet honesty (25 pts):</b> how close each couplet's tornado chance was to what happened (Brier score; a coin flip scores 0).</li>
+    <li><b>Tornadoes caught (25 pts):</b> the share of reported tornadoes that had a couplet flagged within 10 mi in the hour before.</li></ul>
+    A is 85+, B 70+, C 55+, D 40+, F below. Grades firm up a day later as late reports come in.</div></details>`;
+  if(!days.length){ el.className = "empty"; el.innerHTML = `No graded days yet. The first report card lands the morning after the first full storm day is tracked.${how}`; setSum("daily", "first grade soon"); return; }
+  el.className = "";
+  el.innerHTML = days.map(r => `<details class="rc"><summary><span class="g" style="background:${GC[r.grade]}22;color:${GC[r.grade]}">${esc(r.grade)}</span>
+    <span class="t"><b>${day(r.date)}</b>${r.score != null ? ` · ${r.score}/100` : ""}${r.final ? "" : " · provisional"}<br>${esc(r.parts.map(p => `${p.name} ${p.pts}/${p.max}`).join(" · ") || "nothing to grade")}</span></summary>
+    ${r.lines.map(l => `<p>${esc(l)}</p>`).join("")}</details>`).join("") + how;
+  setSum("daily", `${days[0].grade} on ${new Date(days[0].date + "T18:00:00Z").toLocaleDateString([], {weekday:"short"})}`);
+}
+const setSum = (id, txt) => { const e = $("sum-" + id); if(e) e.textContent = txt; };
+const pct = x => Math.round(x * 100) + "%";
+
+// ---------- Beginner page ----------
+// Plain-language view for people at home: your spot's risk, warnings, nearest storm, timing and what to do.
+const LEVELS = {0: ["None", "#3a4660", "No thunderstorms expected."], 2: ["Storms", "#7fd07f", "Thunderstorms possible, but not expected to be severe."],
+  3: ["1 of 5 · Marginal", "#66A366", "Isolated severe storms possible: a storm or two could bring damaging wind, hail or a brief tornado."],
+  4: ["2 of 5 · Slight", "#FFE066", "Scattered severe storms possible: a few storms could be strong, with damaging wind, hail or a tornado."],
+  5: ["3 of 5 · Enhanced", "#FFA366", "Numerous severe storms possible: more widespread storms, a few of them intense."],
+  6: ["4 of 5 · Moderate", "#E06666", "Widespread severe storms likely: long-lived, intense storms. Take this day seriously."],
+  8: ["5 of 5 · High", "#EE99EE", "Widespread severe storms expected: a major outbreak with long-lived, intense storms."]};
+let homeLoc = (() => { try { return JSON.parse(localStorage.getItem("tb-home") || "null"); } catch { return null; } })();
+const homeLyr = L.layerGroup().addTo(map);
+const extraOutlooks = {};
+async function homeOutlook(d){ // hail and wind odds for days 1-2 (day 3 has only "any severe")
+  if(extraOutlooks[d]) return extraOutlooks[d];
+  const get = n => getJSON(`${OUT}day${d}otlk_${n}.nolyr.geojson`).catch(() => null);
+  return extraOutlooks[d] = d < 3 ? {hail: await get("hail"), wind: await get("wind")} : {};
+}
+const probAt = (gj, lat, lon) => { let v = 0, sig = false; if(!gj) return {v, sig};
+  for(const f of gj.features){ if(!inGeom(lon, lat, f.geometry)) continue; const L0 = f.properties.LABEL;
+    if(L0 === "SIGN") sig = true; else { const x = parseFloat(L0); if(!isNaN(x)) v = Math.max(v, x < 1 ? x * 100 : x); } } return {v: Math.round(v), sig}; };
+function setHome(lat, lon){
+  homeLoc = [+lat.toFixed(4), +lon.toFixed(4)];
+  try { localStorage.setItem("tb-home", JSON.stringify(homeLoc)); } catch {}
+  renderHome(true);
+}
+map.on("click", e => { if(view === "home") setHome(e.latlng.lat, e.latlng.lng); });
+$("hmLoc").addEventListener("click", () => {
+  if(!navigator.geolocation){ $("hmTip").textContent = "Your browser can't share location. Tap the map instead."; return; }
+  $("hmLoc").textContent = "Finding you…";
+  navigator.geolocation.getCurrentPosition(p => { $("hmLoc").textContent = "Update location"; setHome(p.coords.latitude, p.coords.longitude); },
+    () => { $("hmLoc").textContent = "Use my location"; $("hmTip").textContent = "Location is blocked. Tap the map to pick your spot instead."; }, {enableHighAccuracy: true, timeout: 10000});
+});
+// Storm timing at your spot: hours with thunderstorms in the forecast (weather codes 95-99), from Open-Meteo.
+let timingCache = null;
+async function stormHours(lat, lon){
+  const k = lat.toFixed(2) + "," + lon.toFixed(2);
+  if(timingCache && timingCache.k === k && Date.now() - timingCache.at < 30*60e3) return timingCache.v;
+  const q = new URLSearchParams({latitude: lat.toFixed(3), longitude: lon.toFixed(3), hourly: "weather_code", models: "gfs_seamless", forecast_days: "3", timezone: "GMT"});
+  const j = await getJSON("https://api.open-meteo.com/v1/forecast?" + q);
+  const v = j.hourly.time.map((t, i) => [Date.parse(t + "Z"), j.hourly.weather_code[i]]).filter(([, c]) => c >= 95);
+  timingCache = {k, at: Date.now(), v};
+  return v;
+}
+const hourTxt = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric"});
+async function renderHome(moved){
+  if(view !== "home") return;
+  homeLyr.clearLayers();
+  if(!homeLoc){
+    $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location";
+    $("hmBanner").innerHTML = `<div class="banner blue"><h3>Where are you?</h3><p>Share your location or tap the map, and this page will tell you in plain words if storms are a threat where you are, when, and what to do.</p></div>`;
+    $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); return;
+  }
+  const [lat, lon] = homeLoc, towns = await townsReady, pl = RankCore.describePlace(towns, lat, lon);
+  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`;
+  L.circleMarker(homeLoc, {radius: 8, color: "#fff", weight: 3, fillColor: "#4fb3ff", fillOpacity: 1}).bindTooltip("Your spot").addTo(homeLyr);
+  if(moved) map.setView(homeLoc, Math.max(map.getZoom(), 8));
+  // 1) Active NWS alerts at your spot
+  let alerts = [];
+  try { const j = await getJSON(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`); alerts = j.features.map(f => f.properties); } catch {}
+  const has = e => alerts.find(a => a.event === e);
+  const tw = has("Tornado Warning"), sw = has("Severe Thunderstorm Warning"), twa = has("Tornado Watch"), swa = has("Severe Thunderstorm Watch"), ff = has("Flash Flood Warning");
+  const until = a => a.expires || a.ends ? ` until ${fmtTime(new Date(a.ends || a.expires))}` : "";
+  // 2) Today's risk at your spot
+  const o1 = outlooks[1] || await getOutlook(1).catch(() => null);
+  const dn = o => { if(!o) return 0; let v = 0; for(const f of o.cat.features) if(f.properties.DN > v && inGeom(lon, lat, f.geometry)) v = f.properties.DN; return v; };
+  const lv1 = dn(o1);
+  let banner;
+  if(tw) banner = `<div class="banner red"><h3>Tornado Warning: take shelter now</h3><p>${esc(tw.headline || "")}${until(tw)}.</p><p><b>Go to the lowest floor, in a small interior room away from windows, and cover your head.</b> Mobile homes and cars aren't safe: get to a sturdy building.</p></div>`;
+  else if(sw) banner = `<div class="banner orange"><h3>Severe Thunderstorm Warning</h3><p>${esc(sw.headline || "")}${until(sw)}.</p><p><b>Get indoors, away from windows.</b> Damaging wind and large hail are likely. Bring in pets, and keep your phone with you in case a tornado warning follows.</p></div>`;
+  else if(twa || swa) { const a = twa || swa; banner = `<div class="banner yellow"><h3>${twa ? "Tornado Watch" : "Severe Thunderstorm Watch"}: be ready</h3><p>Conditions are right for ${twa ? "tornadoes" : "severe storms"} in your area${until(a)}. Nothing is happening yet, but things can change fast.</p><p><b>Keep your phone charged and alerts on, and know where you'll go if a warning is issued.</b></p></div>`; }
+  else if(lv1 >= 3) banner = `<div class="banner yellow"><h3>Severe storms possible ${new Date().getHours() >= 17 ? "tonight" : "today"}</h3><p>${esc(LEVELS[lv1][2])} No warnings for your spot right now.</p></div>`;
+  else banner = `<div class="banner green"><h3>No severe weather expected here ${new Date().getHours() >= 17 ? "tonight" : "today"}</h3><p>${esc(LEVELS[lv1]?.[2] || LEVELS[0][2])} No warnings for your spot.</p></div>`;
+  if(ff) banner += `<div class="banner blue"><h3>Flash Flood Warning</h3><p>${esc(ff.headline || "")}. Never drive through water on the road: turn around, don't drown.</p></div>`;
+  $("hmBanner").innerHTML = banner;
+  // 3) Nearest strong storm and whether it's coming your way
+  const storms = cellsFeed.filter(c => c.max_dbz >= 45).map(c => {
+    const k = Math.cos(lat * Math.PI / 180), p = [(c.lon - lon) * 111.2 * k, (c.lat - lat) * 111.2], d = Math.hypot(...p);
+    const dir = ((c.drct + 180) % 360) * Math.PI / 180, spd = (c.sknt || 0) * 1.852, v = [spd * Math.sin(dir), spd * Math.cos(dir)];
+    const t = spd ? -(p[0] * v[0] + p[1] * v[1]) / (spd * spd) : -1; // hours until closest approach
+    const close = t > 0 ? Math.hypot(p[0] + v[0] * t, p[1] + v[1] * t) : d;
+    return {c, d, t, close}; }).filter(o => o.d < 160).sort((a, b) => a.d - b.d);
+  const near = storms[0], coming = storms.filter(o => o.t > 0 && o.t < 3 && o.close < 16).sort((a, b) => a.t - b.t)[0];
+  const traits = c => [c.tvs && c.tvs !== "NONE" ? "shows strong rotation" : (parseInt(c.meso) || 0) >= 5 ? "is rotating" : "", c.max_size >= 1 ? `may have hail up to ${c.max_size}"` : ""].filter(Boolean).join(" and ");
+  const bearingTo = (c) => dirName((Math.atan2((c.lon - lon) * Math.cos(lat * Math.PI / 180), c.lat - lat) * 180 / Math.PI + 360) % 360);
+  if(coming){ const c = coming.c, eta = new Date(Date.now() + coming.t * 3600e3), tr = traits(c);
+    $("hmStorm").innerHTML = `<div class="hm-card"><h4>Storm headed your way</h4>A strong storm ${Math.round(coming.d * 0.621)} miles to your ${bearingTo(c)} is moving ${dirName((c.drct + 180) % 360)} at ${Math.round(c.sknt * 1.15)} mph and should reach you around <b>${fmtTime(eta)}</b> (about ${Math.max(5, Math.round(coming.t * 60 / 5) * 5)} minutes).${tr ? ` It ${tr}.` : ""} Use the time to get ready.</div>`; }
+  else if(near){ const c = near.c, tr = traits(c);
+    $("hmStorm").innerHTML = `<div class="hm-card"><h4>Nearest strong storm</h4>${Math.round(near.d * 0.621)} miles to your ${bearingTo(c)}, moving ${c.sknt ? `${dirName((c.drct + 180) % 360)} at ${Math.round(c.sknt * 1.15)} mph` : "slowly"}. ${near.t > 0 && near.close < 40 ? `It should pass about ${Math.round(near.close * 0.621)} miles from you.` : "It isn't heading straight for you."}${tr ? ` It ${tr}.` : ""}</div>`; }
+  else $("hmStorm").innerHTML = `<div class="hm-card"><h4>Nearest strong storm</h4>None within 100 miles right now.</div>`;
+  // 4) Today, tomorrow, day 3 at your spot
+  let hours = []; try { hours = await stormHours(lat, lon); } catch {}
+  const dayRows = [];
+  for(const d of [1, 2, 3]){
+    const o = outlooks[d] || await getOutlook(d).catch(() => null); if(!o) continue;
+    const lv = dn(o), ex = await homeOutlook(d), L0 = LEVELS[lv] || LEVELS[0];
+    const name = d === 1 ? (new Date().getHours() >= 17 ? "Tonight" : "Today") : d === 2 ? "Tomorrow" : new Date(o.valid.getTime() + 6*3600e3).toLocaleDateString([], {weekday: "long"});
+    const ch = [];
+    if(d < 3){ const t = probAt(o.torn, lat, lon), h = probAt(ex.hail, lat, lon), w = probAt(ex.wind, lat, lon);
+      if(lv >= 3) ch.push(`Tornado ${t.v ? t.v + "%" : "under 2%"}`, `Large hail ${h.v ? h.v + "%" : "under 5%"}`, `Damaging wind ${w.v ? w.v + "%" : "under 5%"}`); }
+    else { const sv = probAt(o.prob, lat, lon); if(lv >= 3) ch.push(`Any severe storm ${sv.v ? sv.v + "%" : "under 5%"}`); }
+    const w0 = o.valid.getTime(), w1 = w0 + 24*3600e3, hrs = hours.filter(([t]) => t >= w0 && t < w1).map(([t]) => t);
+    const when = hrs.length ? `Thunderstorms most likely ${hourTxt(hrs[0])}${hrs.length > 1 ? `–${hourTxt(hrs[hrs.length - 1] + 3600e3)}` : ""}.` : lv >= 2 ? "Timing isn't clear yet." : "";
+    dayRows.push(`<details class="hm-day"${d === 1 ? " open" : ""}><summary><span class="lv" style="background:${L0[1]}">${esc(L0[0].split(" · ")[0])}</span><span><span class="d">${esc(name)}</span><br><span class="w">${esc(L0[0].includes("·") ? L0[0].split(" · ")[1] + " risk" : L0[0] === "None" ? "Nothing expected" : "Storms, not severe")}</span></span></summary>
+      <div class="body">${esc(L0[2])} ${esc(when)}${ch.length ? `<div class="hm-chances">${ch.map(x => `<span>${esc(x)}</span>`).join("")}</div><div class="w">Chance of each within 25 miles of you, from the Storm Prediction Center.</div>` : ""}</div></details>`);
+  }
+  $("hmDays").innerHTML = `<div class="hm-card"><h4>Next three days at your spot</h4>${dayRows.join("")}</div>`;
+  renderLearn(Math.max(lv1, tw || sw ? 9 : twa || swa ? 7 : 0));
+}
+function renderLearn(level){
+  const todo = level >= 9 ? "<li><b>Shelter now.</b> Lowest floor, small interior room (closet, bathroom, hallway), away from windows. Cover your head; a helmet helps.</li><li>Mobile home or car? Get to a sturdy building now.</li>"
+    : level >= 7 ? "<li>Know exactly where you'll shelter and keep the path clear.</li><li>Put shoes, a flashlight and a helmet or pillows in your safe spot.</li><li>Keep your phone charged with emergency alerts on, and have a second way to get warnings (NOAA weather radio, TV).</li><li>Check on neighbors who may need help.</li>"
+    : level >= 3 ? "<li>Keep your phone charged and emergency alerts on.</li><li>Know your safe spot: lowest floor, interior room, away from windows.</li><li>Know your county or parish name; warnings use it.</li><li>Check back later today; risks often sharpen by afternoon.</li>"
+    : "<li>Nothing special needed. If you hear thunder, head indoors: lightning can strike miles from a storm.</li>";
+  $("hmLearn").innerHTML = `<div class="hm-card"><h4>Learn more</h4>
+    <details class="hm-sx" ${level >= 7 ? "open" : ""}><summary>What should I do?</summary><div><ul>${todo}</ul></div></details>
+    <details class="hm-sx"><summary>Watch vs. warning</summary><div><b>Watch</b> = conditions are right for dangerous storms in the area over the next several hours. Be ready.<br><b>Warning</b> = it's happening or about to, for your area. Act now.</div></details>
+    <details class="hm-sx"><summary>What do the risk levels mean?</summary><div><ul>${[3,4,5,6,8].map(k => `<li><b>${LEVELS[k][0]}:</b> ${LEVELS[k][2]}</li>`).join("")}</ul>Even a low level can bring one dangerous storm. A higher level means more storms and more intense ones.</div></details>
+    <details class="hm-sx"><summary>Reading the radar</summary><div>The map shows rain and storms right now, looping over the last hour so you can see which way they move. Light blue is light rain; bright blue to purple is heavy rain; pink and white are the strongest cores, often with hail. Red outlines are tornado warnings, yellow outlines are severe thunderstorm warnings.</div></details>
+    <details class="hm-sx"><summary>How far ahead is this?</summary><div>Warnings come live from the National Weather Service. Risk levels come from the Storm Prediction Center's outlooks for today, tomorrow and the day after. Storm motion comes from the radar's own tracking and is updated every couple of minutes.</div></details></div>`;
+}
+
+// ---------- page mode: Beginner / Advanced ----------
+function setView(v){
+  view = v; try { localStorage.setItem("tb-view", v); } catch {}
+  document.body.classList.toggle("view-home", v === "home"); document.body.classList.toggle("view-pro", v === "pro");
+  document.querySelectorAll(".views button").forEach(b => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", b.dataset.view === v); });
+  // Beginner map: radar, warnings, watches and risk levels in color. Advanced adds targets, cells, couplets and tornado odds.
+  for(const l of [lyr.tgt, cellLyr, aoiMain, icptLyr, lyr.torn, lyr.lsr]) v === "home" ? map.removeLayer(l) : l.addTo(map);
+  v === "home" ? homeLyr.addTo(map) : map.removeLayer(homeLyr);
+  lyr.cat.setStyle(f => ({color: f.properties.stroke, fillColor: f.properties.fill, weight: v === "home" ? 1.5 : 1.2, opacity: .8, fillOpacity: v === "home" ? 0.2 : 0.07}));
+  setTimeout(() => { map.invalidateSize(); vmap.invalidateSize(); if(v === "pro"){ vSync(map, vmap, 7); updateVel(true); } }, 50);
+  if(v === "home") renderHome(); else if(lastCands.length) renderTargets(lastCands, true);
+}
+document.querySelectorAll(".views button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
 
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
@@ -1123,6 +1357,7 @@ async function fast(){ const n = await safe(loadWarnings); await safe(loadLSR, "
 async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "mds"); }
 let lastIssue = null;
 async function boot(){
+  setView(view);
   refreshRadar();
   vSync(map, vmap, 7); updateVel(); updateHiRes();
   preReady.then(() => { if(preFresh() && !lastPicks.length) showPre(); });
@@ -1136,7 +1371,7 @@ async function boot(){
 boot();
 setPlay(true);
 setInterval(fast, 2*60*1000);
-setInterval(() => safe(loadCells), 2*60*1000);
+setInterval(async () => { await safe(loadCells); if(view === "home") renderHome(); }, 2*60*1000);
 setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 setInterval(slow, 10*60*1000);
 setInterval(() => safe(loadScore, "score"), 30*60*1000);
