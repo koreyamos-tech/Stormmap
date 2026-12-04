@@ -1955,15 +1955,25 @@ function renderWild(cands){
   const W = pool[0];
   if(!W){ el.innerHTML = cands.length ? `<div class="phCard"><h4>Wildcard pick</h4><p class="sub" style="margin:0">No wildcard for this day: nothing outside the main picks has enough going for it to be worth the gamble.</p></div>` : ""; return; }
   const p = W.p, me = userLoc || homeLoc;
+  // The reasoning, written out: what the main board misses, the scenario where this pays, how to tell early, and when to bail.
+  const peak = +new Date(p.time), hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), dt = W.ss ? (W.ss - peak) / 3600e3 : null, shr = Math.round(p.hodo?.shr6 ?? p.dsh ?? 0), top1 = main[0];
+  const rankN = byChase.indexOf(p) + 1, T = [];
+  T.push(`The main picks sit where storms are most likely, and that usually means more storms, more rain and messier skies. This spot ranks #${rankN} of ${cands.length} on the weather numbers, so a storm here is less likely.${p.dn <= 4 ? " But on the edge of a risk area, the storm that does form is often alone, with nothing around it to hide the structure." : ""}`);
+  const combo = [dt != null && Math.abs(dt) <= 1.5 ? "the sun going down as it peaks" : dt != null && dt > 1.5 && dt <= 3.5 ? "golden hour arriving while it's still going" : "", shr >= 35 ? `${shr} kt of shear to tilt and sculpt the updraft` : "", p.geo && p.geo.adj >= 0.5 ? `${p.geo.short} to see all of it` : "", p.radar?.mode === "discrete" ? "cells already staying separate on radar" : ""].filter(Boolean);
+  if(combo.length) T.push(`What makes me take it seriously: ${combo.join(", ")}. ${combo.length >= 2 ? "Each of those is ordinary on its own; together they are what a portfolio shot is made of." : "That alone can turn an average storm into a keeper."}`);
+  if(p.geo && p.geo.adj <= -1) T.push(`The ground works against you (${p.geo.short}), so this only pays if you find a clearing, a field edge or a rise before the storm gets close.`);
+  T.push(`How to tell early: ${p.cin > 100 ? `it is capped (${Math.round(p.cin)} J/kg), so watch for towers punching through` : "watch for towers building or a cell staying alone on radar"} within about 40 miles by ${hm(peak - 1.5*3600e3)}. If nothing is going by ${hm(peak)}, let it go${top1 ? ` and fall back to ${top1.place}, ${Math.round(kmBetween([p.lat, p.lon], [top1.lat, top1.lon]) * 0.621)} miles away` : ""}.`);
+  const think = T.join(" ");
   el.innerHTML = `<div class="phCard" style="--c:#c9a0ff"><span class="tag">Wildcard · a gamble</span>
     <div class="hd"><div><b>${esc(p.place)}</b><div class="sub" style="margin-top:2px">${esc(p.county || "")}${me ? ` · ${Math.round(kmBetween(me, [p.lat, p.lon]) * 0.621)} mi from you` : ""} · peak ${esc(fmtHour(p.time))}${W.ss ? ` · sunset ${esc(new Date(W.ss).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}</div></div><div class="big">${(p.photo?.score ?? 0).toFixed(1)}<small>photo score</small></div></div>
     <p>This isn't where the numbers point. It's where the picture could be.</p>
+    <p><b>My thinking.</b> ${esc(think)}</p>
     <ul>${W.why.slice(0, 4).map(x => `<li>${esc(x.replace(/^./, ch => ch.toUpperCase()))}</li>`).join("")}${W.risk.slice(0, 3).map(x => `<li class="g">The gamble: ${esc(x)}</li>`).join("")}</ul>
     <div class="row"><button type="button" data-a="wmap">Show on map</button></div></div>`;
   // its own pin on the map, with the whole story in the popup
   wildLyr.clearLayers();
   const pop = `<b>Wildcard: ${esc(p.place)}</b><br>${esc(p.county || "")}<br>Photo score ${(p.photo?.score ?? 0).toFixed(1)} · chase ${p.chase.toFixed(1)} · peak ${esc(fmtHour(p.time))}${W.ss ? ` · sunset ${esc(new Date(W.ss).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}
-    <br><small><b>Why it could hit:</b> ${esc(W.why.slice(0, 4).join("; "))}.<br><b>The gamble:</b> ${esc(W.risk.slice(0, 3).join("; "))}.${p.geo ? `<br>${esc(p.geo.note)}` : ""}</small>`;
+    <br><small><b>Why it could hit:</b> ${esc(W.why.slice(0, 4).join("; "))}.<br><b>The gamble:</b> ${esc(W.risk.slice(0, 3).join("; "))}.<br><b>My thinking:</b> ${esc(think)}</small>`;
   const mk = L.marker([p.lat, p.lon], {icon: L.divIcon({className: "", html: '<div class="pin" style="background:#c9a0ff;color:#0b1020;box-shadow:0 0 0 2px #c9a0ff">?</div>', iconSize: [28, 28], iconAnchor: [14, 14]}), zIndexOffset: 1200}).bindPopup(pop, {maxWidth: 290, autoClose: false, closeOnClick: false}).addTo(wildLyr);
   el.querySelector('[data-a="wmap"]').addEventListener("click", () => { vStick = Date.now(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); setTimeout(() => mk.openPopup(), 350); });
 }
