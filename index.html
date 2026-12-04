@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target Board</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d1117;--panel:#151b24;--line:#263041;--ink:#e8edf4;--mute:#8b97a8;--hot:#ff5a36;--warm:#ffb020;--cool:#3fb6ff;--ok:#3ecf8e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif}
+a{color:var(--cool)}
+header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font:700 22px/1 "Barlow Condensed",sans-serif;letter-spacing:.5px;margin:0}
+header .sub{color:var(--mute);font-size:13px}
+header .sp{flex:1}
+button{font:600 14px Barlow,sans-serif;color:var(--ink);background:#1f2835;border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:40px;cursor:pointer}
+button:hover{border-color:var(--cool)}
+button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100vh - 62px)}
+#map{height:100%;background:#0a0e14}
+aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
+.sec{padding:14px;border-bottom:1px solid var(--line)}
+.sec h2{font:700 18px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px;letter-spacing:.3px}
+.status{font-size:13px;color:var(--mute)}
+.tgt{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:12px;margin:8px 0;background:#1b2330;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.tgt:hover,.tgt.on{border-color:var(--warm)}
+.score{font:700 30px/1 "Barlow Condensed",sans-serif;text-align:center;border-radius:8px;padding:8px 0}
+.score small{display:block;font:600 11px Barlow,sans-serif;opacity:.8;margin-top:3px}
+.tgt h3{margin:0;font:700 18px/1.15 "Barlow Condensed",sans-serif}
+.tgt .meta{color:var(--mute);font-size:13px}
+.tgt ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.tgt li.warn{color:var(--warm)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:12px;background:#0f141c;border:1px solid var(--line);border-radius:20px;padding:2px 9px;white-space:nowrap}
+.item{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.item:first-child{border-top:0}
+.item b{font-weight:600}
+.empty{color:var(--mute);font-size:14px}
+.note{font-size:12px;color:var(--mute);padding:14px}
+.legend{background:rgba(13,17,23,.88);color:var(--ink);padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.6}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.pin{background:var(--warm);color:#111;font:700 15px/26px "Barlow Condensed",sans-serif;width:28px;height:28px;border-radius:50%;text-align:center;border:2px solid #111;box-shadow:0 0 0 2px var(--warm)}
+.leaflet-container{font:13px Barlow,sans-serif}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#1b2330;color:var(--ink)}
+.prog{height:3px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:8px}
+.prog div{height:100%;width:0;background:var(--warm);transition:width .3s}
+@media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}#map{height:58vh}aside{border-left:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>TARGET BOARD</h1>
+  <span class="sub" id="clock">Loading…</span>
+  <span class="sp"></span>
+  <button id="locBtn" type="button">Use my location</button>
+  <button id="runBtn" type="button">Re-rank targets</button>
+</header>
+<div class="wrap">
+  <div id="map"></div>
+  <aside>
+    <div class="sec">
+      <h2>Today's targets</h2>
+      <div class="status" id="tStatus">Waiting for the SPC outlook…</div>
+      <div class="prog"><div id="tProg"></div></div>
+      <div id="targets"></div>
+    </div>
+    <div class="sec"><h2>Active watches</h2><div id="watches" class="empty">Loading…</div></div>
+    <div class="sec"><h2>Mesoscale discussions</h2><div id="mds" class="empty">Loading…</div></div>
+    <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
+    <div class="note">
+      Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). The shear values are proxies, not true 0–6 km or 0–1 km shear, and the storm motion is a Bunkers-style estimate. NWS warnings always come first.
+      Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR), BigDataCloud.
+    </div>
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+// ---------- config ----------
+const SRC = {
+  cat: "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson",
+  torn: "https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson",
+  watch: "https://mesonet.agron.iastate.edu/json/spcwatch.py",
+  mcd: "https://mesonet.agron.iastate.edu/json/spcmcd.py",
+  lsr: "https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=6",
+  sbw: "https://mesonet.agron.iastate.edu/geojson/sbw.py",
+  radar: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png",
+  meteo: "https://api.open-meteo.com/v1/forecast",
+  geo: "https://api.bigdatacloud.net/data/reverse-geocode-client"
+};
+const CAT = {2:{n:"Thunder",c:"#55BB55"},3:{n:"Marginal",c:"#66A366"},4:{n:"Slight",c:"#FFE066"},5:{n:"Enhanced",c:"#FFA366"},6:{n:"Moderate",c:"#E06666"},8:{n:"High",c:"#EE99EE"}};
+const CAT_SCORE = {2:0.5,3:2,4:4,5:6,6:8,8:10};
+const LSR_TYPES = {"TORNADO":"#ff2d55","FUNNEL CLOUD":"#ff8fa3","HAIL":"#3fb6ff","TSTM WND DMG":"#ffb020","TSTM WND GST":"#ffd166","NON-TSTM WND DMG":"#ffd166"};
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
+const fmtTime = d => d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit", timeZoneName:"short"});
+const fmtHour = d => d.toLocaleTimeString([], {hour:"numeric", timeZoneName:"short"});
+async function getJSON(url){ const r = await fetch(url, {cache:"no-store"}); if(!r.ok) throw new Error(url + " → " + r.status); return r.json(); }
+let userLoc = null;
+
+// point in polygon (GeoJSON rings, lon/lat), holes respected
+function inRing(x, y, ring){
+  let inside = false;
+  for(let i=0, j=ring.length-1; i<ring.length; j=i++){
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if(((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function inPoly(x, y, coords){ if(!inRing(x, y, coords[0])) return false; for(let k=1;k<coords.length;k++) if(inRing(x, y, coords[k])) return false; return true; }
+function inGeom(x, y, g){
+  if(!g) return false;
+  if(g.type === "Polygon") return inPoly(x, y, g.coordinates);
+  if(g.type === "MultiPolygon") return g.coordinates.some(p => inPoly(x, y, p));
+  return false;
+}
+function bbox(features){
+  let b = [180, 90, -180, -90];
+  const walk = c => { if(typeof c[0] === "number"){ b[0]=Math.min(b[0],c[0]); b[1]=Math.min(b[1],c[1]); b[2]=Math.max(b[2],c[0]); b[3]=Math.max(b[3],c[1]); } else c.forEach(walk); };
+  features.forEach(f => walk(f.geometry.coordinates));
+  return b;
+}
+function kmBetween(a, b){
+  const R = 6371, t = Math.PI/180;
+  const dLat = (b[0]-a[0])*t, dLon = (b[1]-a[1])*t;
+  const h = Math.sin(dLat/2)**2 + Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+// wind speed/dir(from) → u,v (kt)
+const uv = (s, d) => [-s*Math.sin(d*Math.PI/180), -s*Math.cos(d*Math.PI/180)];
+const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)%360/22.5)%16];
+
+// ---------- map ----------
+const map = L.map("map", {zoomControl:true, preferCanvas:true}).setView([35, -95], 5);
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
+const radar = L.tileLayer(SRC.radar + "?t=" + Date.now(), {opacity:0.7, attribution:"Radar: NWS via IEM"}).addTo(map);
+map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
+L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"labels"}).addTo(map);
+const lyr = {
+  cat: L.geoJSON(null, {style: f => ({color:f.properties.stroke, fillColor:f.properties.fill, weight:1.5, fillOpacity:0.18})}).addTo(map),
+  torn: L.geoJSON(null, {style: f => ({color: f.properties.LABEL === "SIGN" ? "#000" : "#ff3b30", weight: f.properties.LABEL === "SIGN" ? 2 : 1.5, dashArray: f.properties.LABEL === "SIGN" ? "6 6" : null, fill:false})}),
+  watch: L.geoJSON(null, {style: f => ({color: f.properties.type === "TOR" ? "#ff3b30" : "#3fb6ff", weight:2.5, fill:false})}).addTo(map),
+  warn: L.geoJSON(null, {style: f => ({color: f.properties.phenomena === "TO" ? "#ff2d55" : "#ffcc00", weight:2.5, fillOpacity:0.15})}).addTo(map),
+  lsr: L.layerGroup().addTo(map),
+  tgt: L.layerGroup().addTo(map),
+  me: L.layerGroup().addTo(map)
+};
+L.control.layers(null, {
+  "Radar (reflectivity)": radar, "SPC Day 1 categorical": lyr.cat, "SPC tornado probability": lyr.torn,
+  "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt
+}, {collapsed:true}).addTo(map);
+const legend = L.control({position:"bottomleft"});
+legend.onAdd = () => { const d = L.DomUtil.create("div","legend");
+  d.innerHTML = '<i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch';
+  return d; };
+legend.addTo(map);
+
+// ---------- state ----------
+let cat = null, torn = null, watches = [];
+
+// ---------- SPC outlook ----------
+async function loadOutlook(){
+  [cat, torn] = await Promise.all([getJSON(SRC.cat), getJSON(SRC.torn)]);
+  lyr.cat.clearLayers().addData(cat);
+  lyr.torn.clearLayers().addData(torn);
+  lyr.cat.bringToBack();
+  const top = Math.max(0, ...cat.features.map(f => f.properties.DN));
+  const p = cat.features[0]?.properties;
+  return {top, issued: p ? new Date(p.ISSUE_ISO) : null};
+}
+function spcAt(lon, lat){
+  let dn = 0, tp = 0, sig = false;
+  for(const f of cat.features) if(f.properties.DN > dn && inGeom(lon, lat, f.geometry)) dn = f.properties.DN;
+  for(const f of torn.features){
+    if(!inGeom(lon, lat, f.geometry)) continue;
+    if(f.properties.LABEL === "SIGN") sig = true;
+    else { const v = parseFloat(f.properties.LABEL); if(!isNaN(v)) tp = Math.max(tp, v < 1 ? v*100 : v); }
+  }
+  return {dn, tp: Math.round(tp), sig};
+}
+
+// ---------- watches / warnings / reports / MDs ----------
+async function loadWatches(){
+  const gj = await getJSON(SRC.watch);
+  watches = gj.features.filter(f => new Date(f.properties.expire) > new Date());
+  lyr.watch.clearLayers().addData({type:"FeatureCollection", features:watches});
+  lyr.watch.eachLayer(l => { const p = l.feature.properties;
+    l.bindPopup(`<b>${p.is_pds ? "PDS " : ""}${p.type === "TOR" ? "Tornado" : "Severe Thunderstorm"} Watch ${esc(p.number)}</b><br>Until ${esc(fmtTime(new Date(p.expire)))}<br><a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC product</a>`); });
+  $("watches").className = watches.length ? "" : "empty";
+  $("watches").innerHTML = watches.length ? watches.map(f => { const p = f.properties;
+    return `<div class="item"><b>${p.is_pds ? "PDS " : ""}${p.type === "TOR" ? "Tornado" : "Severe T-storm"} Watch #${esc(p.number)}</b> until ${esc(fmtTime(new Date(p.expire)))}<br>
+      <span class="status">Hail up to ${esc(p.max_hail_size)}" · gusts to ${esc(p.max_wind_gust_knots)} kt</span> · <a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC</a></div>`; }).join("") : "No active watches.";
+}
+async function loadWarnings(){
+  const gj = await getJSON(SRC.sbw);
+  const now = new Date();
+  const feats = gj.features.filter(f => { const p = f.properties;
+    return ["TO","SV"].includes(p.phenomena) && p.significance === "W" && !["CAN","EXP"].includes(p.status) && new Date(p.polygon_end || p.expire) > now; });
+  lyr.warn.clearLayers().addData({type:"FeatureCollection", features:feats});
+  lyr.warn.eachLayer(l => { const p = l.feature.properties;
+    l.bindPopup(`<b>${esc(p.ps || (p.phenomena === "TO" ? "Tornado Warning" : "Severe Thunderstorm Warning"))}</b><br>${esc(p.wfo)} · until ${esc(fmtTime(new Date(p.polygon_end || p.expire)))}`); });
+  return feats.length;
+}
+async function loadLSR(){
+  const gj = await getJSON(SRC.lsr);
+  const feats = gj.features.filter(f => LSR_TYPES[f.properties.typetext]);
+  lyr.lsr.clearLayers();
+  feats.forEach(f => { const p = f.properties, [lon, lat] = f.geometry.coordinates;
+    L.circleMarker([lat, lon], {radius: p.typetext === "TORNADO" ? 7 : 5, color:"#111", weight:1, fillColor:LSR_TYPES[p.typetext], fillOpacity:0.95})
+      .bindPopup(`<b>${esc(p.typetext)}${p.magf ? " " + esc(p.magf) + (p.typetext === "HAIL" ? '"' : " kt") : ""}</b><br>${esc(p.city)}, ${esc(p.state)} · ${esc(fmtTime(new Date(p.valid)))}<br>${esc(p.remark || "")}`)
+      .addTo(lyr.lsr); });
+  const order = ["TORNADO","FUNNEL CLOUD","HAIL","TSTM WND DMG","TSTM WND GST","NON-TSTM WND DMG"];
+  feats.sort((a,b) => order.indexOf(a.properties.typetext) - order.indexOf(b.properties.typetext) || new Date(b.properties.valid) - new Date(a.properties.valid));
+  $("lsrs").className = feats.length ? "" : "empty";
+  $("lsrs").innerHTML = feats.length ? feats.slice(0, 25).map(f => { const p = f.properties;
+    return `<div class="item"><b style="color:${LSR_TYPES[p.typetext]}">${esc(p.typetext)}${p.magf ? " " + esc(p.magf) + (p.typetext === "HAIL" ? '"' : " kt") : ""}</b> · ${esc(p.city)}, ${esc(p.state)} <span class="status">${esc(fmtTime(new Date(p.valid)))}</span></div>`; }).join("")
+    + (feats.length > 25 ? `<div class="item status">+${feats.length - 25} more on the map</div>` : "") : "No tornado, hail or wind reports.";
+}
+async function loadMDs(){
+  const js = await getJSON(SRC.mcd);
+  const now = new Date();
+  const act = js.mcds.filter(m => new Date(m.utc_expire) > now).sort((a,b) => b.product_num - a.product_num);
+  $("mds").className = act.length ? "" : "empty";
+  $("mds").innerHTML = act.length ? act.map(m => `<div class="item"><b>MD #${esc(m.product_num)}</b> · ${esc(m.concerning)}<br>
+    <span class="status">Until ${esc(fmtTime(new Date(m.utc_expire)))}${m.watch_confidence != null ? " · watch likely " + esc(m.watch_confidence) + "%" : ""}${m.most_prob_tornado ? " · tornado " + esc(m.most_prob_tornado) : ""}</span>
+    · <a href="${esc(m.spcurl)}" target="_blank" rel="noopener">Read</a></div>`).join("") : "No active discussions.";
+}
+
+// ---------- environment from HRRR ----------
+const HRLY = ["cape","convective_inhibition","dew_point_2m","wind_speed_10m","wind_direction_10m","wind_speed_850hPa","wind_direction_850hPa","wind_speed_500hPa","wind_direction_500hPa"];
+async function fetchEnv(points, onProg){
+  const out = [], size = 80;
+  let done = 0;
+  const chunks = [];
+  for(let i=0;i<points.length;i+=size) chunks.push(points.slice(i, i+size));
+  for(let i=0;i<chunks.length;i+=3){
+    const batch = await Promise.all(chunks.slice(i, i+3).map(async ch => {
+      const q = new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","),
+        hourly: HRLY.join(","), models:"gfs_hrrr", forecast_hours:"15", wind_speed_unit:"kn", timezone:"GMT"});
+      let js = await getJSON(SRC.meteo + "?" + q);
+      if(!Array.isArray(js)) js = [js];
+      done += ch.length; onProg(done / points.length);
+      return js;
+    }));
+    batch.forEach(b => out.push(...b));
+  }
+  return out;
+}
+function evalHour(h, i){
+  const cape = h.cape[i], cin = Math.abs(h.convective_inhibition[i] ?? 0), td = h.dew_point_2m[i];
+  if([cape, td, h.wind_speed_10m[i], h.wind_speed_850hPa[i], h.wind_speed_500hPa[i]].some(v => v == null)) return null;
+  const s = uv(h.wind_speed_10m[i], h.wind_direction_10m[i]), m = uv(h.wind_speed_850hPa[i], h.wind_direction_850hPa[i]), u = uv(h.wind_speed_500hPa[i], h.wind_direction_500hPa[i]);
+  const dsh = Math.hypot(u[0]-s[0], u[1]-s[1]), lsh = Math.hypot(m[0]-s[0], m[1]-s[1]);
+  const tdF = td * 9/5 + 32;
+  const capeT = clamp(cape/1500, 0, 2), dshT = dsh < 20 ? 0 : clamp((dsh-10)/30, 0, 1.5), lshT = clamp(lsh/25, 0, 1.5);
+  const moistT = clamp((tdF-55)/10, 0, 1), cinT = cin > 200 ? 0.1 : cin > 100 ? 0.5 : cin > 50 ? 0.8 : 1;
+  const comp = capeT * dshT * (0.5 + 0.5*lshT) * moistT * cinT;
+  // Bunkers-style right mover: mean of sfc/850/500 wind + 15 kt right of the shear vector
+  const mean = [(s[0]+m[0]+u[0])/3, (s[1]+m[1]+u[1])/3], sv = [u[0]-s[0], u[1]-s[1]], sl = Math.hypot(...sv) || 1;
+  const rm = [mean[0] + 15*sv[1]/sl, mean[1] - 15*sv[0]/sl];
+  return {cape, cin, tdF, dsh, lsh, comp, env: 10*(1-Math.exp(-comp)), rmSpd: Math.hypot(...rm), rmDir: toward(rm[0], rm[1])};
+}
+
+// ---------- ranking ----------
+let running = false;
+async function rankTargets(){
+  if(running || !cat) return;
+  running = true; $("runBtn").disabled = true;
+  const prog = $("tProg"); prog.style.width = "0";
+  try {
+    let pool = cat.features.filter(f => f.properties.DN >= 4);
+    if(!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
+    if(!pool.length){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); return; }
+    const b = bbox(pool);
+    let step = 0.5, pts = [];
+    do { pts = [];
+      for(let lat=b[1]; lat<=b[3]; lat+=step) for(let lon=b[0]; lon<=b[2]; lon+=step){ const s = spcAt(lon, lat); if(s.dn >= 3) pts.push({lat, lon, ...s}); }
+      step += 0.25;
+    } while(pts.length > 320);
+    $("tStatus").textContent = `Scanning ${pts.length} grid points with the HRRR…`;
+    const env = await fetchEnv(pts, f => prog.style.width = (f*85) + "%");
+    const watchTor = watches.filter(w => w.properties.type === "TOR");
+    const scored = pts.map((p, i) => {
+      const h = env[i]?.hourly; if(!h) return null;
+      let best = null;
+      const hourStart = Date.now() - (Date.now() % 3600000);
+      h.time.forEach((t, k) => { if(new Date(t + "Z").getTime() < hourStart) return; const e = evalHour(h, k); if(e && (!best || e.comp > best.comp)) best = {...e, time: new Date(t + "Z")}; });
+      if(!best) return null;
+      const torBonus = p.tp >= 15 ? 3 : p.tp >= 10 ? 2 : p.tp >= 5 ? 1 : p.tp >= 2 ? 0.5 : 0;
+      const spc = Math.min(10, (CAT_SCORE[p.dn] || 0) + torBonus + (p.sig ? 1 : 0));
+      const inTorWatch = watchTor.some(w => inGeom(p.lon, p.lat, w.geometry));
+      const score = clamp(0.5*spc + 0.5*best.env + (inTorWatch ? 0.5 : 0), 0, 10);
+      return {...p, ...best, spc, inTorWatch, score};
+    }).filter(Boolean).sort((a, b) => b.score - a.score);
+    // pick top 5, at least 120 km apart
+    const picks = [];
+    for(const s of scored){ if(picks.length >= 5) break; if(picks.every(p => kmBetween([p.lat,p.lon],[s.lat,s.lon]) > 120)) picks.push(s); }
+    await Promise.all(picks.map(async p => {
+      try { const g = await getJSON(`${SRC.geo}?latitude=${p.lat.toFixed(3)}&longitude=${p.lon.toFixed(3)}&localityLanguage=en`);
+        p.place = `${g.city || g.locality || "Near " + p.lat.toFixed(1) + ", " + p.lon.toFixed(1)}, ${(g.principalSubdivisionCode || "").replace("US-", "")}`; }
+      catch { p.place = `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; }
+    }));
+    prog.style.width = "100%";
+    renderTargets(picks);
+    $("tStatus").textContent = `Ranked ${scored.length} points at ${fmtTime(new Date())}. Peak hours from the next 15 hours of HRRR.`;
+  } catch(e){
+    $("tStatus").textContent = "Couldn't rank targets: " + e.message;
+  } finally { running = false; $("runBtn").disabled = false; }
+}
+function color(s){ return s >= 7.5 ? "#ff5a36" : s >= 5.5 ? "#ffb020" : s >= 3.5 ? "#e6d35a" : "#3ecf8e"; }
+function reasons(t){
+  const r = [], w = [];
+  const catN = CAT[t.dn]?.n || "no";
+  r.push(`SPC ${catN} risk` + (t.tp ? `, ${t.tp}% tornado odds${t.sig ? " (hatched, strong tornadoes possible)" : ""}` : ", no tornado probabilities here"));
+  r.push(`HRRR peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${Math.round(t.dsh)} kt deep shear, ${Math.round(t.lsh)} kt low-level shear, ${Math.round(t.tdF)}°F dewpoints`);
+  r.push(`Right-moving storms head ${t.rmDir} at about ${Math.round(t.rmSpd)} kt`);
+  if(t.inTorWatch) r.push("Already inside a tornado watch");
+  if(t.cin > 100) w.push(`Capped: ${Math.round(t.cin)} J/kg CIN may keep storms from going`);
+  if(t.lsh < 15) w.push("Weak low-level shear, so hail and wind are more likely than tornadoes");
+  if(t.tdF < 60) w.push("Moisture is marginal");
+  if(t.cape < 500) w.push("Instability is thin, so expect low-topped storms at best");
+  if(t.dsh < 30) w.push("Deep shear is weak for organized supercells");
+  if(t.rmSpd > 45) w.push("Fast storm motion makes them hard to keep up with");
+  return {r, w};
+}
+function renderTargets(list){
+  lyr.tgt.clearLayers();
+  if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; return; }
+  $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t);
+    const dist = userLoc ? ` · ${Math.round(kmBetween(userLoc, [t.lat, t.lon]) * 0.621)} mi away` : "";
+    return `<div class="tgt" data-i="${i}" tabindex="0">
+      <div class="score" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div>
+      <div><h3>${esc(t.place)}</h3><div class="meta">${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
+      <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
+      <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span></div></div></div>`; }).join("");
+  list.forEach((t, i) => {
+    L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(t.score)};box-shadow:0 0 0 2px ${color(t.score)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
+      .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>Score ${t.score.toFixed(1)} / 10`).addTo(lyr.tgt);
+  });
+  document.querySelectorAll(".tgt").forEach(el => { const go = () => { const t = list[+el.dataset.i];
+      document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
+      map.flyTo([t.lat, t.lon], 8); if(innerWidth < 860) $("map").scrollIntoView({behavior:"smooth"}); };
+    el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
+  const g = L.featureGroup(lyr.tgt.getLayers()); if(g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
+  lastPicks = list;
+}
+let lastPicks = [];
+
+// ---------- refresh loop ----------
+async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
+async function fast(){ radar.setUrl(SRC.radar + "?t=" + Date.now()); const n = await safe(loadWarnings); await safe(loadLSR, "lsrs"); return n; }
+async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "mds"); }
+let lastIssue = null;
+async function boot(){
+  const o = await safe(loadOutlook, "tStatus");
+  await Promise.all([slow(), fast()]);
+  if(o){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${o.issued ? fmtTime(o.issued) : "?"} · top risk: ${CAT[o.top]?.n || "none"}`; }
+  rankTargets();
+}
+boot();
+setInterval(fast, 2*60*1000);
+setInterval(slow, 10*60*1000);
+setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(); } }, 15*60*1000);
+setInterval(rankTargets, 60*60*1000);
+$("runBtn").addEventListener("click", rankTargets);
+$("locBtn").addEventListener("click", () => {
+  if(!navigator.geolocation){ $("locBtn").textContent = "Location unavailable"; return; }
+  navigator.geolocation.getCurrentPosition(p => {
+    userLoc = [p.coords.latitude, p.coords.longitude];
+    lyr.me.clearLayers(); L.circleMarker(userLoc, {radius:7, color:"#fff", weight:2, fillColor:"#3fb6ff", fillOpacity:1}).bindPopup("You").addTo(lyr.me);
+    $("locBtn").textContent = "Location on"; if(lastPicks.length) renderTargets(lastPicks);
+  }, () => { $("locBtn").textContent = "Location blocked"; });
+});
+}
+</script>
+</body>
+</html>
