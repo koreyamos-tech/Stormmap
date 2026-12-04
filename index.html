@@ -209,8 +209,8 @@ body.v2 .leaflet-bar a, body.v2 .lgd-btn, body.v2 .leaflet-control-layers-toggle
 .stale{margin-left:6px;padding:2px 8px;border-radius:8px;background:#ff8a1f33;color:#ffb36b;font-size:12px;font-weight:700}
 @media(max-width:860px){
   body.v2.view-home .mapbtn{display:block;position:absolute;right:10px;bottom:10px;z-index:1001;min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid #2f3f63;background:#0f1729ee;color:#eef3ff;font-weight:700;font-size:14px}
-  body.v2.view-home:not(.mapfull) #map{height:210px!important}
-  body.v2.view-home:not(.mapfull) .leaflet-control-zoom, body.v2.view-home:not(.mapfull) .leaflet-control-layers, body.v2.view-home:not(.mapfull) .legend, body.v2.view-home:not(.mapfull) .rctl .bar{display:none!important}
+  body.v2.view-home:not(.mapfull) #map{height:300px!important}
+  body.v2.view-home:not(.mapfull) .leaflet-control-layers, body.v2.view-home:not(.mapfull) .legend, body.v2.view-home:not(.mapfull) .rctl .bar{display:none!important}
   body.v2.view-home.mapfull #map{height:72vh!important}
   body.v2 .maps > .strip{position:static;background:none;padding:10px 10px 4px}
   body.v2 .strip .ctl{display:none}
@@ -530,8 +530,8 @@ header .sm{display:none}
   <button id="locBtn" type="button" class="pro-only">My location</button>
   <button id="runBtn" type="button" class="pro-only">Re-rank</button>
 </header>
-<div id="answer" class="v2-only" role="status" aria-live="polite"></div>
 <div id="torBar" role="alert"></div>
+<div id="answer" class="v2-only" role="status" aria-live="polite"></div>
 <div id="netBar" role="status"></div>
 <div id="chase" class="pro-only"></div>
 <details id="cpFold" class="fold pro-only" hidden><summary><h3>Flagged storms</h3><span class="sum" id="cpSum"></span></summary><div id="cpFlag"></div></details>
@@ -1151,7 +1151,10 @@ const PHONEW = matchMedia("(max-width: 860px)");
 function setMapMode(){
   if(view !== "home") document.body.classList.remove("mapfull");
   const full = document.body.classList.contains("mapfull"), preview = V2 && view === "home" && PHONEW.matches && !full;
-  for(const h of [map.dragging, map.touchZoom, map.doubleClickZoom, map.scrollWheelZoom, map.boxZoom, map.keyboard]) if(h) preview ? h.disable() : h.enable();
+  // Preview: one finger still scrolls the page (no dragging), but the + and − buttons, pinch and double-tap all zoom the radar.
+  for(const h of [map.dragging, map.scrollWheelZoom, map.boxZoom, map.keyboard]) if(h) preview ? h.disable() : h.enable();
+  for(const h of [map.touchZoom, map.doubleClickZoom]) if(h) h.enable();
+  map.options.touchZoom = map.options.doubleClickZoom = preview ? "center" : true; // in the preview, zoom stays centered on your spot
   mapBtn.textContent = full ? "Close map" : "Open map";
   setTimeout(() => { map.invalidateSize(); if(preview && homeLoc) map.setView(homeLoc, 8, {animate: false}); }, 80);
 }
