@@ -273,6 +273,8 @@ async function updateHiRes(force){
   showFrame(rIdx);
 }
 map.on("moveend", () => updateHiRes());
+// Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
+map.on("zoomend", () => { const f = map.getZoom() >= 8 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.08 + pct/100, 0.35) * f}); } }); });
 setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 // ---------- county / parish and state outlines ----------
 map.createPane("bounds"); map.getPane("bounds").style.zIndex = 350; map.getPane("bounds").style.pointerEvents = "none";
