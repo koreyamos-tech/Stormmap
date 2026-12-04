@@ -68,6 +68,17 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .hodo .nums{font-size:12px;color:var(--mute)}
 .hodo details{font-size:13px;color:var(--mute);margin-top:4px}
 .hodo summary{color:var(--cool);cursor:pointer;min-height:28px}
+.tor{margin:8px 0 6px}
+.torTop{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.torTop div{background:#ffffff08;border-radius:10px;padding:8px}
+.torTop b{display:block;font-size:20px;color:#ff8cc6}
+.torTop span{font-size:11.5px;color:var(--mute)}
+.torQ{margin:10px 0 4px;font-size:12.5px;color:var(--mute)}
+.torBar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#ffffff10}
+.torBar i{display:block;height:100%}
+.torKey{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:6px}
+.torKey i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.torNote{font-size:12px;color:var(--mute);margin:6px 0 0}
 .hkey{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11.5px;color:var(--mute);margin-top:4px}
 .hkey i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 @media(max-width:560px){.hodo{grid-template-columns:1fr}.hodo svg{max-width:240px}}
@@ -106,7 +117,7 @@ header .sm{display:none}
     <div class="sec"><h2>Mesoscale discussions</h2><div id="mds" class="empty">Loading…</div></div>
     <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
     <div class="note">
-      Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. NWS warnings always come first.
+      Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. Live NEXRAD reflectivity around each target (discrete cores vs. clustered or linear rain) feeds the chase score, counting for more as the peak hour gets closer. Tornado odds are my own estimate: SPC's tornado probability adjusted by the HRRR significant tornado parameter and live radar, with the EF-scale split scaled to STP. NWS warnings always come first.
       Overall rank blends 65% chase score and 35% photo score. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
     </div>
   </aside>
@@ -114,7 +125,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204a"></script>
+<script src="rank-core.js?v=20261204b"></script>
 <script>
 {
 // ---------- config ----------
@@ -408,15 +419,32 @@ let running = false, pre = null, preReady = null;
 const townsReady = getJSON("data/towns.json?v=1").catch(() => null);
 function refreshPre(){ preReady = getJSON(PRE_URL + "?t=" + Date.now()).then(j => pre = j).catch(() => pre = null); return preReady; }
 refreshPre();
-const hydrate = picks => picks.map(p => ({...p, time: new Date(p.time)}));
+const hydrate = picks => picks.map(p => RankCore.finalize({...p, time: new Date(p.time)}));
+// Live radar: sample IEM's NEXRAD mosaic tiles around each target and fold them into the chase score.
+const radarIO = {
+  fetchBytes: async (url, range) => { const r = await fetch(url, range ? {headers:{Range:range}} : {}); if(!r.ok && r.status !== 206) throw new Error("radar " + r.status); return new Uint8Array(await r.arrayBuffer()); },
+  inflate: async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()),
+  getJSON
+};
+const canRadar = typeof DecompressionStream === "function";
+let radarBusy = false;
+async function liveRadar(cands){
+  if(!canRadar || radarBusy || !cands || !cands.length) return;
+  radarBusy = true;
+  try {
+    if(cands.some(p => !p.hodo)) await RankCore.addHodos(cands, getJSON);
+    const ok = await RankCore.addRadar(cands, radarIO);
+    if(ok && lastCands === cands){ cands.forEach(p => RankCore.finalize(p)); renderTargets(cands, true); }
+  } finally { radarBusy = false; }
+}
 const preFresh = () => pre && pre.cands && Date.now() - new Date(pre.generated).getTime() < 40*60*1000;
 function showNone(){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; }
 function showPre(){
   if(pre.none) return showNone();
   const cands = hydrate(pre.cands);
   renderTargets(cands);
-  // Older saved lists may lack hodographs: fetch them here, then redraw.
-  if(cands.some(p => !p.hodo) && typeof RankCore.addHodos === "function") RankCore.addHodos(cands, getJSON).then(ok => { if(ok && lastCands === cands) renderTargets(cands); });
+  // Refresh hodographs (older saved lists) and live radar here, then redraw.
+  liveRadar(cands);
   $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. Updates every 15 minutes; tap Re-rank for a fresh scan.`;
 }
 function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank6") || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }
@@ -427,7 +455,7 @@ async function rankTargets(force){
     if(preFresh() && (!pre.issue || new Date(pre.issue).getTime() === lastIssue)) return showPre();
     const c = loadCache();
     if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.cands.length){
-      renderTargets(c.cands);
+      renderTargets(c.cands); liveRadar(c.cands);
       $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh scan.`;
       return;
     }
@@ -436,7 +464,7 @@ async function rankTargets(force){
   const prog = $("tProg"); prog.style.width = "0";
   try {
     const towns = await townsReady;
-    const res = await RankCore.computeTargets({cat, torn, watches, towns, getJSON, onStatus: t => $("tStatus").textContent = t, onProg: f => prog.style.width = (f*85) + "%"});
+    const res = await RankCore.computeTargets({cat, torn, watches, towns, getJSON, radarIO: canRadar ? radarIO : null, onStatus: t => $("tStatus").textContent = t, onProg: f => prog.style.width = (f*85) + "%"});
     prog.style.width = "100%";
     if(res.none) return showNone();
     renderTargets(hydrate(res.cands));
@@ -457,6 +485,16 @@ function reasons(t){
     : `HRRR peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${Math.round(t.dsh)} kt deep shear, ${Math.round(t.lsh)} kt low-level shear, ${Math.round(t.tdF)}°F dewpoints`);
   r.push(`Right-moving storms head ${h ? h.rmDir : t.rmDir} at about ${h ? h.rmSpd : Math.round(t.rmSpd)} kt`);
   if(t.inTorWatch) r.push("Already inside a tornado watch");
+  const rd = t.radar;
+  if(rd){
+    const when = rd.at ? ` (${fmtTime(new Date(rd.at))})` : "", n = rd.near, u = rd.up;
+    const upTxt = u && u.cells ? `, ${u.cells} more ${u.cells === 1 ? "core" : "cores"} upstream to the ${rd.upDir}` : u && u.max >= 35 ? `, rain moving in from the ${rd.upDir}` : "";
+    const txt = rd.mode === "discrete" ? `Live radar${when}: ${n.cells ? `${n.cells} discrete ${n.cells === 1 ? "core" : "cores"} of 50+ dBZ within 25 mi` : "no cores within 25 mi yet"}${upTxt}, max ${rd.max} dBZ. Storms look separate, which is good for tornadoes`
+      : rd.mode === "messy" ? `Live radar${when}: ${Math.round(rd.cov * 100)}% of the area is 35+ dBZ and the biggest 40+ dBZ area is ~${rd.big.toLocaleString()} km², so storms look clustered or linear`
+      : rd.mode === "developing" ? `Live radar${when}: showers up to ${rd.max} dBZ, nothing strong yet${upTxt}`
+      : `Live radar${when}: no storms within 25 mi or upstream${t.hrsToPeak >= 2 ? ". The peak is still hours away, so that's expected" : ". Close to peak time, so storms may be struggling to form"}`;
+    (rd.mode === "none" && t.hrsToPeak < 1 || rd.mode === "messy" ? w : r).push(txt);
+  }
   if(t.cin > 100) w.push(`Capped: ${Math.round(t.cin)} J/kg CIN may keep storms from going`);
   if(t.lsh < 15) w.push("Weak low-level shear, so hail and wind are more likely than tornadoes");
   if(t.tdF < 60) w.push("Moisture is marginal");
@@ -507,6 +545,17 @@ function hodoBlock(t){
       <p><b>RM dot:</b> where a right-moving supercell should travel. Chasers use it to plan an intercept and stay safely out of the storm's path.</p>
     </details></div></div>`;
 }
+function torBlock(t){
+  const o = t.tor; if(!o) return "";
+  const bar = [["Weak EF0–1", o.weak, "#4fb3ff"], ["Strong EF2–3", o.strong, "#a98bff"], ["Violent EF4–5", o.violent, "#ff4fa3"]];
+  const most = o.weak >= 60 ? "Most likely weak and short-lived (EF0–1), usually narrow" : o.weak >= 45 ? "Weak is still most likely, but a strong tornado is a real chance" : "Strong tornadoes are about as likely as weak ones here";
+  return `<h4>Tornado odds (my estimate)</h4><div class="tor">
+    <div class="torTop"><div><b>${o.any < 1 ? "<1" : Math.round(o.any)}%</b><span>any tornado within 25 mi</span></div><div><b>${o.sig2 < 1 ? "<1" : Math.round(o.sig2)}%</b><span>EF2+ within 25 mi</span></div><div><b>${o.stp.toFixed(1)}</b><span>STP at peak</span></div></div>
+    <p class="torQ">If one touches down, how strong:</p>
+    <div class="torBar">${bar.map(([n, v, c]) => `<i style="width:${Math.max(v, 1.5)}%;background:${c}"></i>`).join("")}</div>
+    <div class="torKey">${bar.map(([n, v, c]) => `<span><i style="background:${c}"></i>${n} <b>${v < 1 ? "<1" : Math.round(v)}%</b></span>`).join("")}</div>
+    <p class="torNote">${esc(most)}. Built from SPC's ${t.tp || "under 2"}% tornado odds${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : "no radar yet"}. My estimate, not an official forecast.</p></div>`;
+}
 // Rank mode: overall (65% chase + 35% photo), chase only, or photo only.
 let rankMode = (() => { try { return localStorage.getItem("tb-mode") || "overall"; } catch { return "overall"; } })();
 const MODES = [["overall","Overall"],["chase","Chase"],["photo","Photo"]];
@@ -515,7 +564,7 @@ const modeBar = () => `<div class="modes" role="group" aria-label="Rank by">${MO
 function setMode(m){ rankMode = m; try { localStorage.setItem("tb-mode", m); } catch {} if(lastCands.length) renderTargets(lastCands); }
 function bindModes(root){ root.querySelectorAll(".modes button").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); setMode(b.dataset.m); })); }
 let lastCands = [];
-function renderTargets(cands){
+function renderTargets(cands, keepView){
   lastCands = cands;
   const list = RankCore.pickBy(cands, rankMode);
   lyr.tgt.clearLayers();
@@ -529,9 +578,10 @@ function renderTargets(cands){
       <div><h3>${esc(t.place)}</h3><div class="meta">${esc(t.county || "")}${t.county ? " · " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
       <div class="both">${esc(sub(t))}${rankMode === "overall" && t.photo ? " · Overall blends 65% chase, 35% photo" : ""}</div>
       <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
+      ${torBlock(t)}
       ${hodoBlock(t)}
       ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>` : ""}
-      <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div></div></div>`; }).join("");
+      <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.radar ? `<span class="chip">Radar part ${t.radar.used.toFixed(1)} (${Math.round(t.radarW * 100)}% weight)</span>` : ""}${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div></div></div>`; }).join("");
   list.forEach((t, i) => { const sc = modeScore(t);
     L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(sc)};box-shadow:0 0 0 2px ${color(sc)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
       .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>${esc(t.county || "")}<br>${esc(sub(t))}`).addTo(lyr.tgt);
@@ -540,10 +590,10 @@ function renderTargets(cands){
       document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
       map.flyTo([t.lat, t.lon], 8); if(innerWidth < 860) $("map").scrollIntoView({behavior:"smooth"}); };
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
-  const g = L.featureGroup(lyr.tgt.getLayers()); if(g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
+  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
   lastPicks = list;
   strip.innerHTML = modeBar() + list.map((t, i) => { const sc = modeScore(t);
-    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tp ? t.tp + "% tor · " : ""}${esc(t.rmDir)} ${Math.round(t.rmSpd)} kt · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
+    return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
   bindModes(strip);
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
@@ -569,7 +619,7 @@ async function boot(){
 boot();
 setPlay(true);
 setInterval(fast, 2*60*1000);
-setInterval(refreshRadar, 5*60*1000);
+setInterval(() => { refreshRadar(); liveRadar(lastCands); }, 5*60*1000);
 setInterval(slow, 10*60*1000);
 setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);

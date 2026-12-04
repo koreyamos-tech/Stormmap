@@ -122,7 +122,7 @@
     const w = mode === "night" ? [0.55, 0.15, 0.15, 0.15] : [0.35, 0.3, 0.2, 0.15];
     const score = clamp(w[0] * light + w[1] * struct + w[2] * clouds + w[3] * speed - haze, 0, 10);
     const tag = mode === "golden" ? "golden hour" : mode === "blue" ? "blue hour" : mode === "night" ? "lightning" : lcl >= 900 && lcl <= 2500 ? "structure" : "daylight";
-    return {score, notes, tag};
+    return {score, notes, tag, lcl: Math.round(lcl)};
   }
 
   // ---------- hodograph from the HRRR wind profile ----------
@@ -166,7 +166,7 @@
     }
   }
 
-  async function computeTargets({cat, torn, watches = [], towns = null, getJSON, onStatus, onProg, now = Date.now()}) {
+  async function computeTargets({cat, torn, watches = [], towns = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now()}) {
     let pool = cat.features.filter(f => f.properties.DN >= 4);
     if (!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
     if (!pool.length) return {picks: [], scanned: 0, none: true};
@@ -211,9 +211,10 @@
       cands.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch (e) { /* skip */ } }); }
     catch (e) { /* photo scores are optional */ }
     await addHodos(cands, getJSON, onStatus);
+    if (radarIO) { onStatus && onStatus("Checking live radar around each target…"); await addRadar(cands, {...radarIO, getJSON}); }
     cands.forEach(p => {
-      p.chase = p.score;
-      p.overall = p.photo ? 0.65 * p.score + 0.35 * p.photo.score : p.score;
+      p.base = p.score;
+      finalize(p, now);
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
     return {cands, scanned: scored.length};
@@ -229,6 +230,154 @@
     catch (e) { return false; }
   }
 
+
+  // ---------- live radar (IEM NEXRAD n0q mosaic tiles) ----------
+  // radarIO: {fetchBytes(url, range?) -> Uint8Array, inflate(Uint8Array) -> Promise<Uint8Array>|Uint8Array}
+  const RTILE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913";
+  const RZ = 6, MPP0 = 156543.03;
+  let radarLUT = null;
+  function pngChunks(b) {
+    const out = []; let o = 8;
+    while (o + 8 <= b.length) { const len = ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+      out.push({type: String.fromCharCode(b[o + 4], b[o + 5], b[o + 6], b[o + 7]), data: b.subarray(o + 8, o + 8 + len)}); o += 12 + len; }
+    return out;
+  }
+  async function radarPalette(io) {
+    if (radarLUT) return radarLUT;
+    const b = await io.fetchBytes("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png", "bytes=0-4095");
+    const pl = pngChunks(b).find(c => c.type === "PLTE"); if (!pl) throw new Error("no radar palette");
+    const lut = new Map();
+    for (let i = 0; i < pl.data.length / 3; i++) { const k = (pl.data[i * 3] << 16) | (pl.data[i * 3 + 1] << 8) | pl.data[i * 3 + 2]; if (!lut.has(k)) lut.set(k, i * 0.5 - 32); }
+    return (radarLUT = lut);
+  }
+  // Decode a 256x256 tile to a Float32Array of dBZ (NaN = no echo).
+  async function decodeTile(b, io, lut) {
+    const ch = pngChunks(b), hd = ch.find(c => c.type === "IHDR").data;
+    const W = ((hd[0] << 24) | (hd[1] << 16) | (hd[2] << 8) | hd[3]) >>> 0, H = ((hd[4] << 24) | (hd[5] << 16) | (hd[6] << 8) | hd[7]) >>> 0;
+    const depth = hd[8], ctype = hd[9]; if (depth !== 8) throw new Error("unsupported tile");
+    const bpp = ctype === 6 ? 4 : ctype === 2 ? 3 : ctype === 4 ? 2 : 1;
+    const idat = ch.filter(c => c.type === "IDAT"), n = idat.reduce((s, c) => s + c.data.length, 0), z = new Uint8Array(n);
+    let o = 0; for (const c of idat) { z.set(c.data, o); o += c.data.length; }
+    const raw = await io.inflate(z), stride = W * bpp, px = new Uint8Array(W * H * bpp);
+    for (let y = 0; y < H; y++) {
+      const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride;
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? px[row + x - bpp] : 0, up = y ? px[row - stride + x] : 0, c = (x >= bpp && y) ? px[row - stride + x - bpp] : 0;
+        let v = raw[src + x];
+        if (f === 1) v += a; else if (f === 2) v += up; else if (f === 3) v += (a + up) >> 1;
+        else if (f === 4) { const pp = a + up - c, pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? up : c; }
+        px[row + x] = v & 255;
+      }
+    }
+    const pal = ctype === 3 ? ch.find(c => c.type === "PLTE").data : null, trns = ctype === 3 ? ch.find(c => c.type === "tRNS")?.data : null;
+    const out = new Float32Array(W * H).fill(NaN);
+    for (let i = 0; i < W * H; i++) {
+      let r, g, bl, al = 255;
+      if (ctype === 3) { const k = px[i]; r = pal[k * 3]; g = pal[k * 3 + 1]; bl = pal[k * 3 + 2]; al = trns && k < trns.length ? trns[k] : 255; }
+      else if (ctype === 6) { r = px[i * 4]; g = px[i * 4 + 1]; bl = px[i * 4 + 2]; al = px[i * 4 + 3]; }
+      else if (ctype === 2) { r = px[i * 3]; g = px[i * 3 + 1]; bl = px[i * 3 + 2]; }
+      else continue;
+      if (al < 16) continue;
+      const d = lut.get((r << 16) | (g << 8) | bl); if (d != null && d >= 5) out[i] = d;
+    }
+    return out;
+  }
+  const merc = (lat, lon, zm) => { const n = 256 * 2 ** zm, s = Math.sin(lat * Math.PI / 180);
+    return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
+
+  // Stats for a circle: strongest echo, share of area at 35+ dBZ, separate 50+ dBZ cores, biggest 40+ dBZ blob (km²).
+  async function circleStats(lat, lon, km, getTile) {
+    const mpp = MPP0 * Math.cos(lat * Math.PI / 180) / 2 ** RZ, r = km * 1000 / mpp, [cx, cy] = merc(lat, lon, RZ);
+    const x0 = Math.floor(cx - r), y0 = Math.floor(cy - r), w = Math.ceil(2 * r) + 1, grid = new Float32Array(w * w).fill(NaN), inside = new Uint8Array(w * w);
+    for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) {
+      const gx = x0 + i, gy = y0 + j; if ((gx + 0.5 - cx) ** 2 + (gy + 0.5 - cy) ** 2 > r * r) continue;
+      inside[j * w + i] = 1;
+      const t = await getTile(Math.floor(gx / 256), Math.floor(gy / 256)); if (t) grid[j * w + i] = t[(gy & 255) * 256 + (gx & 255)];
+    }
+    let total = 0, c35 = 0, max = 0;
+    for (let k = 0; k < grid.length; k++) if (inside[k]) { total++; const v = grid[k]; if (v >= 35) c35++; if (v > max) max = v; }
+    const blobs = thr => { const seen = new Uint8Array(w * w), sizes = [];
+      for (let k = 0; k < grid.length; k++) { if (seen[k] || !(grid[k] >= thr)) continue; let n = 0; const st = [k]; seen[k] = 1;
+        while (st.length) { const q = st.pop(), qx = q % w, qy = (q - qx) / w; n++;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = qx + dx, ny = qy + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= w) continue;
+            const m = ny * w + nx; if (!seen[m] && grid[m] >= thr) { seen[m] = 1; st.push(m); } } }
+        sizes.push(n); } return sizes; };
+    const px2 = (mpp / 1000) ** 2;
+    return {max: Math.round(max), cov35: total ? c35 / total : 0, cells: blobs(50).filter(n => n >= 2).length, big40: Math.round(Math.max(0, ...blobs(40)) * px2)};
+  }
+
+  async function addRadar(cands, io) {
+    try {
+      const lut = await radarPalette(io), stamp = Math.floor(Date.now() / 300000), cache = new Map();
+      let valid = null; try { if (io.getJSON) valid = (await io.getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json")).meta.valid; } catch (e) { /* optional */ }
+      const getTile = (x, y) => { const k = x + "/" + y; if (!cache.has(k)) cache.set(k, io.fetchBytes(`${RTILE}/${RZ}/${x}/${y}.png?_=${stamp}`).then(b => decodeTile(b, io, lut)).catch(() => null)); return cache.get(k); };
+      for (const p of cands) {
+        const near = await circleStats(p.lat, p.lon, 40, getTile);
+        let up = null, upDir = null;
+        const rm = p.hodo?.rm;
+        if (rm && Math.hypot(...rm) > 5) { // 70 km upstream, against the right-mover motion
+          const L = Math.hypot(...rm), dN = -rm[1] / L * 70, dE = -rm[0] / L * 70;
+          up = await circleStats(p.lat + dN / 111, p.lon + dE / (111 * Math.cos(p.lat * Math.PI / 180)), 40, getTile);
+          upDir = COMPASS[Math.round(((Math.atan2(dE, dN) * 180 / Math.PI) + 360) % 360 / 22.5) % 16];
+        }
+        p.radar = radarScore(near, up, upDir, valid);
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function radarScore(near, up, upDir, at) {
+    const cells = near.cells + (up ? up.cells : 0), cov = up ? (near.cov35 + up.cov35) / 2 : near.cov35, max = Math.max(near.max, up ? up.max : 0);
+    const big = Math.max(near.big40, up ? up.big40 : 0);
+    let mode, score;
+    if (cells >= 1 && cov < 0.2 && big < 1500) { mode = "discrete"; score = 7 + Math.min(cells - 1, 2) * 0.75 + (max >= 60 ? 0.5 : 0); }
+    else if (cov >= 0.2 || big >= 1500) { mode = "messy"; score = clamp(5 - (cov - 0.2) * 8, 2, 5) + (cells >= 2 ? 1 : 0); }
+    else if (max >= 35) { mode = "developing"; score = 4.5; }
+    else { mode = "none"; score = null; } // judged against the peak time in finalize()
+    return {near, up, upDir, cells, cov: +cov.toFixed(2), max, big, mode, score, at};
+  }
+
+  // ---------- tornado odds (my estimate, not an official forecast) ----------
+  function stpOf(p) {
+    const cape = p.cape || 0, lcl = p.photo?.lcl ?? 1000, srh = p.hodo ? p.hodo.srh1 : p.lsh * 6, bwd = (p.hodo ? p.hodo.shr6 : p.dsh) * 0.5144, cin = p.cin || 0;
+    const lclT = lcl < 1000 ? 1 : lcl > 2000 ? 0 : (2000 - lcl) / 1000, shrT = bwd < 12.5 ? 0 : Math.min(bwd, 30) / 20, cinT = cin < 50 ? 1 : cin > 200 ? 0 : (200 - cin) / 150;
+    return Math.max(0, cape / 1500 * lclT * Math.max(0, srh) / 150 * shrT * cinT);
+  }
+  const lerp = (xs, ys, x) => { if (x <= xs[0]) return ys[0]; for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[ys.length - 1]; };
+  function tornadoOdds(p, hrs) {
+    const stp = stpOf(p), spc = p.tp || 1;
+    let m = stp < 0.5 ? 0.5 : stp < 1 ? 0.8 : stp < 3 ? 1 + (stp - 1) * 0.15 : stp < 6 ? 1.3 + (stp - 3) * 0.1 : 1.8;
+    const rd = p.radar;
+    if (rd && hrs <= 2) m *= rd.mode === "discrete" ? 1.3 : rd.mode === "messy" ? 0.8 : rd.mode === "none" && hrs <= 1 ? 0.6 : 1;
+    const any = clamp(spc * m, 0.5, Math.min(45, spc * 2.2));
+    // If a tornado forms: split by STP, in the spirit of SPC's STP climatology for supercell tornadoes.
+    const X = [0, 1, 3, 6, 9];
+    let weak = lerp(X, [92, 85, 72, 58, 45], stp), violent = lerp(X, [0.5, 1.5, 4, 8, 13], stp);
+    if (p.sig) { weak -= 8; violent += 2; }
+    if (rd && hrs <= 2 && rd.mode === "messy") { weak += 6; violent = Math.max(0.5, violent - 1.5); }
+    weak = clamp(weak, 30, 97); violent = clamp(violent, 0.5, 20);
+    const strong = 100 - weak - violent;
+    return {stp: +stp.toFixed(1), any: +any.toFixed(1), weak: Math.round(weak), strong: Math.round(strong), violent: +violent.toFixed(1), sig2: +(any * (strong + violent) / 100).toFixed(1)};
+  }
+
+  // Chase = HRRR/SPC base blended with live radar (radar counts more as the peak gets closer). Overall = 65% chase + 35% photo.
+  function finalize(p, now = Date.now()) {
+    const base = p.base ?? p.score, hrs = Math.max(0, (new Date(p.time).getTime() - now) / 3600000);
+    let chase = base, w = 0;
+    if (p.radar) {
+      let rs = p.radar.score;
+      if (rs == null) rs = hrs >= 3 ? 5 : hrs >= 1 ? 4 : 2;
+      p.radar.used = rs;
+      w = hrs <= 1 ? 0.3 : hrs <= 3 ? 0.2 : hrs <= 6 ? 0.1 : 0.05;
+      chase = (1 - w) * base + w * rs;
+    }
+    p.radarW = w; p.hrsToPeak = hrs;
+    p.chase = clamp(chase, 0, 10);
+    p.overall = p.photo ? 0.65 * p.chase + 0.35 * p.photo.score : p.chase;
+    p.tor = tornadoOdds(p, hrs);
+    return p;
+  }
+
   // Top 5 for a mode ("overall" | "chase" | "photo"), at least 120 km apart.
   function pickBy(cands, mode) {
     const key = p => mode === "photo" ? (p.photo ? p.photo.score : -1) : mode === "chase" ? p.chase : p.overall;
@@ -237,5 +386,5 @@
     return out;
   }
 
-  return {hodograph, addHodos, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {hodograph, addHodos, addRadar, finalize, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

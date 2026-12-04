@@ -2,6 +2,7 @@
 // so the app can show rankings instantly instead of scanning the HRRR on the phone.
 import { createRequire } from "node:module";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 
 const require = createRequire(import.meta.url);
 const RankCore = require("../rank-core.js");
@@ -21,8 +22,15 @@ const [cat, torn, watchGj] = await Promise.all([
 const watches = watchGj.features.filter(f => new Date(f.properties.expire) > new Date());
 const issue = cat.features[0]?.properties?.ISSUE_ISO || null;
 
+async function fetchBytes(url, range) {
+  const r = await fetch(url, { headers: range ? { ...UA, Range: range } : UA });
+  if (!r.ok) throw new Error(`${new URL(url).host} returned ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+const radarIO = { fetchBytes, inflate: b => new Uint8Array(inflateSync(b)) };
+
 const towns = JSON.parse(readFileSync("data/towns.json", "utf8"));
-const result = await RankCore.computeTargets({ cat, torn, watches, towns, getJSON, onStatus: s => console.log(s) });
+const result = await RankCore.computeTargets({ cat, torn, watches, towns, getJSON, radarIO, onStatus: s => console.log(s) });
 const out = {
   generated: new Date().toISOString(),
   issue,
