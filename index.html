@@ -965,9 +965,13 @@ function buildRadar(){
   if(!natParked) rLayers.forEach(l => l.addTo(radar)); // parked while the close-up radar is showing (saves phone memory)
   showFrame(rIdx);
 }
-// An amber note on the map when the newest radar picture is more than 10 minutes old.
-function radarAge(latest){ const el = $("rStale"); if(!el) return; const a = latest ? Math.round((Date.now() - latest) / 60e3) : null;
-  el.textContent = a != null && a > 10 ? `Radar is ${a} min old` : ""; el.hidden = !(a != null && a > 10); }
+// An amber note on the map when the newest radar picture is late. "Late" depends on the radar: with storms around a radar
+// scans every 4-6 minutes, but with nothing to see it drops to one scan every 10 minutes (clear-air mode), so its newest
+// picture is routinely 10-12 minutes old. The note only shows once a picture is overdue for that radar's own pace.
+function radarAge(latest, times){ const el = $("rStale"); if(!el) return; const a = latest ? Math.round((Date.now() - latest) / 60e3) : null;
+  const gaps = (times || []).slice(-5).map((t, i, x) => i ? (t - x[i - 1]) / 60e3 : null).filter(g => g > 0).sort((p, q) => p - q), pace = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 5;
+  const limit = Math.max(10, Math.round(pace * 1.5 + 2)), late = a != null && a > limit;
+  el.textContent = late ? `Radar is ${a} min old` : ""; el.hidden = !late; }
 function showFrame(i){
   rLayers.forEach((l, k) => l.setOpacity(!hiSite && k === i ? 0.85 : 0));
   rIdx = i;
@@ -976,7 +980,7 @@ function showFrame(i){
     const t = hiTimes[hiIdx], last = hiTimes[hiTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
     $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
     $("rAgo").textContent = V2 && view === "home" ? (ago ? `-${ago} min` : "radar") : `K${hiSite} ${hiKey.includes("|og|") ? "super-res" : "hi-res"}` + (ago ? ` · -${ago} min` : "");
-    radarAge(last); return; }
+    radarAge(last, hiTimes); return; }
   const mins = FRAME_MIN[i];
   const t = rValid ? new Date(rValid.getTime() - mins*60000) : null; radarAge(rValid);
   $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
