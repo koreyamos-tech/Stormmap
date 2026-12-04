@@ -149,7 +149,15 @@ body.v2 .strip .s{max-width:290px;align-items:flex-start}body.v2 .strip b,body.v
 body.view-home .pro-only, body.view-pro .home-only, body.view-photo .home-only, body:not(.view-photo) .photo-only{display:none!important}
 body.view-photo #cpFold, body.view-photo #vpanel, body.view-photo aside details.sec.fold:not(.photo-only), body.view-photo aside .grp:not(.photo-only), body.view-photo aside details.note, body.view-photo #modesTop, body.view-photo .modes, body.view-photo #locBtn + #runBtn{display:none!important}
 body.view-pro details.sx[data-s="photo"], body.view-pro .strip span.ph{display:none!important}
-@media(max-width:520px){body.v2 .views button{padding:6px 11px}}
+@media(max-width:520px){body.v2 .views button{padding:6px 9px;font-size:13.5px}}
+#aboutPage{display:none;max-width:760px;margin:0 auto;padding:6px 12px 40px}body.view-about #aboutPage{display:block}
+body.view-about .wrap, body.view-about #answer, body.view-about #chase, body.view-about #cpFold, body.view-about #install, body.view-about #netBar, body.view-about #locBtn, body.view-about #runBtn, body.view-about #clock{display:none!important}
+#aboutPage .ab{margin:10px 0;border:1px solid var(--line);border-radius:16px;background:var(--card,#141e34);padding:16px;overflow-wrap:anywhere}
+#aboutPage h2{font:700 30px/1.1 "Barlow Condensed",sans-serif;margin:14px 4px 4px}#aboutPage h3{font:700 20px/1.2 "Barlow Condensed",sans-serif;margin:0 0 6px}
+#aboutPage p{font-size:15px;line-height:1.55;margin:0 0 8px}#aboutPage p:last-child{margin-bottom:0}#aboutPage ol,#aboutPage ul{margin:4px 0 0;padding-left:20px;font-size:15px;line-height:1.55}#aboutPage li{margin:5px 0}
+#aboutPage .lead{font-size:16.5px;color:var(--ink);margin:0 4px 6px}#aboutPage .k{font:700 11.5px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+#aboutPage .pg{border-left:4px solid var(--c)}#aboutPage button{margin-top:10px;min-height:46px;padding:6px 16px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14.5px}
+#aboutPage .sm{font-size:13px;color:var(--mute)}
 .modeSw{display:block;width:calc(100% - 28px);margin:16px 14px 22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;text-align:left}
 body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empty{display:none!important}
 .ans{--tc:#7aa2ff;display:block;padding:12px 14px;border-radius:16px;border:1px solid var(--line);border-left:5px solid var(--tc);background:linear-gradient(90deg,color-mix(in srgb,var(--tc) 18%,transparent),var(--card) 70%);cursor:pointer;transition:border-color .3s,background .3s}
@@ -534,7 +542,7 @@ header .sm{display:none}
 <header>
   <img class="logo v2-inline" src="icons/favicon-32.png" alt="" width="26" height="26">
   <h1>TARGET BOARD</h1>
-  <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Beginner</button><button type="button" data-view="pro">Advanced</button><button type="button" data-view="photo">Photo</button></div>
+  <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Beginner</button><button type="button" data-view="pro">Advanced</button><button type="button" data-view="photo">Photo</button><button type="button" data-view="about">About</button></div>
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
   <button id="locBtn" type="button" class="pro-only">My location</button>
@@ -546,6 +554,33 @@ header .sm{display:none}
 <div id="chase" class="pro-only"></div>
 <details id="cpFold" class="fold pro-only" hidden><summary><h3>Flagged storms</h3><span class="sum" id="cpSum"></span></summary><div id="cpFlag"></div></details>
 
+<section id="aboutPage" aria-label="About this app">
+  <h2>What Target Board is</h2>
+  <p class="lead">A severe-weather app that answers three questions for one exact spot: is a storm coming here, when does it get here, and what should I do. It also gives storm chasers and photographers the tools to pick a target and stay safe doing it.</p>
+  <div class="ab pg" style="--c:#4fb3ff"><div class="k">Page 1</div><h3>Beginner: for anyone at home</h3>
+    <p>Plain words, no weather jargon. The top card always holds the one thing that matters right now. Three timers count down to when a storm arrives, when it passes and when you're all clear. Below that: what to expect today, the next thing to watch, the radar, and reports near you.</p>
+    <button type="button" data-open="home">Open Beginner</button></div>
+  <div class="ab pg" style="--c:#ff8a1f"><div class="k">Page 2</div><h3>Advanced: for storm chasers</h3>
+    <p>Today's best chase targets ranked by weather alone, with tornado odds, shear and timing. Live supercells ranked by strength, velocity scans that flag rotation, confirmed storm reports, an escape-route line, intercept planning, and the app's full track record.</p>
+    <button type="button" data-open="pro">Open Advanced</button></div>
+  <div class="ab pg" style="--c:#c9a0ff"><div class="k">Page 3</div><h3>Photo: for storm and sky photographers</h3>
+    <p>Targets ranked for the picture instead of the tornado odds: light, storm structure and open ground. A sunset color forecast with a map, a wildcard pick that's a gamble on purpose, and a finder that picks a place to stand ahead of a supercell.</p>
+    <button type="button" data-open="photo">Open Photo</button></div>
+  <div class="ab"><div class="k">Getting started</div><h3>Basic instructions</h3>
+    <ol><li><b>Set your spot.</b> On Beginner, tap <b>Use my location</b>, or tap the map and confirm. Everything on that page is for that one spot. Move it any time.</li>
+      <li><b>Put it on your Home Screen.</b> On iPhone: tap Share, then <b>Add to Home Screen</b>, and open it from the new icon. On Android or a computer, use the Install button.</li>
+      <li><b>Turn on alerts.</b> In "Storm alerts on this phone", tap <b>Turn on alerts</b>. Tornado and severe storm warnings always come through. Set quiet hours for everything else.</li>
+      <li><b>Read the top card first.</b> Red means act now. Orange means get ready. Everything below it is detail.</li>
+      <li><b>Chasers:</b> your target board holds steady so you can commit to a plan. It changes only for a big shift, or when you tap <b>Fresh rescan</b>.</li>
+      <li><b>Tap things.</b> Cards, map circles and list items open for the why behind them.</li></ol></div>
+  <div class="ab"><div class="k">The reason</div><h3>Why I made it</h3>
+    <p>I chase storms and photograph them, and I kept juggling several apps to answer simple questions. The people I care about at home had it worse: a warning would go out and they couldn't tell if it meant them, or how long they had.</p>
+    <p>So I built one app with two jobs. Tell someone at home, in plain words, what's coming and when. And give chasers and photographers honest tools, including a public record of when the app was right and when it was wrong.</p></div>
+  <div class="ab"><div class="k">Please read</div><h3>What this app is not</h3>
+    <p>It is not an official warning source. Arrival times, tornado chances, photo scores and sunset scores are estimates from radar and forecast models, and storms change fast. Warnings come from the National Weather Service: when one is issued for you, act on it. Keep a second way to get warnings, like a weather radio.</p>
+    <p class="sm">Data: National Weather Service, Storm Prediction Center, Iowa Environmental Mesonet, NOAA radar, Open-Meteo, OpenStreetMap, Esri.</p></div>
+  <div class="ab"><div class="k">Help me</div><h3>Tell me what to fix</h3><p>This is still being built. If something is broken, confusing or missing, I want to know.</p><button type="button" data-open="fb">Send feedback</button></div>
+</section>
 <div class="install" id="install"><span id="installTxt"></span><span class="sp"></span><button type="button" id="installGo" hidden>Install</button><button type="button" id="installX" aria-label="Dismiss">✕</button></div>
 <div class="wrap">
   <div class="maps">
@@ -714,7 +749,7 @@ const V2 = (() => { const q = new URLSearchParams(location.search).get("preview"
   try { if(q === "1") localStorage.setItem("tb-v2", "1"); if(q === "0") localStorage.setItem("tb-v2", "0"); return localStorage.getItem("tb-v2") !== "0"; } catch { return q !== "0"; } })();
 if(V2) document.body.classList.add("v2");
 // Page mode: "home" = Beginner (plain language, for people at home), "pro" = Advanced (chasers and photographers).
-let view = (() => { const q = new URLSearchParams(location.search).get("view"); if(q === "home" || q === "pro" || q === "photo") return q; try { return localStorage.getItem("tb-view") || "home"; } catch { return "home"; } })();
+let view = (() => { const q = new URLSearchParams(location.search).get("view"); if(q === "home" || q === "pro" || q === "photo" || q === "about") return q; try { const v = localStorage.getItem("tb-view") || "home"; return v === "about" ? "home" : v; } catch { return "home"; } })();
 const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView(HASH.length ? [HASH[0], HASH[1]] : [35, -95], HASH.length ? HASH[2] : 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
@@ -2904,7 +2939,8 @@ function answerPro(list){
   return `<div class="ans blue" style="--tc:${color(sc)}"><div class="row1"><div class="tx"><div class="k">${who} best ${view === "photo" ? "photo " : ""}target${tor}</div><div class="m">${esc(t.place)}<span class="scc" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}</span></div><div class="s">${sub}</div></div><div class="big">${big[0]}<span class="lbl">${big[1]}</span></div></div></div>`;
 }
 function setView(v){
-  view = v; try { localStorage.setItem("tb-view", v); } catch {}
+  view = v; try { if(v !== "about") localStorage.setItem("tb-view", v); } catch {}
+  document.body.classList.toggle("view-about", v === "about"); if(v === "about") scrollTo(0, 0);
   document.body.classList.toggle("view-home", v === "home"); document.body.classList.toggle("view-pro", v === "pro"); document.body.classList.toggle("view-photo", v === "photo");
   rankMode = v === "photo" ? "photo" : proMode;
   v === "photo" ? (lyr.sunset.addTo(map), wildLyr.addTo(map), map.removeLayer(aoiMain), loadSunset()) : (map.removeLayer(lyr.sunset), map.removeLayer(wildLyr));
@@ -3047,6 +3083,7 @@ async function renderAlerts(busy){
   }
 }
 alertsReady.then(() => renderAlerts());
+$("aboutPage").addEventListener("click", e => { const o = e.target.closest("[data-open]")?.dataset.open; if(!o) return; if(o === "fb") $("fbBtn").click(); else { setView(o); scrollTo(0, 0); } });
 // Send feedback: a short note saved on the alerts server for the app's owner to read. No location is sent.
 $("fbBtn").addEventListener("click", () => {
   if($("fb")) return; const el = document.createElement("div"); el.id = "fb"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true");
