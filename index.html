@@ -2,8 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Target Board</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a0f1c">
+<link rel="icon" type="image/png" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Target Board">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -189,6 +197,12 @@ details.fold[open]>summary{margin-bottom:8px}
 .hm-sx>summary{list-style:none;padding:10px 0;cursor:pointer;font:700 15px "Barlow Condensed",sans-serif;display:flex;justify-content:space-between}
 .hm-sx>summary::-webkit-details-marker{display:none}.hm-sx>summary::after{content:"▸";color:var(--mute)}.hm-sx[open]>summary::after{content:"▾"}
 .hm-sx div{font-size:14px;padding-bottom:10px}.hm-sx ul{margin:4px 0;padding-left:18px}
+/* --- installed app: keep clear of the notch and home bar --- */
+header{padding-top:max(10px, env(safe-area-inset-top));padding-left:max(14px, env(safe-area-inset-left));padding-right:max(14px, env(safe-area-inset-right))}
+aside{padding-bottom:env(safe-area-inset-bottom)}
+.install{display:none;align-items:center;gap:10px;padding:8px 14px;background:#4fb3ff18;border-bottom:1px solid #2f6c9a;font-size:13px}
+.install.show{display:flex}.install b{color:#8fd0ff}.install .sp{flex:1}
+.install button{min-height:32px;padding:4px 10px;font-size:13px}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -226,6 +240,7 @@ header .sm{display:none}
   <button id="locBtn" type="button" class="pro-only"><span class="lg">Use my location</span><span class="sm">Locate me</span></button>
   <button id="runBtn" type="button" class="pro-only">Re-rank<span class="lg"> targets</span></button>
 </header>
+<div class="install" id="install"><span id="installTxt"></span><span class="sp"></span><button type="button" id="installGo" hidden>Install</button><button type="button" id="installX" aria-label="Dismiss">✕</button></div>
 <div class="wrap">
   <div class="maps">
     <div id="map"></div>
@@ -1351,6 +1366,23 @@ function setView(v){
   if(v === "home"){ homeCentered = false; renderHome(); } else if(lastCands.length) renderTargets(lastCands, fittedDay === curDay);
 }
 document.querySelectorAll(".views button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+
+// ---------- installable app ----------
+// Service worker (sw.js): quick start, works with weak signal, and shows alerts. Plus a one-time install hint.
+const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let swReg = null, installEvt = null;
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(r => { swReg = r; }).catch(e => console.warn("service worker", e));
+function installHint(){
+  let seen = false; try { seen = localStorage.getItem("tb-install-x") === "1"; } catch {}
+  if(STANDALONE || seen) return;
+  if(IOS){ $("installTxt").innerHTML = "Install the app: tap <b>Share</b> then <b>Add to Home Screen</b>. Alerts need it on iPhone."; $("install").classList.add("show"); }
+  else if(installEvt){ $("installTxt").textContent = "Install Target Board as an app for one-tap access and alerts."; $("installGo").hidden = false; $("install").classList.add("show"); }
+}
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; installHint(); });
+$("installGo").addEventListener("click", async () => { if(!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("install").classList.remove("show"); });
+$("installX").addEventListener("click", () => { $("install").classList.remove("show"); try { localStorage.setItem("tb-install-x", "1"); } catch {} });
+installHint();
 
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
