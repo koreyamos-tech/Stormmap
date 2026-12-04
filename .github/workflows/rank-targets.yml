@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install the reader for satellite lightning files
+        run: npm install --no-save --no-audit --no-fund h5wasm@0.10.3 || echo "lightning reader not installed; offshore lightning is skipped this run"
       - name: Rank targets, update scorecards, scan couplets
         env:
           STORE_DIR: store
