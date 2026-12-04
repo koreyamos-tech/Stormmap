@@ -464,6 +464,20 @@ body.focus.view-home .ans .m{font-size:34px}
 .qh small{flex-basis:100%;color:var(--mute);font-size:12px;line-height:1.35}
 .bw{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}.bw>div{padding:10px;border-radius:12px;background:#ffffff0a;border-top:3px solid var(--c);font-size:13px;line-height:1.4;overflow-wrap:anywhere;min-width:0}
 .bw .k{display:block;font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--c);margin-bottom:5px}.bw b{display:block;font:700 17px/1.2 "Barlow Condensed",sans-serif}.bw small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
+#netBar{display:none;margin:8px 12px 0;padding:10px 12px;border-radius:12px;background:#ff8a1f1f;border:1px solid #ff8a1f88;color:var(--ink);font-size:13.5px;line-height:1.4}
+#netBar.on{display:block}#netBar b{color:#ffb36b}
+.psRes{margin-top:8px;padding:10px;border-radius:10px;background:#ffffff0a;border-left:3px solid #5fd3c9;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.psRes b{color:var(--ink)}.psRes small{display:block;color:var(--mute);font-size:12px;margin-top:4px}.psRes .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.psRes a,.scItem .row{flex-wrap:wrap}.psRes a{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:13px;text-decoration:none}
+.recap ul{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.5}.recap li{margin:3px 0;overflow-wrap:anywhere}
+.recap button{margin-top:10px;min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px}
+#intro{position:fixed;inset:0;z-index:3000;background:#060a14e6;display:flex;align-items:center;justify-content:center;padding:20px}
+#intro .box{max-width:420px;width:100%;background:var(--card,#141e34);border:1px solid var(--line);border-radius:18px;padding:22px 20px 18px}
+#intro h3{font:700 26px/1.15 "Barlow Condensed",sans-serif;margin:0 0 8px}#intro p{font-size:15.5px;line-height:1.5;margin:0 0 6px;color:var(--ink)}
+#intro .dots{display:flex;gap:6px;margin:14px 0}#intro .dots i{width:8px;height:8px;border-radius:50%;background:#ffffff26}#intro .dots i.on{background:#4fb3ff}
+#intro .row{display:flex;gap:10px;flex-wrap:wrap}#intro button{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;padding:6px 12px}
+#intro button.go{background:#4fb3ff;color:#08111f;border-color:#4fb3ff}#intro .n{font:700 12px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -495,6 +509,7 @@ header .sm{display:none}
   <button id="runBtn" type="button" class="pro-only">Re-rank</button>
 </header>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
+<div id="netBar" role="status"></div>
 <div id="chase" class="pro-only"></div>
 <div id="cpFlag" class="pro-only"></div>
 
@@ -511,6 +526,7 @@ header .sm{display:none}
       <div id="hmBanner"></div>
       <div id="hmRibbon" class="v2-only"></div>
       <div id="hmBrief" class="v2-only"></div>
+      <div id="hmRecap" class="v2-only"></div>
       <div id="hmOther" class="v2-only"></div>
       <div id="hmStorm"></div>
       <div id="hmReceipts" class="v2-only"></div>
@@ -579,7 +595,14 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
 const fmtTime = d => d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit", timeZoneName:"short"});
 const fmtHour = d => (new Date(d).toDateString() === new Date().toDateString() ? "" : new Date(d).toLocaleDateString([], {weekday:"short"}) + " ") + new Date(d).toLocaleTimeString([], {hour:"numeric", timeZoneName:"short"});
-async function getJSON(url){ const r = await fetch(url, {cache:"no-store"}); if(!r.ok){ const e = new Error(new URL(url).host + " returned " + r.status); e.status = r.status; throw e; } return r.json(); }
+// Signal tracking: after repeated failures the app says so plainly instead of quietly showing old numbers.
+let netOkAt = Date.now(), netFails = 0;
+function netBar(){ const el = $("netBar"); if(!el) return; const off = navigator.onLine === false || (netFails >= 3 && Date.now() - netOkAt > 3*60e3);
+  el.classList.toggle("on", off); if(off) el.innerHTML = `<b>No signal since ${esc(new Date(netOkAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> Targets, the map and the last storm positions are saved copies. Warnings, radar and timers can't update until you're back in coverage: keep a weather radio on.`; }
+addEventListener("online", () => { netFails = 0; netBar(); }); addEventListener("offline", netBar); setInterval(netBar, 30e3);
+async function getJSONt(url, ms = 12000){ const r = await fetch(url, {signal: AbortSignal.timeout(ms)}); if(!r.ok) throw new Error(new URL(url).host + " returned " + r.status); return r.json(); }
+async function getJSON(url){ let r; try { r = await fetch(url, {cache:"no-store"}); } catch(e){ netFails++; netBar(); throw e; }
+  if(netFails || Date.now() - netOkAt > 20e3){ netOkAt = Date.now(); if(netFails){ netFails = 0; netBar(); } } if(!r.ok){ const e = new Error(new URL(url).host + " returned " + r.status); e.status = r.status; throw e; } return r.json(); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let userLoc = null;
 
@@ -1509,14 +1532,14 @@ let lastPicks = [];
 
 // ---------- live storm cells (NEXRAD storm tracking) + intercept planner ----------
 // IEM's feed of each radar's storm-cell attributes: position, motion, max dBZ, hail size, mesocyclone and TVS flags.
-let cells = [], cellsAll = [], cellsFeed = [], cellsReady = false, supercells = []; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
+let cells = [], cellsAll = [], cellsFeed = [], cellsReady = false, supercells = [], cellsAt = 0; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
 const icpt = L.DomUtil.create("div", "icpt", $("map"));
 L.DomEvent.disableClickPropagation(icpt); L.DomEvent.disableScrollPropagation(icpt);
 async function loadCells(){
   const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now());
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const kept = [];
-  cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); cellsReady = true; // everything, for the Beginner page
+  cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); cellsReady = true; cellsAt = Date.now(); // everything, for the Beginner page
   cellsAll = gj.features.filter(f => f.properties.max_dbz >= 40).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
   for(const f of gj.features){ const p = f.properties, [lon, lat] = f.geometry.coordinates;
     // Radar mesocyclone strength runs 1-25; 1-2 are weak, noisy circulations. Keep 5+, or 3-4 inside a 50+ dBZ core.
@@ -1599,6 +1622,35 @@ async function scFormation(){
     if(gap == null && miss === 1) gap = lastNo; // not a supercell at the oldest look
     s.first = first; s.formed = gap != null ? Math.round((gap + first) / 2) : null; s.long = gap == null && known;
   }
+}
+// ---------- Roads (OpenStreetMap, through the public OSRM router and Overpass) ----------
+const OSRM = "https://router.project-osrm.org", roadCache = new Map();
+const refFmt = r => String(r || "").split(";")[0].trim().replace(/ Business$/, "").replace(/^([A-Z]{1,2}) /, "$1-");
+// Drive time, distance and the main roads between two points. Null when the router can't be reached.
+async function roadRoute(a, b){
+  const key = [a, b].flat().map(v => v.toFixed(3)).join(","), hit = roadCache.get(key); if(hit && Date.now() - hit.at < 10*60e3) return hit.v;
+  let v = null;
+  try { const j = await getJSONt(`${OSRM}/route/v1/driving/${a[1].toFixed(5)},${a[0].toFixed(5)};${b[1].toFixed(5)},${b[0].toFixed(5)}?steps=true&overview=false`, 9000), rt = j.routes[0], by = new Map();
+    for(const st of rt.legs[0].steps){ const nm = refFmt(st.ref) || st.name; if(!nm) continue; by.set(nm, (by.get(nm) || 0) + st.distance); }
+    const roads = [...by].filter(([, d]) => d >= Math.max(1500, rt.distance * 0.15)).slice(0, 3).map(([n]) => n);
+    v = {min: Math.round(rt.duration / 60), mi: Math.round(rt.distance / 1609), roads: roads.length ? roads : [...by].sort((x, y) => y[1] - x[1]).slice(0, 1).map(([n]) => n)}; } catch {}
+  roadCache.set(key, {at: Date.now(), v}); return v;
+}
+// Interstates and US / state highways a straight path crosses (a = start, b = end), as [{ref, km from a}].
+const hwyCache = new Map();
+async function hwyCrossings(a, b){
+  const key = [a, b].flat().map(v => v.toFixed(2)).join(","); if(hwyCache.has(key)) return hwyCache.get(key);
+  const q = `[out:json][timeout:8];way(around:300,${a[0].toFixed(4)},${a[1].toFixed(4)},${b[0].toFixed(4)},${b[1].toFixed(4)})["highway"~"^(motorway|trunk|primary)$"]["ref"];out geom;`;
+  let out = null;
+  for(const host of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]){
+    try { const j = await getJSONt(host + "?data=" + encodeURIComponent(q), 10000), k = Math.cos(a[0] * Math.PI / 180), xy = (la, lo) => [(lo - a[1]) * 111.2 * k, (la - a[0]) * 111.2], B = xy(b[0], b[1]), best = new Map();
+      for(const w of j.elements || []){ const g = w.geometry || [], ref = refFmt(w.tags && w.tags.ref); if(!ref) continue;
+        for(let i = 1; i < g.length; i++){ const p = xy(g[i - 1].lat, g[i - 1].lon), q2 = xy(g[i].lat, g[i].lon), r = [q2[0] - p[0], q2[1] - p[1]], den = B[0] * r[1] - B[1] * r[0]; if(Math.abs(den) < 1e-9) continue;
+          const t = (p[0] * r[1] - p[1] * r[0]) / den, u = (p[0] * B[1] - p[1] * B[0]) / den; if(t < 0 || t > 1 || u < 0 || u > 1) continue;
+          const km = t * Math.hypot(...B), rank = /^I-/.test(ref) ? 0 : /^US-/.test(ref) ? 1 : 2; if(!best.has(ref) || best.get(ref).km < km) best.set(ref, {ref, km, rank}); } }
+      out = [...best.values()]; break; } catch {}
+  }
+  if(out) hwyCache.set(key, out); return out || [];
 }
 // ---------- Geography for photo ratings ----------
 // Land cover around a point from Esri's Sentinel-2 10 m land-cover map (made from satellite imagery), and terrain relief from the
@@ -1698,7 +1750,11 @@ function renderChase(){
     else if(Math.abs(right) > 40) txt = `${head} Its track stays ${mi(right)} mi from you: no threat to your position unless it turns hard.`;
     else if(along > 0) txt = `${head} Its track passes ${mi(right)} mi to your ${dirName((mvDir + (right > 0 ? 270 : 90)) % 360)}. If it turns right, your way out is <b>${dirName(right > 0 ? (mvDir + 90) % 360 : (mvDir + 270) % 360)}</b>.`;
     else txt = `${head} It's moving away from you. Catching it means a stern chase${spd ? ` at ${Math.round(spd * 0.621)} mph` : ""}; approach from the ${dirName((mvDir + 135) % 360)} to stay out of the core.`;
-    rows.push(`<div class="r"><span class="k">Escape</span><span>${txt}</span></div>`); }
+    const outB = eta != null && Math.abs(right) < 16 ? (right >= -3 ? (mvDir + 90) % 360 : (mvDir + 270) % 360) : along > 0 && Math.abs(right) <= 40 ? (right > 0 ? (mvDir + 90) % 360 : (mvDir + 270) % 360) : null;
+    const old = cellsAt && now - cellsAt > 6*60e3 ? `<span class="hot">Storm positions are ${Math.round((now - cellsAt) / 60e3)} min old.</span> ` : "";
+    rows.push(`<div class="r"><span class="k">Escape</span><span>${old}${txt}<span id="escRoad"></span></span></div>`);
+    if(outB != null){ const rr = outB * Math.PI / 180, dest = offsetKm(me[0], me[1], 25 * Math.cos(rr), 25 * Math.sin(rr));
+      roadRoute(me, dest).then(v => { const e2 = $("escRoad"); if(v && v.roads.length && e2) e2.innerHTML = ` By road: <b>${v.roads.map(esc).join(", then ")}</b> (15 miles ${dirName(outB)} is about ${v.min} min).`; }); } }
   const el0 = sunElev(me[0], me[1], now);
   if(el0 > -0.83){ let t = now; while(t < now + 16*3600e3 && sunElev(me[0], me[1], t) > -0.83) t += 60e3;
     const left = t - now; rows.push(`<div class="r"><span class="k">Daylight</span><span>${left < 90*60e3 ? `<span class="hot">${durTxt(left)} left.</span>` : `${durTxt(left)} left.`} Sunset ${esc(new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}, usable light about 25 min past that.${left < 90*60e3 ? " Decide now where you'll be when it gets dark." : ""}</span></div>`); }
@@ -1706,6 +1762,35 @@ function renderChase(){
   el.innerHTML = rows.join("");
 }
 setInterval(renderChase, 60e3);
+// Photo spot finder: a specific place to stand for one supercell. Looks 30 minutes ahead on the storm's inflow (right) side,
+// 6 to 8 miles from where the updraft will be, and picks open ground on a rise that sits on a road.
+const psCache = new Map();
+async function photoSpot(s){
+  const mvDir = (s.drct + 180) % 360, r = mvDir * Math.PI / 180, spd = (s.sknt || 0) * 1.852, age = Math.max(0, (Date.now() - Date.parse(s.valid)) / 3600e3), T = 0.5;
+  const C = offsetKm(s.lat, s.lon, spd * (age + T) * Math.cos(r), spd * (age + T) * Math.sin(r)), when = Date.now() + T * 3600e3;
+  const cand = []; for(const d of [10, 13]) for(const a of [60, 90, 120]){ const b = (mvDir + a) * Math.PI / 180; cand.push({d, a, ll: offsetKm(C[0], C[1], d * Math.cos(b), d * Math.sin(b))}); }
+  const ring = (ll, km) => [[0, 0], [km, 0], [-km, 0], [0, km], [0, -km]].map(([n, e]) => offsetKm(ll[0], ll[1], n, e));
+  const lcPts = cand.flatMap(c => ring(c.ll, 0.4)), elPts = cand.flatMap(c => ring(c.ll, 2));
+  const [lc, el] = await Promise.all([
+    getJSONt(GEO_LC.replace("computeStatisticsHistograms", "getSamples") + "?geometry=" + encodeURIComponent(JSON.stringify({points: lcPts.map(p => [+p[1].toFixed(5), +p[0].toFixed(5)]), spatialReference: {wkid: 4326}})) + "&geometryType=esriGeometryMultipoint&returnFirstValueOnly=true&f=json", 15000),
+    getJSONt(`https://api.open-meteo.com/v1/elevation?latitude=${elPts.map(p => p[0].toFixed(4)).join(",")}&longitude=${elPts.map(p => p[1].toFixed(4)).join(",")}`, 12000)]);
+  const val = new Array(lcPts.length).fill(0); (lc.samples || []).forEach((x, i) => { val[x.locationId ?? i] = parseInt(x.value) || 0; });
+  cand.forEach((c, i) => { const v = val.slice(i * 5, i * 5 + 5), e = el.elevation.slice(i * 5, i * 5 + 5);
+    c.open = v.filter(x => x === 5 || x === 11 || x === 8).length / 5; c.built = v.filter(x => x === 7).length / 5; c.wet = v[0] === 1 || v[0] === 4;
+    c.rise = e[0] - (e[1] + e[2] + e[3] + e[4]) / 4; c.score = c.open * 4 + Math.max(-1.5, Math.min(2, c.rise / 8)) - c.built * 2 - (c.wet ? 10 : 0) + (c.a === 90 ? 0.5 : 0); });
+  const top = [...cand].sort((x, y) => y.score - x.score).slice(0, 3);
+  for(const c of top){ try { const w = (await getJSONt(`${OSRM}/nearest/v1/driving/${c.ll[1].toFixed(5)},${c.ll[0].toFixed(5)}?number=1`, 8000)).waypoints[0]; c.road = w.name || "an unnamed road"; c.roadM = w.distance; c.at = [w.location[1], w.location[0]]; } catch {} }
+  const pick = top.find(c => c.at && c.roadM < 800) || top.filter(c => c.at).sort((x, y) => x.roadM - y.roadM)[0] || top[0];
+  const at = pick.at || pick.ll, look = brgTo(at, C), dist = kmBetween(at, C);
+  return {at, when, look, mi: Math.round(dist * 0.621), road: pick.road || null, onRoad: !!pick.at, open: pick.open, rise: Math.round(pick.rise * 3.28), place: scPlace({lat: at[0], lon: at[1]}), mvDir, geo: geoGet(at[0], at[1])};
+}
+function psHTML(p){
+  const t = new Date(p.when).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), maps = /iPhone|iPad|Mac/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${p.at[0].toFixed(5)},${p.at[1].toFixed(5)}&dirflg=d` : `https://www.google.com/maps/dir/?api=1&destination=${p.at[0].toFixed(5)},${p.at[1].toFixed(5)}&travelmode=driving`;
+  const ground = p.open >= 0.8 ? "open ground" : p.open >= 0.4 ? "partly open ground" : "mostly trees or buildings (best available nearby)";
+  return `<b>Photo spot: ${p.road ? esc(p.road) + ", " : ""}${esc(p.place)}</b><br>${ground.replace(/^./, c => c.toUpperCase())}${p.rise >= 10 ? `, about ${p.rise} ft above its surroundings` : p.rise <= -10 ? `, about ${-p.rise} ft below its surroundings` : ", level with its surroundings"}. Around ${esc(t)} the updraft should be about ${p.mi} mi to your <b>${dirName(p.look)}</b>, crossing left to right toward the ${dirName(p.mvDir)}. Be set up 10 minutes early and leave when rain or hail reaches you.
+    <small>Picked from satellite land cover, elevation and the road map${p.onRoad ? "" : " (no road found close by, so check access)"}. A tree line or building right at the roadside can still block the view, and the storm may turn.</small>
+    <div class="row"><button type="button" data-ps="map">Show spot on map</button><a href="${maps}" target="_blank" rel="noopener">Directions</a></div>`;
+}
 function renderSupercells(){
   renderChase();
   const el = $("scList"); if(!el) return;
@@ -1720,11 +1805,18 @@ function renderSupercells(){
         <div class="scStr" style="--c:${col}"><b>${str.toFixed(1)}</b><span class="bar"><i style="width:${str * 10}%"></i></span>${str >= 7 ? "Intense" : str >= 5 ? "Strong" : "Moderate"}</div>
         <small>${[tvs ? "<b>TVS</b>" : "", `Meso ${meso}`, `${s.max_dbz} dBZ`, s.max_size >= 0.25 ? `hail to ${s.max_size}"` : "", s.sknt ? `${dirName((s.drct + 180) % 360)} at ${Math.round(s.sknt * 1.15)} mph` : "nearly stationary", d != null ? `${Math.round(d * 0.621)} mi ${dirName(brgTo(me, [s.lat, s.lon]))} of you` : "", `K${esc(s.nexrad)}`, scAge(s)].filter(Boolean).join(" · ")}</small></div>
         <div class="scPhoto" style="--c:${ph.col}"><span class="k">Photo</span><b>${ph.label}</b>${esc(ph.why.join("; "))}.${ph.side ? " " + esc(ph.side) : ""}${ph.geo ? `<br>${esc(ph.geo.note.replace(/^Terrain: /, ""))}` : ""}</div></div>
-        <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="icpt">Plan intercept</button></div></div>`; }).join("")
+        <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="icpt">Plan intercept</button><button type="button" data-a="spot">Find a photo spot</button></div><div class="psRes" ${psCache.has(s.nexrad + s.storm_id) ? "" : "hidden"}>${psCache.has(s.nexrad + s.storm_id) ? psHTML(psCache.get(s.nexrad + s.storm_id)) : ""}</div></div>`; }).join("")
     + (list.length > 12 ? `<div class="item status">+${list.length - 12} more on the map</div>` : "");
   el.querySelectorAll(".scItem").forEach(it => { const s = list[+it.dataset.i].s;
     it.querySelector('[data-a="map"]').addEventListener("click", () => { vStick = Date.now(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
-    it.querySelector('[data-a="icpt"]').addEventListener("click", () => { $("map").scrollIntoView({behavior: "smooth", block: "start"}); planIntercept(s); }); });
+    it.querySelector('[data-a="icpt"]').addEventListener("click", () => { $("map").scrollIntoView({behavior: "smooth", block: "start"}); planIntercept(s); });
+    const box = it.querySelector(".psRes"), key = s.nexrad + s.storm_id;
+    it.querySelector('[data-a="spot"]').addEventListener("click", async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "Looking…"; box.hidden = false; box.textContent = "Checking the ground and roads ahead of this storm…";
+      try { const p = await photoSpot(s); psCache.set(key, p); box.innerHTML = psHTML(p); } catch { box.textContent = "Couldn't find a spot right now (the land-cover or road service didn't answer). Try again in a minute."; }
+      b.disabled = false; b.textContent = "Find a photo spot"; });
+    box.addEventListener("click", e => { if(!e.target.closest('[data-ps="map"]')) return; const p = psCache.get(key); if(!p) return;
+      L.marker(p.at, {icon: L.divIcon({className: "", html: '<div class="pin" style="background:#5fd3c9;box-shadow:0 0 0 2px #5fd3c9">◉</div>', iconSize: [28, 28], iconAnchor: [14, 14]})}).bindPopup("Photo spot").addTo(icptLyr);
+      vStick = Date.now(); map.setView(p.at, Math.max(map.getZoom(), 11)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); }); });
 }
 function getLoc(){ return new Promise((res, rej) => { if(userLoc) return res(userLoc); if(!navigator.geolocation) return rej(new Error("no location"));
   navigator.geolocation.getCurrentPosition(p => { userLoc = [p.coords.latitude, p.coords.longitude];
@@ -1775,9 +1867,11 @@ async function planIntercept(c){
     <br><small>Moving ${dirName(toDir(c))} at ${c.sknt} kt. That spot keeps you on the storm's right flank, out of the hail core.</small>
     ${core ? `<br><span class="warn">⚠ The direct line crosses the core. Route around to the ${dirName((toDir(c) + 90) % 360)} side instead of through it.</span>` : ""}
     ${dark ? `<br><span class="warn">⚠ You'd arrive after dark.</span>` : ""}
-    <br><small>Estimate: straight line × 1.3 at ${MPH} mph, from the scan at ${fmtTime(new Date(c.valid))}. Storms turn and new cells form, so re-check as you go.</small>
+    <br><span id="icptRoad"></span><small>Estimate: straight line × 1.3 at ${MPH} mph, from the scan at ${fmtTime(new Date(c.valid))}. Storms turn and new cells form, so re-check as you go.</small>
     <div class="row"><a href="${maps}" target="_blank" rel="noopener">Directions</a><button type="button" data-x>Clear</button></div>`);
   map.fitBounds(L.latLngBounds([me, I, ...track]).pad(0.25));
+  roadRoute(me, I).then(v => { const e2 = $("icptRoad"); if(!v || !e2) return; const late = v.min - mins;
+    e2.innerHTML = `<b>By road: ${v.min} min, ${v.mi} mi</b>${v.roads.length ? ` via ${v.roads.map(esc).join(", ")}` : ""}.${late > 5 ? ` <span class="warn">⚠ That's ${late} min longer than the estimate, so the storm gets there first. Aim farther down its track.</span>` : ""}<br>`; });
 }
 // Sun below the horizon (plus ~20 min of usable twilight)? NOAA's simple solar-position formula.
 function isDark(lat, lon, when){
@@ -2096,6 +2190,38 @@ function meterHTML(lv, label){
   return `<div class="meter"><div class="lab"><span>${esc(label)}</span><b>${n ? `${n} of 5 · ${esc((LEVELS[lv] || LEVELS[0])[0].split(" · ")[1])}` : lv === 2 ? "Storms, not severe" : "None"}</b></div>
     <div class="bar">${[0,1,2,3,4].map(i => `<i style="${i < n ? `background:${METER_C[n - 1]}` : ""}"></i>`).join("")}</div></div>`;
 }
+// Morning recap (5 AM to 1 PM): what happened at your spot last night (6 PM to 7 AM) from NWS warnings and storm reports,
+// next to what the app told you. Shareable as text.
+const recapCache = new Map();
+async function renderRecap(lat, lon){
+  const el = $("hmRecap"); if(!el) return; const now = new Date(), force = /[?&]recap=1/.test(location.search);
+  if(!force && (now.getHours() < 5 || now.getHours() >= 13)){ el.innerHTML = ""; return; }
+  const e7 = new Date(now); e7.setHours(7, 0, 0, 0); const start = new Date(e7.getTime() - 13*3600e3), end = force && now < e7 ? now : e7;
+  const key = [lat.toFixed(2), lon.toFixed(2), start.getTime(), force ? Math.floor(now / 600e3) : 0].join(","), tm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), day = d => d.toISOString().slice(0, 10);
+  let d = recapCache.get(key);
+  if(!d){ try {
+      const [vt, ls] = await Promise.all([
+        getJSONt(`https://mesonet.agron.iastate.edu/json/vtec_events_bypoint.py?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&sdate=${day(new Date(start - 864e5))}&edate=${day(new Date(end.getTime() + 2*864e5))}`, 12000),
+        getJSONt(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${start.toISOString().slice(0, 16)}Z&ets=${end.toISOString().slice(0, 16)}Z`, 15000)]);
+      const warns = (vt.events || []).filter(e => ["W", "A"].includes(e.significance) && ["TO", "SV", "FF", "EW"].includes(e.phenomena) && Date.parse(e.issue) < end && Date.parse(e.expire) > start)
+        .sort((a, b) => Date.parse(a.issue) - Date.parse(b.issue));
+      const k = Math.cos(lat * Math.PI / 180), reps = (ls.features || []).map(f => f.properties).filter(p => LSR_TYPES[p.typetext]).map(p => ({p, d: kmBetween([lat, lon], [p.lat, p.lon]), brg: (Math.atan2((p.lon - lon) * k, p.lat - lat) * 180 / Math.PI + 360) % 360}))
+        .filter(o => o.d <= 40.2).sort((a, b) => (b.p.typetext === "TORNADO") - (a.p.typetext === "TORNADO") || a.d - b.d);
+      d = {warns, reps}; recapCache.set(key, d); } catch { el.innerHTML = ""; return; } }
+  let lg = []; try { lg = JSON.parse(localStorage.getItem("tb-log") || "[]").filter(e => e.s === lat.toFixed(2) + "," + lon.toFixed(2) && e.t >= start.getTime() - 3*3600e3 && e.t <= end.getTime()); } catch {}
+  const calls = lg.filter(e => e.k === "over").map(o => { const p = lg.filter(e => e.k === "pred" && e.t < o.t && Math.abs(e.a - o.t) < 60*60e3).sort((a, b) => a.t - b.t)[0]; return p ? {said: p.a, got: o.t} : null; }).filter(Boolean).slice(0, 2);
+  const noshow = lg.filter(e => e.k === "pred" && e.a < end.getTime() - 60*60e3 && !lg.some(o => o.k === "over" && Math.abs(o.t - e.a) < 60*60e3)).slice(0, 1);
+  const NM = {"TORNADO": "Tornado", "FUNNEL CLOUD": "Funnel cloud", "HAIL": "Hail", "TSTM WND DMG": "Wind damage", "TSTM WND GST": "Wind gust", "NON-TSTM WND DMG": "Wind damage"};
+  const lines = [];
+  lines.push(d.warns.length ? `Warnings and watches for your spot: ${d.warns.slice(0, 4).map(e => `${e.name} ${tm(e.issue)} to ${tm(e.expire)}`).join("; ")}.` : "No storm warnings or watches were issued for your spot.");
+  lines.push(d.reps.length ? `Reported within 25 miles: ${d.reps.slice(0, 3).map(({p, d: km, brg}) => `${NM[p.typetext]}${lsrMag(p)} ${Math.round(km * 0.621)} mi ${dirName(brg)} at ${tm(p.valid)} (${ScanCore.reportSource(p.source).label.toLowerCase()})`).join("; ")}${d.reps.length > 3 ? `; and ${d.reps.length - 3} more` : ""}.` : "No tornado, hail or damaging wind was reported within 25 miles.");
+  for(const c of calls){ const m = Math.round((c.got - c.said) / 60e3); lines.push(`The app said a storm would arrive about ${tm(c.said)}. It arrived about ${tm(c.got)} (${m === 0 ? "on time" : `${Math.abs(m)} min ${m > 0 ? "late" : "early"}`}).`); }
+  for(const n of noshow) lines.push(`The app said a storm would arrive about ${tm(n.a)}, and this phone never saw it arrive. That one counts as a miss (or the app was closed).`);
+  const quiet = !d.warns.length && !d.reps.length && !calls.length && !noshow.length, head = quiet ? "Last night was quiet at your spot" : "How last night went at your spot";
+  const text = `${head} (${$("hmPlace")?.textContent || ""}, ${start.toLocaleDateString([], {month: "short", day: "numeric"})} overnight):\n` + lines.map(l => "• " + l).join("\n") + "\nTarget Board · " + location.origin + location.pathname;
+  el.innerHTML = `<div class="hm-card recap"><h4>${head}</h4>${quiet ? `<p class="w" style="margin:0;font-size:14px;color:var(--mute)">${esc(lines.join(" "))}</p>` : `<ul>${lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul><button type="button">Share this recap</button>`}</div>`;
+  el.querySelector("button")?.addEventListener("click", async e => { try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); e.currentTarget.textContent = "Copied"; } } catch {} });
+}
 // One short paragraph a person can read in ten seconds: today's weather, then the next event worth planning around.
 function briefHTML({wx, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}){
   const D = wx?.daily; if(!D) return "";
@@ -2349,7 +2475,10 @@ async function renderHomeV2(moved){
           if(along > 6 && along < dist && cross < 5 && !here.endsWith(`${t[0]}, ${t[1]}`)) on.push({n: t[0], along, cross}); }
         const pick = []; for(const o of on.sort((a, b) => a.cross - b.cross)) if(pick.length < 3 && pick.every(q => Math.abs(q.along - o.along) > 8)) pick.push(o);
         if(pick.length){ pick.sort((a, b) => b.along - a.along); const f = scan.learned?.f || 1;
-          tl += `<div class="lmk"><b>On its way to you:</b> ${pick.map(o => `${esc(o.n)} about ${clock(scan.next.arrive - o.along / scan.kmh * 3600e3 * f)}`).join(", then ")}, then your spot about ${clock(scan.next.arrive)}.</div>`; } } } catch(e){ console.error("landmarks", e); }
+          const up = offsetKm(lat, lon, un * (dist - 8), ue * (dist - 8)), arr = scan.next.arrive, kmh = scan.kmh, sq = seq;
+          hwyCrossings([lat, lon], up).then(hw => { const e2 = $("lmkHwy"); if(!e2 || sq !== homeSeq) return; const xs = hw.filter(h => h.km > 3).sort((a, b) => a.rank - b.rank || b.km - a.km).slice(0, 2).sort((a, b) => b.km - a.km);
+            if(xs.length) e2.innerHTML = ` It crosses ${xs.map(h => `<b>${esc(h.ref)}</b> about ${clock(arr - h.km / kmh * 3600e3 * f)}`).join(" and ")}.`; });
+          tl += `<div class="lmk"><b>On its way to you:</b> ${pick.map(o => `${esc(o.n)} about ${clock(scan.next.arrive - o.along / scan.kmh * 3600e3 * f)}`).join(", then ")}, then your spot about ${clock(scan.next.arrive)}.<span id="lmkHwy"></span></div>`; } } } catch(e){ console.error("landmarks", e); }
     $("hmStorm").innerHTML = `<div class="hm-card"><h4>Storms at your spot</h4>${tl}
       <div class="tlnote">Estimated from live radar and storm motion (from the ${dirName(scan.from)} at ${Math.round(scan.kmh * 0.621)} mph). Storms can grow, weaken or turn, so check back.${timerStats?.arrive?.n >= 5 ? ` So far, arrival times have landed within 10 minutes ${timerStats.arrive.within10} of ${timerStats.arrive.n} times.` : ""}</div></div>`;
   }
@@ -2401,6 +2530,12 @@ async function renderHomeV2(moved){
       <p>${esc(SHORT[lv] || SHORT[0])}</p>${chips.length ? `<div class="chips2">${chips.map(c => `<span>${c}</span>`).join("")}</div>` : ""}${when ? `<div class="when">${when}</div>` : ""}</div>`);
   }
   $("hmDays").innerHTML = `<div class="hm-card"><h4>Next three days</h4><div class="d3">${cards.join("")}</div><p class="w" style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances of each within 25 miles of you, from the Storm Prediction Center.</p></div>`;
+  // What the app said vs. what happened here, kept on this phone for the morning recap
+  try { const key = lat.toFixed(2) + "," + lon.toFixed(2), now = Date.now(); let lg = JSON.parse(localStorage.getItem("tb-log") || "[]").filter(e => e.s === key && now - e.t < 36*3600e3);
+    if(scan?.next && !scan.over && !lg.some(e => e.k === "pred" && Math.abs(e.a - scan.next.arrive) < 40*60e3)) lg.push({s: key, k: "pred", t: now, a: Math.round(scan.next.arrive)});
+    if(scan?.over && !lg.some(e => e.k === "over" && now - e.t < 60*60e3)) lg.push({s: key, k: "over", t: now});
+    localStorage.setItem("tb-log", JSON.stringify(lg.slice(-40))); } catch {}
+  renderRecap(lat, lon);
   // 5b) Today in plain words, and the next thing that could affect you
   try { $("hmBrief").innerHTML = briefHTML({wx, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}); } catch(e){ console.error("brief", e); $("hmBrief").innerHTML = ""; }
   // 6) Storm reports near you (last 6 hours)
@@ -2668,6 +2803,21 @@ async function renderAlerts(busy){
   }
 }
 alertsReady.then(() => renderAlerts());
+// First visit: three short screens, so nobody has to guess what a map tap does.
+(function intro(){
+  let seen = true; try { seen = localStorage.getItem("tb-intro") === "1"; } catch {}
+  if(!V2 || seen || homeLoc || view !== "home") return;
+  const steps = [["What this is", "Storm info for your exact spot", "In plain words: is severe weather coming to you, when does it arrive, and what should you do. The top card always holds the one thing that matters right now."],
+    ["Your spot", "Tell it where you are", "Use your location, or tap the map and confirm. The app only uses it to check warnings and radar for that spot. You can move it any time."],
+    ["Alerts", "Get warned with the app closed", "On iPhone, tap Share, then Add to Home Screen, open the app from the new icon and turn on alerts. Tornado and severe storm warnings always come through, even in quiet hours."]];
+  const el = document.createElement("div"); el.id = "intro"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); document.body.appendChild(el);
+  const done = () => { try { localStorage.setItem("tb-intro", "1"); } catch {} el.remove(); };
+  const show = i => { const [n, h, p] = steps[i], last = i === steps.length - 1;
+    el.innerHTML = `<div class="box"><div class="n">${i + 1} of ${steps.length} · ${n}</div><h3>${h}</h3><p>${p}</p><div class="dots">${steps.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</div>
+      <div class="row">${last ? `<button type="button" data-a="map">I'll tap the map</button><button type="button" class="go" data-a="loc">Use my location</button>` : `<button type="button" data-a="skip">Skip</button><button type="button" class="go" data-a="next">Next</button>`}</div></div>`;
+    el.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { const a = b.dataset.a; if(a === "next") return show(i + 1); done(); if(a === "loc") $("hmLoc").click(); })); };
+  show(0);
+})();
 
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }

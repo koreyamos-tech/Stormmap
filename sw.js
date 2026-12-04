@@ -2,7 +2,7 @@
 // Caching rules: the page itself is network-first (always the newest version when online, the saved copy when not);
 // app files and map libraries are served from cache and refreshed in the background. Weather data, radar and
 // map tiles are never cached here: they always come live.
-const VERSION = "tb-20261204j";
+const VERSION = "tb-20261204k";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "data/towns.json?v=1",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"];
@@ -12,7 +12,7 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== "tb-meta").map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== "tb-meta" && k !== "tb-data" && k !== "tb-tiles").map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
@@ -34,7 +34,20 @@ self.addEventListener("fetch", e => {
       return hit || (await net) || Response.error();
     }));
   }
-  // everything else (weather data, radar, map tiles) goes straight to the network
+  // Low signal: rankings, SPC outlooks and county lines fall back to the last saved copy (each shows its own time in the app);
+  // base-map tiles are kept once seen. Warnings, radar and storm positions are never served from a saved copy.
+  const saved = /raw\.githubusercontent\.com\/koreyamos-tech\/Stormmap\/data\/data\/(targets|scorecard|learn)|spc\.noaa\.gov\/products\/outlook\/|us-atlas/.test(req.url);
+  if (saved) {
+    e.respondWith((async () => { const c = await caches.open("tb-data"), key = req.url.split("?")[0];
+      try { const r = await fetch(req, {signal: AbortSignal.timeout(10000)}); if (r.ok) c.put(key, r.clone()); return r; } catch (err) { return (await c.match(key)) || Response.error(); } })());
+    return;
+  }
+  if (/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/.*\/tile\//.test(req.url)) {
+    e.respondWith((async () => { const c = await caches.open("tb-tiles"), hit = await c.match(req.url); if (hit) return hit;
+      const r = await fetch(req); if (r.ok || r.type === "opaque") { c.put(req.url, r.clone()); if (Math.random() < 0.02) c.keys().then(ks => ks.length > 1500 && ks.slice(0, ks.length - 1200).forEach(k => c.delete(k))); } return r; })());
+    return;
+  }
+  // everything else (weather data, radar, storm positions) goes straight to the network
 });
 
 // ---------- alerts ----------
