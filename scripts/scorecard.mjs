@@ -193,7 +193,7 @@ function reportCard(key, day, cp, RankCore) {
   if (tracks.length) {
     // A flag that verifies helps a lot (+1). A flag with no tornado costs more the surer the app sounded (a 90% call that busts costs the most).
     const sc = tracks.map(tr => tr.hit ? 1 : -Math.min(1, tr.pmax * 1.2)), hits = tracks.filter(tr => tr.hit).length, avg = tracks.reduce((s2, tr) => s2 + tr.pmax, 0) / tracks.length;
-    part("Couplet flags", sc.reduce((a, b) => a + b, 0) / sc.length, 20);
+    part("Couplet flags", sc.reduce((a, b) => a + b, 0) / sc.length, 10); // a quiz, not an exam: half the weight of the other parts
     lines.push(`Couplet flags (${pp()}): flagged ${tracks.length} at an average ${Math.round(avg * 100)}% chance; a tornado followed ${hits}. A hit scores +1; a bust costs more the higher the chance we gave.`);
   }
   const reps = day.torReps || [];
