@@ -407,7 +407,7 @@ async function handle(req, env, ctx) {
     if (hex !== FB_KEY_HASH) return new Response("Not found", { status: 404 });
     const fb = (await env.ALERTS.get("fb", "json")) || { items: [] }, e = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
     const rows = [...fb.items].reverse().map(i => `<div class="i"><small>${new Date(i.at).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${e(i.page || "?")} page · ${e(i.device || "")}${i.contact ? ` · reply to: ${e(i.contact)}` : ""}</small><p>${e(i.text)}</p></div>`).join("");
-    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Target Board feedback</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1020;color:#eef3ff;margin:0;padding:18px;max-width:720px}h1{font-size:22px}.i{border:1px solid #233150;border-radius:12px;padding:10px 14px;margin:10px 0;background:#141e34}.i p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}small{color:#94a3c4}</style><h1>Target Board feedback (${fb.items.length})</h1>${rows || "<p>Nothing yet.</p>"}`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Stormline feedback</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1020;color:#eef3ff;margin:0;padding:18px;max-width:720px}h1{font-size:22px}.i{border:1px solid #233150;border-radius:12px;padding:10px 14px;margin:10px 0;background:#141e34}.i p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}small{color:#94a3c4}</style><h1>Target Board feedback (${fb.items.length})</h1>${rows || "<p>Nothing yet.</p>"}`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
   }
   if (url.pathname === "/vapid") return json({ publicKey: (await vapidKeys(env)).publicKey }, 200, origin);
   if (url.pathname === "/scan" && req.method === "GET") { // diagnostics: the radar timeline for any spot (no personal data); cached 60 s
@@ -425,6 +425,9 @@ async function handle(req, env, ctx) {
   }
   if (url.pathname === "/" && req.method === "GET") { const subs = (await env.ALERTS.get("subs", "json")) || {}, hb = (await env.ALERTS.get("hb", "json")) || {};
     return json({ ok: true, phones: Object.keys(subs).length, lastChecks: { warningsMin: ageMin(hb.fast), countdownsMin: ageMin(hb.timer), outlooksMin: ageMin(hb.slow) }, lastError: hb.err ? { kind: hb.err.kind, min: ageMin(hb.err.at) } : null }, 200, origin); }
+  // What people told us: "it just started here" and "it missed me" taps, for the grading job to learn from. No names, no
+  // phone IDs; the place is kept only to the nearest tenth of a degree (about 7 miles).
+  if (url.pathname === "/arrivals" && req.method === "GET") { const ar = (await env.ALERTS.get("arr", "json")) || { items: [] }; return json({ ok: true, items: ar.items }, 200, origin); }
   if (req.method !== "POST") return json({ error: "not found" }, 404, origin);
   let b; try { b = await req.json(); } catch { return json({ error: "bad json" }, 400, origin); }
   // Feedback from testers: saved in one KV record (newest 300), at most 100 a day so it can never crowd out the alert records.
@@ -435,6 +438,19 @@ async function handle(req, env, ctx) {
     if (fb.n >= 100) return json({ error: "full" }, 429, origin);
     fb.n++; fb.items.push({ at: Date.now(), text, page: String(b.page || "").slice(0, 12), device: String(b.device || "").slice(0, 60), contact: String(b.contact || "").trim().slice(0, 120) });
     fb.items = fb.items.slice(-300); await env.ALERTS.put("fb", JSON.stringify(fb));
+    return json({ ok: true }, 200, origin);
+  }
+  // A tap from the app: what just started where the person is (rain, wind or the heavy core), or that the storm missed them,
+  // with the arrival time the app had been showing so the two can be compared. Newest 600 kept, at most 300 a day.
+  if (url.pathname === "/arrived") {
+    const kind = b.kind === "missed" ? "missed" : "start", what = ["rain", "wind", "core"].includes(b.what) ? b.what : null, lat = +b.lat, lon = +b.lon, now = Date.now();
+    const at = Number.isFinite(+b.at) && Math.abs(+b.at - now) < 20 * 60e3 ? Math.round(+b.at) : now, pred = Number.isFinite(+b.pred) && Math.abs(+b.pred - now) < 6 * 3600e3 ? Math.round(+b.pred) : null, made = Number.isFinite(+b.made) && +b.made < now && now - +b.made < 6 * 3600e3 ? Math.round(+b.made) : null;
+    if (!(lat > 24.5 && lat < 49.5 && lon > -125 && lon < -66.5) || (kind === "start" && !what)) return json({ error: "bad report" }, 400, origin);
+    const ar = (await env.ALERTS.get("arr", "json")) || { day: "", n: 0, items: [] }, day = new Date().toISOString().slice(0, 10);
+    if (ar.day !== day) { ar.day = day; ar.n = 0; }
+    if (ar.n >= 300) return json({ error: "full" }, 429, origin);
+    ar.n++; ar.items.push({ at, kind, what, lat: +lat.toFixed(1), lon: +lon.toFixed(1), pred, made, conf: ["high", "medium", "low"].includes(b.conf) ? b.conf : null, win: Array.isArray(b.win) && b.win.length === 2 && b.win.every(x => Number.isFinite(+x)) ? b.win.map(x => Math.round(+x)) : null });
+    ar.items = ar.items.slice(-600); await env.ALERTS.put("arr", JSON.stringify(ar));
     return json({ ok: true }, 200, origin);
   }
   const sub = b.subscription, endpoint = sub?.endpoint || b.endpoint;

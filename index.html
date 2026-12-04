@@ -641,6 +641,8 @@ body.v2 .sc-row .r{border-radius:999px;padding:2px 9px} .r.ok{background:#5fd3c9
 .vd.good{background:#5fd3c926;color:#5fd3c9}.vd.fair{background:#ffffff1a;color:#eef3ff}.vd.bad{color:#eef3ff;box-shadow:inset 0 0 0 1.5px #8e9cbc}
 .vdrow{display:flex;flex-wrap:wrap;gap:6px 0;margin:2px 0 12px}
 body.v2 .rcpt .q em.fair{color:var(--ink)} body.v2 .rcpt .q em.bad{color:#9aa8c7}
+.truth p{margin:0 0 10px;font-size:14px;line-height:1.4}.truth .trow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.truth .trow button{min-height:46px;font-size:14.5px}.truth .trow button:disabled{opacity:.55}.truth .tnote{color:var(--good,#5fd3c9);font-size:13.5px;margin:4px 0 6px}.truth small{color:var(--mute);font-size:12px}
 /* motion = live */
 body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
 body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-in-out infinite}
@@ -715,6 +717,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
       <div id="hmOther" class="v2-only"></div>
       <div id="hmSea"></div>
       <div id="hmStorm"></div>
+      <div id="hmTruth"></div>
       <div id="hmDone" class="hm-done">
         <div class="k">How has the app done?</div>
         <div id="hmDoneStat"></div>
@@ -2691,6 +2694,32 @@ async function stormHours(lat, lon){
   return v;
 }
 const hourTxt = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric"});
+// ---------- "It just started here": people's own arrival times ----------
+// Radar shows a storm only every few minutes and can't tell what reached someone first. When the app has told this spot a storm
+// is coming, it asks for one tap the moment rain, wind or the heavy core starts (or if the storm misses). The tap goes to the
+// alerts server with the arrival time the app had shown, and the background job compares the two (scripts/arrivals.mjs).
+// Only the place to the nearest tenth of a degree is sent; no name, no phone ID.
+function renderTruth(note){
+  const el = $("hmTruth"); if(!el) return; if(!homeLoc || !V2){ el.innerHTML = ""; return; }
+  const key = homeLoc[0].toFixed(2) + "," + homeLoc[1].toFixed(2), now = Date.now(); let lg = [], sent = [];
+  try { lg = JSON.parse(localStorage.getItem("tb-log") || "[]"); sent = JSON.parse(localStorage.getItem("tb-arr") || "[]").filter(x => now - x.t < 12 * 3600e3); } catch {}
+  // The storm this spot was most recently told about: predicted to arrive between 90 minutes ago and 3 hours from now.
+  const p = lg.filter(e => e.s === key && e.k === "pred" && e.a > now - 90 * 60e3 && e.a < now + 3 * 3600e3).sort((a, b) => b.t - a.t)[0];
+  if(!p){ el.innerHTML = ""; return; }
+  const mine = sent.filter(x => x.a === p.a), done = k => mine.some(x => x.k === k), over = done("missed"), clk = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  const btn = (k, label) => `<button type="button" data-tr="${k}" ${done(k) || over ? "disabled" : ""}>${done(k) ? "✓ " : ""}${label}</button>`;
+  el.innerHTML = `<div class="hm-card truth"><h4>Help the app learn</h4><p>If you're at this spot, tap the moment each one starts. One tap gives the app an arrival time exact to the minute, which radar can't.</p>
+    <div class="trow">${btn("rain", "Rain started")}${btn("wind", "Wind hit")}${btn("core", "Heavy rain")}${btn("missed", "It missed me")}</div>
+    ${note ? `<p class="tnote">${esc(note)}</p>` : mine.length ? `<p class="tnote">Logged: ${mine.map(x => `${x.k === "missed" ? "missed you" : x.k === "core" ? "heavy rain" : x.k} at ${esc(clk(x.t))}`).join(", ")}. The app had said ${esc(clk(p.a))}.</p>` : ""}
+    <small>Sends only the time and your rough area (within about 7 miles). No name or phone ID.</small></div>`;
+  el.querySelectorAll("button[data-tr]").forEach(b => b.addEventListener("click", async () => {
+    const k = b.dataset.tr, t = Date.now(); b.disabled = true; await alertsReady;
+    if(!alertWorker){ renderTruth("Couldn't send that: the reports server isn't set up yet."); return; }
+    try { const r = await postJSON(alertWorker + "/arrived", {kind: k === "missed" ? "missed" : "start", what: k === "missed" ? null : k, lat: +homeLoc[0].toFixed(1), lon: +homeLoc[1].toFixed(1), at: t, pred: p.a, made: p.t, conf: p.c || null, win: p.w || null});
+      if(!r.ok) throw new Error(r.error || "not saved");
+      sent.push({a: p.a, k, t}); try { localStorage.setItem("tb-arr", JSON.stringify(sent.slice(-40))); } catch {} renderTruth(); }
+    catch { renderTruth("Couldn't send that just now. Check your connection and tap again."); } }));
+}
 // ---------- offshore lightning: spots beyond good radar range (deepwater Gulf) ----------
 // Coastal radars see well to about 150 miles. Past that the background job (scripts/offshore.mjs) tracks storms by satellite
 // lightning instead, and this card tells the spot how far the lightning is and when it gets within 10 miles. Not graded.
@@ -3194,9 +3223,10 @@ async function renderHomeV2(moved){
   $("hmDays").innerHTML = `<div class="hm-card"><h4>Next three days</h4><div class="d3">${cards.join("")}</div><p class="w" style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances of each within 25 miles of you, from the Storm Prediction Center.</p></div>`;
   // What the app said vs. what happened here, kept on this phone for the morning recap
   try { const key = lat.toFixed(2) + "," + lon.toFixed(2), now = Date.now(); let lg = JSON.parse(localStorage.getItem("tb-log") || "[]").filter(e => e.s === key && now - e.t < 36*3600e3);
-    if(scan?.next && !scan.over && !lg.some(e => e.k === "pred" && Math.abs(e.a - scan.next.arrive) < 40*60e3)) lg.push({s: key, k: "pred", t: now, a: Math.round(scan.next.arrive)});
+    if(scan?.next && !scan.over && !lg.some(e => e.k === "pred" && Math.abs(e.a - scan.next.arrive) < 40*60e3)) lg.push({s: key, k: "pred", t: now, a: Math.round(scan.next.arrive), c: ScanCore.confidence(scan)?.level || null, w: win || null});
     if(scan?.over && !lg.some(e => e.k === "over" && now - e.t < 60*60e3)) lg.push({s: key, k: "over", t: now});
     localStorage.setItem("tb-log", JSON.stringify(lg.slice(-40))); } catch {}
+  renderTruth();
   renderRecap(lat, lon);
   // 5b) Today in plain words, and the next thing that could affect you
   try { $("hmBrief").innerHTML = briefHTML({wx, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}); } catch(e){ console.error("brief", e); $("hmBrief").innerHTML = ""; }

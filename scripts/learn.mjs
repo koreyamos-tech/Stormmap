@@ -176,6 +176,10 @@ export function updateLearn({ now = Date.now() } = {}) {
   const wn = out.timer.window, wl = wn && ["low", "medium"].filter(L => wn[L].active);
   if (wn) N.push(wl.length ? `Arrival windows: calls that aren't high confidence are shown as a window, not a single minute. From ${wl.map(L => `${wn[L].n} graded ${L}-confidence timers`).join(" and ")}, ${wl.map(L => `a ${L}-confidence storm has come anywhere from ${Math.round(wn[L].r[0] * 100)}% to ${Math.round(wn[L].r[1] * 100)}% of the countdown`).join("; ")}.`
     : `Arrival windows: calls that aren't high confidence are shown as a window. Its width is a starting guess until enough of those timers are graded (${wn.low.n} low and ${wn.medium.n} medium so far, 12 needed).`);
+  const ar = read("data/arrivals.json");
+  if (ar) { const parts = [["rain", "first rain"], ["wind", "the wind"], ["core", "the heavy rain"]].filter(([k]) => ar.by?.[k]?.compared >= 3).map(([k, nm]) => `${nm} came ${Math.abs(ar.by[k].medianMin) < 1 ? "right at" : `${Math.abs(ar.by[k].medianMin)} min ${ar.by[k].medianMin < 0 ? "before" : "after"}`} the time shown (${ar.by[k].compared} reports)`);
+    N.push(ar.n ? `Reports from people: ${ar.n} "it just started here" or "it missed me" taps in the last 30 days${ar.missed ? `, ${ar.missed} of them misses` : ""}.${parts.length ? ` Typically ${parts.join("; ")}.` : " Not enough yet to compare with the timers."}`
+      : `Reports from people: none yet. Tapping "Rain started", "Wind hit" or "Heavy rain" when a storm reaches you gives the app arrival times exact to the minute.`); }
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
   out.notes = N;

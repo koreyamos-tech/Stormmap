@@ -22,6 +22,17 @@ const stats = errs => {
     medianMiss: +abs[Math.floor(abs.length / 2)].toFixed(1), bias: +(errs.reduce((s, e) => s + e, 0) / errs.length).toFixed(1) };
 };
 
+// What kind of storm a timer was made for, saved with it so later the app can test whether some kinds run early or late:
+// meso/tvs = rotation strength from NWS storm tracking (a supercell), top = echo top in thousands of feet, nb = other strong
+// cells within 40 km (many = a line or cluster, none = a lone storm), dev = how far its motion is turned from the storms around
+// it, in degrees (positive = moving to the right of them, the way right-moving supercells do).
+function stormType(c, cells) {
+  const near = d => cells.filter(o => o !== c && o.sknt > 0 && km([c.lat, c.lon], [o.lat, o.lon]) < d);
+  let e = 0, n = 0; for (const o of near(100)) { const a = o.drct * Math.PI / 180; e += Math.sin(a); n += Math.cos(a); }
+  const mean = e || n ? (Math.atan2(e, n) * 180 / Math.PI + 360) % 360 : null;
+  return { meso: parseInt(c.meso) || 0, tvs: c.tvs && c.tvs !== "NONE" ? 1 : 0, top: Math.round(+c.top || 0), nb: near(40).filter(o => o.max_dbz >= 45).length, dev: mean == null ? null : Math.round(((c.drct - mean + 540) % 360) - 180) };
+}
+
 export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, towns, now = Date.now() }) {
   const db = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : { started: new Date(now).toISOString(), open: [], done: [] };
   const cells = (await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson")).features
@@ -74,7 +85,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place;
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, confRaw: ScanCore.confidence(r, at)?.raw ?? null, mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, confRaw: ScanCore.confidence(r, at)?.raw ?? null, mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), obs: [[at, 0]] });
     made++;
   }
 
