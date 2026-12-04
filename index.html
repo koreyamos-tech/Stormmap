@@ -1158,9 +1158,8 @@ function setMapMode(){
   if(view !== "home") document.body.classList.remove("mapfull");
   const full = document.body.classList.contains("mapfull"), preview = V2 && view === "home" && PHONEW.matches && !full;
   // Preview: one finger still scrolls the page (no dragging), but the + and − buttons, pinch and double-tap all zoom the radar.
-  for(const h of [map.dragging, map.scrollWheelZoom, map.boxZoom, map.keyboard]) if(h) preview ? h.disable() : h.enable();
-  for(const h of [map.touchZoom, map.doubleClickZoom]) if(h) h.enable();
-  map.options.touchZoom = map.options.doubleClickZoom = preview ? "center" : true; // in the preview, zoom stays centered on your spot
+  for(const h of [map.scrollWheelZoom, map.boxZoom, map.keyboard]) if(h) preview ? h.disable() : h.enable();
+  for(const h of [map.dragging, map.touchZoom, map.doubleClickZoom]) if(h) h.enable(); // drag with one finger, pinch or use + and − to zoom
   mapBtn.textContent = full ? "Close map" : "Open map";
   setTimeout(() => { map.invalidateSize(); if(preview && homeLoc) map.setView(homeLoc, 8, {animate: false}); }, 80);
 }
@@ -1549,10 +1548,16 @@ function stablePick(cands){
     for(const q of lock.pts){ const m = cands.filter(p => !out.includes(p)).map(p => [p, kmBetween([q[0], q[1]], [p.lat, p.lon])]).filter(x => x[1] < 60).sort((a, b) => a[1] - b[1])[0]; if(m) out.push(m[0]); }
     for(const p of fresh){ if(out.length >= 5) break; if(!out.includes(p) && out.every(o => kmBetween([o.lat, o.lon], [p.lat, p.lon]) > 120)) out.push(p); } // a locked spot left the risk area: fill the gap
   }
-  boardFresh = false;
   const same = (a, b) => a && b && kmBetween([a.lat, a.lon], [b.lat, b.lon]) < 60;
-  boardNote = {at, top: fresh[0] && out[0] && !same(fresh[0], out[0]) && modeScore(fresh[0]) >= modeScore(out[0]) + 0.3 ? fresh[0] : null, moved: fresh.filter((p, i) => !same(p, out[i])).length};
-  incumbents = {...Object.fromEntries(Object.entries(incumbents).filter(([key, v]) => !Array.isArray(v) && key.split("|")[2] === k.split("|")[2])), [k]: {at, pts: out.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])}};
+  // The lock gives way on its own only for a substantial change: a different spot now leads the board's #1 by a full point,
+  // or a spot that isn't on the board beats the board's weakest pick by 1.5.
+  let auto = null;
+  if(lock && out.length){ const lead = fresh[0] && !same(fresh[0], out[0]) ? modeScore(fresh[0]) - modeScore(out[0]) : 0, worst = Math.min(...out.map(modeScore)), inc = fresh.find(p => !out.some(o => same(o, p)) && modeScore(p) >= worst + 1.5);
+    if(lead >= 1) auto = `${fresh[0].place} moved to #1 with a ${lead.toFixed(1)}-point lead`; else if(inc) auto = `${inc.place} joined the board, ${(modeScore(inc) - worst).toFixed(1)} points ahead of the spot it replaced`;
+    if(auto){ out = fresh; at = Date.now(); } }
+  const wasFresh = boardFresh; boardFresh = false;
+  boardNote = {at, auto: auto || (lock && !Array.isArray(sv) && sv.auto && !wasFresh && Date.now() - sv.at < 30*60e3 ? sv.auto : null), top: fresh[0] && out[0] && !same(fresh[0], out[0]) && modeScore(fresh[0]) >= modeScore(out[0]) + 0.3 ? fresh[0] : null, moved: fresh.filter((p, i) => !same(p, out[i])).length};
+  incumbents = {...Object.fromEntries(Object.entries(incumbents).filter(([key, v]) => !Array.isArray(v) && key.split("|")[2] === k.split("|")[2])), [k]: {at, auto: boardNote.auto, pts: out.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])}};
   try { localStorage.setItem("tb-inc", JSON.stringify(incumbents)); } catch {}
   return out;
 }
@@ -1571,7 +1576,7 @@ function renderTargets(cands, keepView){
   lastCands = cands; applyGeo(cands); if(view === "photo") renderWild(cands);
   const list = stablePick(cands);
   { const ln = $("lockNote"), n = boardNote; if(ln && n && list.length){ ln.classList.add("on");
-      ln.innerHTML = `<b>Board locked at ${esc(new Date(n.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> Your targets and their order stay put, even when the app reloads; only the scores update.${n.top ? ` A fresh scan would now put <b>${esc(n.top.place)}</b> at #1 (${modeScore(n.top).toFixed(1)} vs ${modeScore(list[0]).toFixed(1)}).` : n.moved ? ` A fresh scan would shuffle ${n.moved} of the lower spots.` : " A fresh scan would give the same board right now."}<button type="button">Fresh rescan</button>`;
+      ln.innerHTML = `<b>Board set at ${esc(new Date(n.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> ${n.auto ? `It changed on its own because of a big shift: ${esc(n.auto)}. ` : ""}Your targets and their order stay put, even when the app reloads; they only change for a big shift (a full point at #1) or when you ask.${n.top ? ` <b>${esc(n.top.place)}</b> is edging ahead (${modeScore(n.top).toFixed(1)} vs ${modeScore(list[0]).toFixed(1)}), not enough to change your plan yet.` : n.moved ? ` Small shifts lower down (${n.moved} spot${n.moved === 1 ? "" : "s"}) are being held.` : ""}<button type="button">Fresh rescan</button>`;
       ln.querySelector("button").addEventListener("click", () => { boardFresh = true; rankTargets(true); }); } else if(ln) ln.classList.remove("on"); }
   lyr.tgt.clearLayers();
   $("modesTop").innerHTML = modeBar(); bindModes($("modesTop")); $("daysTop").innerHTML = dayBar(); bindDays($("daysTop"));
