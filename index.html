@@ -20,7 +20,18 @@ button{font:600 14px Barlow,sans-serif;color:var(--ink);background:#1f2835;borde
 button:hover{border-color:var(--cool)}
 button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100vh - 62px)}
-#map{height:100%;background:#0a0e14}
+.maps{display:flex;flex-direction:column;min-height:0;min-width:0}
+#map{flex:3 1 0;min-height:0;background:#0a0e14}
+#vpanel{flex:2 1 0;min-height:0;position:relative;border-top:2px solid #2a3550;display:flex}
+#vmap{flex:1;min-width:0;background:#0a0e14}
+.vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Barlow,sans-serif;pointer-events:none}
+.vchip i{display:inline-block;width:70px;height:7px;border-radius:4px;margin-left:8px;vertical-align:1px;background:linear-gradient(90deg,#02fc02,#06c501,#068f03,#7c977b,#987777,#a20000,#d80000,#fe0000)}
+#aoi{width:330px;overflow-y:auto;background:var(--panel);border-left:1px solid var(--line);padding:10px 12px}
+#aoi h3{font:700 16px/1.1 "Barlow Condensed",sans-serif;margin:0 0 6px}
+.aoiItem{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.4;cursor:pointer}
+.aoiItem b{font-size:14px}.aoiItem .why{color:var(--mute);margin-top:2px}
+.aoiNum{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font:700 12px Barlow,sans-serif;margin-right:6px;color:#08111f}
+.aoiRing{display:flex;align-items:center;justify-content:center;border-radius:50%;font:700 12px Barlow,sans-serif;color:#fff;text-shadow:0 0 3px #000}
 aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .sec{padding:14px;border-bottom:1px solid var(--line)}
 .sec h2{font:700 18px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px;letter-spacing:.3px}
@@ -126,7 +137,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .icpt .row a{background:#3fb6ff;color:#08111f}.icpt .row button{background:#ffffff14;color:var(--ink);border:1px solid var(--line)}
 .icpt .warn{color:#ffb36b}.icpt small{color:var(--mute)}
 header .sm{display:none}
-@media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}#map{height:64vh}aside{border-left:0}}
+@media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}.maps{display:block}#map{height:64vh;flex:none}#vpanel{display:block;flex:none}#vmap{height:44vh}#aoi{width:auto;border-left:0;border-top:1px solid var(--line)}aside{border-left:0}}
 @media(max-width:520px){header{gap:8px;padding:8px 10px}header h1{font-size:20px}header .sub{order:9;width:100%;font-size:12px}header .lg{display:none}header .sm{display:inline}.legend{font-size:10.5px;line-height:1.45;padding:5px 7px}.legend i{width:9px;height:9px;margin-right:4px}header button{min-height:36px;padding:6px 12px;font-size:13px}.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -140,7 +151,10 @@ header .sm{display:none}
   <button id="runBtn" type="button">Re-rank<span class="lg"> targets</span></button>
 </header>
 <div class="wrap">
-  <div id="map"></div>
+  <div class="maps">
+    <div id="map"></div>
+    <div id="vpanel"><div id="vmap"></div><div class="vchip" id="vchip">Velocity</div><div id="aoi"><h3>Velocity: areas of interest</h3><div id="aoiList" class="empty">Scanning velocity…</div></div></div>
+  </div>
   <aside>
     <div class="sec">
       <h2 id="dayTitle">Today's targets</h2>
@@ -163,7 +177,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204g"></script>
+<script src="rank-core.js?v=20261204h"></script>
 <script>
 {
 // ---------- config ----------
@@ -229,6 +243,12 @@ const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)
 const map = L.map("map", {zoomControl:true, preferCanvas:true}).setView([35, -95], 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
+// Second map under the main one: storm-relative velocity from the radar nearest the view, kept in sync with the top map.
+const vmap = L.map("vmap", {zoomControl:false, attributionControl:false, preferCanvas:true}).setView([35, -95], 7);
+L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16}).addTo(vmap);
+vmap.createPane("vlabels"); vmap.getPane("vlabels").style.zIndex = 450; vmap.getPane("vlabels").style.pointerEvents = "none";
+L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"vlabels"}).addTo(vmap);
+vmap.createPane("vbounds"); vmap.getPane("vbounds").style.zIndex = 440; vmap.getPane("vbounds").style.pointerEvents = "none";
 // ---------- animated, recolored radar ----------
 // IEM n0q tiles: each color is one 0.5 dBZ step. Read IEM's palette once, then repaint every pixel with our own scale.
 const RBASE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913";
@@ -303,7 +323,9 @@ function showFrame(i){
   $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
   $("rAgo").textContent = mins ? `-${mins} min` : "latest";
 }
+function vTick(){ if(vLayers.length > 1){ vIdx = vIdx >= vLayers.length - 1 ? 0 : vIdx + 1; showV(); } }
 function tick(){
+  vTick();
   if(hiSite){ const n = hiLayers.length; hiIdx = hiIdx >= n - 1 ? 0 : hiIdx + 1; showFrame(rIdx); rTimer = setTimeout(tick, hiIdx === n - 1 ? 1600 : 500); return; }
   const last = rIdx === FRAMES.length - 1;
   showFrame(last ? 0 : rIdx + 1);
@@ -312,7 +334,7 @@ function tick(){
 function setPlay(on){
   rPlay = on; clearTimeout(rTimer);
   $("rPlay").textContent = on ? "❚❚" : "▶"; $("rPlay").setAttribute("aria-label", on ? "Pause radar loop" : "Play radar loop");
-  if(on) rTimer = setTimeout(tick, 420); else { hiIdx = Math.max(0, hiLayers.length - 1); showFrame(FRAMES.length - 1); }
+  if(on) rTimer = setTimeout(tick, 420); else { hiIdx = Math.max(0, hiLayers.length - 1); vIdx = Math.max(0, vLayers.length - 1); showV(); showFrame(FRAMES.length - 1); }
 }
 async function refreshRadar(){
   try { const j = await getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json"); rValid = new Date(j.meta.valid); } catch { rValid = null; }
@@ -361,6 +383,138 @@ map.on("moveend", () => updateHiRes());
 // Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
 map.on("zoomend", () => { const f = map.getZoom() >= 7 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.08 + pct/100, 0.35) * f}); } }); });
 setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
+// ---------- velocity panel: loop + automatic couplet / area-of-interest scan ----------
+// IEM's storm-relative velocity (N0S) uses 13 fixed colors: 6 greens (toward the radar), 6 reds (away), purple = range folded.
+// Each color is a 10-kt bin, so every pixel gives an approximate speed (bin middle, in knots; negative = inbound).
+const VCOL = new Map([["124,151,123",-5],["6,143,3",-15],["7,172,4",-25],["1,197,1",-35],["1,228,1",-45],["2,252,2",-55],
+  ["152,119,119",5],["162,0,0",15],["185,0,0",25],["216,0,0",35],["239,0,0",45],["254,0,0",55]]);
+const vBin = v => Math.abs(v) >= 55 ? "50+ kt" : `${Math.abs(v) - 5}–${Math.abs(v) + 4} kt`;
+const V_N = PHONE ? 5 : 10;
+let vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "";
+const aoiMain = L.layerGroup().addTo(map), aoiV = L.layerGroup().addTo(vmap);
+function vSync(from, to, minZ){ if(vSyncing) return; vSyncing = true; to.setView(from.getCenter(), Math.max(from.getZoom(), minZ), {animate:false}); vSyncing = false; }
+map.on("move", () => vSync(map, vmap, 7));
+vmap.on("move", () => vSync(vmap, map, 0));
+vmap.on("moveend", () => updateVel());
+function showV(){
+  vLayers.forEach((l, k) => l.setOpacity(k === vIdx ? 0.92 : 0));
+  const t = vTimes[vIdx], last = vTimes[vTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
+  $("vchip").innerHTML = vSite ? `K${vSite} storm-relative velocity · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
+}
+async function updateVel(force){
+  await nexradReady; if(!nexrad) return;
+  const c = vmap.getCenter(); let site = null, bd = Infinity;
+  for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } }
+  if(bd > 300) site = null;
+  if(!site){ vLayers.forEach(l => vmap.removeLayer(l)); vLayers = []; vSite = null; vKey = ""; showV(); return; }
+  if(!force && site.id === vSite) return;
+  const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
+  let scans = [];
+  try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
+    scans = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
+  const key = site.id + "|" + scans.join(",");
+  if(key === vKey) return;
+  const stamp = Date.now(), tk = ts => ts.replace(/[-:TZ]/g, "").slice(0, 12);
+  const layers = (scans.length ? scans : [null]).map(ts => L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts ? tk(ts) : "0"}/{z}/{x}/{y}.png?t=${stamp}`,
+    {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap));
+  vLayers.forEach(l => vmap.removeLayer(l));
+  vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key;
+  showV();
+  if(scans.length) scanVelocity(site, scans[scans.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; });
+}
+// Read a 256px tile into speeds (NaN = no data / range folded).
+async function velTile(url){
+  const img = new Image(); img.crossOrigin = "anonymous"; img.src = url;
+  try { await img.decode(); } catch { return null; }
+  let cv = document.createElement("canvas"); cv.width = cv.height = 256;
+  const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, 256, 256).data, out = new Float32Array(65536).fill(NaN);
+  for(let i = 0; i < 65536; i++){ if(d[i*4+3] < 200) continue; const v = VCOL.get(d[i*4] + "," + d[i*4+1] + "," + d[i*4+2]); if(v !== undefined) out[i] = v; }
+  cv.width = cv.height = 0; cv = null;
+  return out;
+}
+// Beam height above the radar for the 0.5° scan (4/3 earth radius model), in feet.
+const beamFt = km => { const Re = 8494, th = 0.5 * Math.PI / 180; return Math.round((Math.sqrt(km*km + Re*Re + 2*km*Re*Math.sin(th)) - Re) * 3281); };
+async function scanVelocity(site, ts){
+  const key = site.id + ts; if(key === aoiKey) return; aoiKey = key;
+  $("aoiList").className = "empty"; $("aoiList").textContent = `Scanning K${site.id} velocity…`;
+  // Tiles at zoom 8 (~0.5 km per pixel) covering 230 km around the radar.
+  const Z = 8, N = 256 * 2 ** Z, mx = lon => (lon + 180) / 360 * N, my = lat => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N; };
+  const ilon = x => x / N * 360 - 180, ilat = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
+  const kmPx = 40075 * Math.cos(site.lat * Math.PI / 180) / N, R = Math.ceil(230 / kmPx);
+  const cx = mx(site.lon), cy = my(site.lat), tx0 = Math.floor((cx - R) / 256), tx1 = Math.floor((cx + R) / 256), ty0 = Math.floor((cy - R) / 256), ty1 = Math.floor((cy + R) / 256);
+  const jobs = []; for(let tx = tx0; tx <= tx1; tx++) for(let ty = ty0; ty <= ty1; ty++)
+    jobs.push(velTile(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts.replace(/[-:TZ]/g, "").slice(0, 12)}/${Z}/${tx}/${ty}.png`).then(t => ({tx, ty, t})));
+  const tiles = await Promise.all(jobs);
+  // Bucket strong pixels (|v| >= 25 kt) into 3 km boxes; keep inbound and outbound separately.
+  const B = 3, bx = new Map();
+  for(const {tx, ty, t} of tiles){ if(!t) continue;
+    for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(!(Math.abs(v) >= 25)) continue;
+      const px = tx * 256 + i + 0.5, py = ty * 256 + j + 0.5, ex = (px - cx) * kmPx, ny = (cy - py) * kmPx, r = Math.hypot(ex, ny);
+      if(r < 8 || r > 230) continue; // skip clutter near the radar
+      const k = Math.floor(ex / B) + "," + Math.floor(ny / B); let b = bx.get(k); if(!b){ b = {in: [], out: []}; bx.set(k, b); }
+      (v < 0 ? b.in : b.out).push([ex, ny, v]); } }
+  // A box counts if it has at least 4 pixels (~1 radar gate) at its strength.
+  const strength = arr => { if(arr.length < 4) return null; const m = arr.map(p => Math.abs(p[2])).sort((a, b) => b - a)[3];
+    const top = arr.filter(p => Math.abs(p[2]) >= m); return {v: m, x: top.reduce((s, p) => s + p[0], 0) / top.length, y: top.reduce((s, p) => s + p[1], 0) / top.length, n: top.length}; };
+  const ins = [], outs = [];
+  for(const b of bx.values()){ const i = strength(b.in), o = strength(b.out); if(i) ins.push(i); if(o) outs.push(o); }
+  const found = [];
+  // Couplets: strong inbound and outbound within 7 km of each other.
+  for(const i of ins) for(const o of outs){
+    const dx = o.x - i.x, dy = o.y - i.y, dist = Math.hypot(dx, dy); if(dist > 7 || dist < 0.3) continue;
+    const mxk = (i.x + o.x) / 2, myk = (i.y + o.y) / 2, r = Math.hypot(mxk, myk), ax = mxk / r, ay = myk / r;
+    const cross = (ax * dy - ay * dx) / dist, along = (ax * dx + ay * dy) / dist, vrot = (i.v + o.v) / 2;
+    const kind = cross < -0.55 ? "cyclonic" : cross > 0.55 ? "anticyclonic" : along > 0.55 ? "divergence" : along < -0.55 ? "convergence" : "shear";
+    found.push({kind, vrot, dv: i.v + o.v, inV: i.v, outV: o.v, dist, x: mxk, y: myk, r});
+  }
+  // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
+  for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
+  const rank = f => f.kind === "cyclonic" ? f.vrot + 10 : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
+  found.sort((a, b) => rank(b) - rank(a));
+  const keep = [];
+  for(const f of found){
+    if(f.kind === "cyclonic" || f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 25) continue; }
+    else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
+    if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
+    if(keep.length >= 6) break;
+  }
+  if(vSite !== site.id) return;
+  const towns = await townsReady;
+  aoiMain.clearLayers(); aoiV.clearLayers();
+  if(!keep.length){ $("aoiList").className = "empty"; $("aoiList").textContent = `Nothing notable on K${site.id} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.`; return; }
+  const kmLL = (x, y) => [site.lat + y / 111.2, site.lon + x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
+  const COL = {cyclonic: "#ff2d55", anticyclonic: "#a98bff", wind: "#ffb020", divergence: "#ffb020", convergence: "#3fb6ff", shear: "#e6eeff"};
+  const items = keep.map((f, n) => {
+    const ll = kmLL(f.x, f.y), pl = RankCore.describePlace(towns, ll[0], ll[1]), ft = beamFt(f.r), mi = Math.round(f.r * 0.621);
+    const cell = (typeof cells !== "undefined" ? cells : []).map(c => ({c, d: kmBetween(ll, [c.lat, c.lon])})).filter(o => o.d < 12).sort((a, b) => a.d - b.d)[0]?.c;
+    const ctx = cell ? ` Radar storm tracking agrees: ${cell.tvs ? "a TVS" : cell.meso ? `a mesocyclone (strength ${cell.mesoN})` : "a strong cell"} in a ${cell.max_dbz} dBZ core${cell.sknt ? `, moving ${dirName((cell.drct + 180) % 360)} at ${cell.sknt} kt` : ""}.` : "";
+    const beam = `The beam is ~${ft.toLocaleString()} ft up here (${mi} mi from K${site.id})` + (ft > 6000 ? ", so this is mid-level; what's near the ground could be stronger or missed." : ft < 3000 ? ", low enough to see near-ground rotation well." : ".");
+    let title, why;
+    if(f.kind === "cyclonic"){
+      title = f.vrot >= 50 ? "Very strong rotation" : f.vrot >= 40 ? "Strong rotation" : f.vrot >= 30 ? "Moderate rotation" : "Weak/broad rotation";
+      why = `Cyclonic couplet: ${vBin(-f.inV)} inbound right next to ${vBin(f.outV)} outbound, about ${Math.max(1, Math.round(f.dist * 0.621))} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity. ` +
+        (f.vrot >= 50 ? "That's tornadic-strength rotation: treat it as a likely tornado. " : f.vrot >= 40 ? "Tight, strong rotation: a tornado is possible, watch for a tightening couplet. " : f.vrot >= 30 ? "Organized mesocyclone worth tracking. " : "Broad spin, not tornadic yet. ") + beam + ctx;
+    } else if(f.kind === "anticyclonic"){
+      title = "Anticyclonic rotation"; why = `Clockwise couplet (~${Math.round(f.vrot)} kt): usually a left-moving split or the north end of a bowing line. Rarely tornadic, but it marks an organized storm. ` + beam + ctx;
+    } else if(f.kind === "shear"){
+      title = "Strong shear zone"; why = `${vBin(-f.inV)} inbound against ${vBin(f.outV)} outbound ~${Math.max(1, Math.round(f.dist * 0.621))} mi apart, at an angle to the beam: a sharp boundary or gust front, possibly with embedded spin. ` + beam + ctx;
+    } else if(f.kind === "divergence"){
+      title = "Divergence (outflow)"; why = `Air spreading apart along the beam: ${vBin(-f.inV)} toward and ${vBin(f.outV)} away. That's a downburst or RFD surge: damaging winds possible under it. ` + beam + ctx;
+    } else if(f.kind === "convergence"){
+      title = "Strong convergence"; why = `Inbound and outbound winds slamming together along the beam (${vBin(-f.inV)} vs ${vBin(f.outV)}): a strong inflow notch, updraft base or boundary. ` + beam + ctx;
+    } else {
+      title = "Damaging wind area"; why = `A patch of ${vBin(f.wind)} winds relative to the storm. Near the ground that means damaging gusts (RFD or bow echo). ` + beam + ctx;
+    }
+    const icon = L.divIcon({className: "", html: `<div class="aoiRing" style="width:34px;height:34px;border:3px solid ${COL[f.kind]};box-shadow:0 0 0 1px #000">${n + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17]});
+    for(const lyr of [aoiMain, aoiV]) L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(lyr);
+    return {ll, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span><b>${esc(title)}</b> · ${esc(pl.place)}<div class="why">${esc(why)}</div></div>`};
+  });
+  $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Automatic scan of the latest K${site.id} storm-relative velocity scan (${fmtTime(new Date(ts))}). Speeds come in 10-kt steps and the radar's storm-motion estimate. It can be fooled by bad data, so confirm on the loop.</p>`;
+  $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", () => { const it = items[+el.dataset.n]; map.setView(it.ll, Math.max(map.getZoom(), 9)); }));
+}
+setInterval(() => updateVel(true), 2*60*1000);
+
 // ---------- county / parish and state outlines ----------
 map.createPane("bounds"); map.getPane("bounds").style.zIndex = 350; map.getPane("bounds").style.pointerEvents = "none";
 const bounds = L.layerGroup().addTo(map);
@@ -372,21 +526,18 @@ const bounds = L.layerGroup().addTo(map);
     const r = L.canvas({pane: "bounds"});
     L.geoJSON(counties, {pane: "bounds", renderer: r, interactive: false, style: {color: "#c9d6ff", weight: 0.6, opacity: 0.45}}).addTo(bounds);
     L.geoJSON(states, {pane: "bounds", renderer: r, interactive: false, style: {color: "#e6eeff", weight: 1.6, opacity: 0.8}}).addTo(bounds);
+    const vr = L.canvas({pane: "vbounds"});
+    L.geoJSON(counties, {pane: "vbounds", renderer: vr, interactive: false, style: {color: "#c9d6ff", weight: 0.6, opacity: 0.4}}).addTo(vmap);
+    L.geoJSON(states, {pane: "vbounds", renderer: vr, interactive: false, style: {color: "#e6eeff", weight: 1.4, opacity: 0.75}}).addTo(vmap);
   } catch(e){ console.error("county outlines", e); }
 })();
 const rctl = L.DomUtil.create("div", "rctl", $("map"));
 const barStops = STOPS.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round((s[0]-5)/67*100)}%`).join(",");
 const VBAR = "linear-gradient(90deg,#00ff00,#008f00,#2a5a2a,#777,#5a2a2a,#a00000,#ff2020)";
-rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="bar" id="rBar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span><button id="rVel" class="vel" type="button" aria-pressed="false" title="Storm-relative velocity (zoom in)">VEL</button>`;
+rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="bar" id="rBar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span>`;
 L.DomEvent.disableClickPropagation(rctl);
 $("rPlay").addEventListener("click", () => setPlay(!rPlay));
-// Storm-relative velocity: single-site only, so it shows once you're zoomed in on a radar (zoom 7+).
-$("rVel").addEventListener("click", () => {
-  velMode = !velMode;
-  $("rVel").classList.toggle("on", velMode); $("rVel").setAttribute("aria-pressed", velMode);
-  $("rBar").style.background = velMode ? VBAR : `linear-gradient(90deg,${barStops})`; $("rBar").title = velMode ? "Green toward the radar, red away (storm-relative)" : "5 to 70+ dBZ";
-  if(velMode && map.getZoom() < 7) map.setZoom(8); else updateHiRes(true);
-});
+
 document.addEventListener("visibilitychange", () => { if(document.hidden){ clearTimeout(rTimer); } else if(rPlay){ setPlay(true); } });
 const strip = L.DomUtil.create("div", "strip", $("map"));
 strip.innerHTML = '<div class="wait">Ranking targets…</div>';
