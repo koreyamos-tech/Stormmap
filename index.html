@@ -1882,7 +1882,7 @@ function sunsetScore(c, west){
   let sc = canvas < 10 ? 3 : canvas < 30 ? 3 + (canvas - 10) / 20 * 5.5 : canvas <= 70 ? 8.5 : canvas <= 90 ? 8.5 - (canvas - 70) / 20 * 5 : 3;
   why.push(canvas < 10 ? "clear sky: clean but plain color" : canvas < 30 ? `thin high cloud (${Math.round(canvas)}%) to catch some color` : canvas <= 70 ? `${Math.round(canvas)}% mid and high cloud: a good canvas for color` : canvas <= 90 ? `thick high cloud (${Math.round(canvas)}%) may mute it` : "overcast aloft");
   if(c.low > 70){ sc *= 0.3; why.push(`low cloud ${Math.round(c.low)}% blocks the view`); } else if(c.low > 40){ sc *= 0.6; why.push(`${Math.round(c.low)}% low cloud in the way`); } else if(c.low > 20) sc *= 0.85;
-  if(west){ if(west.low > 75){ sc *= 0.5; why.push("cloud bank on the western horizon blocks the sun"); } else if(west.low > 50) sc *= 0.75; else if(canvas >= 20) why.push("western horizon looks open, so light can get under the cloud"); }
+  if(west){ if(west.low > 75){ sc *= 0.5; why.push("cloud bank on the western horizon blocks the sun"); } else if(west.low > 50) sc *= 0.75; else if(canvas >= 20 && canvas <= 90) why.push("western horizon looks open, so light can get under the cloud"); }
   if(c.rain > 0.3){ if(west && west.low < 30 && west.rain < 0.1){ sc *= 0.9; why.push("showers with clearing to the west: watch for a rainbow opposite the sun"); } else { sc *= 0.6; why.push("rain at sunset"); } }
   else if(c.rainBefore > 0.5 && c.low < 40){ sc += 1; why.push("clearing after rain: clean air and leftover cloud"); }
   if(c.rh > 92) sc *= 0.9;
@@ -1933,11 +1933,12 @@ function drawSunset(){
 setInterval(() => { if(view === "photo") loadSunset(); }, 30*60e3);
 // ---------- Photo page: the wildcard ----------
 // One pick outside the main board: a spot the numbers rank lower, where light, ground and storm type could still line up.
+const wildLyr = L.layerGroup();
 function renderWild(cands){
-  const el = $("phWild"); if(!el) return;
+  const el = $("phWild"); if(!el) return; wildLyr.clearLayers();
   const top = [...cands].sort((a, b) => (b.photo?.score ?? 0) - (a.photo?.score ?? 0)), main = []; for(const p of top){ if(main.length >= 3) break; if(main.every(q => kmBetween([q.lat, q.lon], [p.lat, p.lon]) > 120)) main.push(p); }
   const byChase = [...cands].sort((a, b) => b.chase - a.chase);
-  const pool = cands.filter(p => (p.env ?? 0) >= 2 && !main.includes(p) && main.every(q => kmBetween([q.lat, q.lon], [p.lat, p.lon]) > 100)).map(p => {
+  const pool = cands.filter(p => (p.env ?? 0) >= 2 && !main.includes(p) && byChase.indexOf(p) >= 3 && main.every(q => kmBetween([q.lat, q.lon], [p.lat, p.lon]) > 100)).map(p => {
     const peak = +new Date(p.time), ss = sunsetAfter(p.lat, p.lon, peak - 10*3600e3), dt = ss ? (ss - peak) / 3600e3 : null, why = [], risk = []; let w = (p.photo?.base ?? p.photo?.score ?? 4) * 0.35;
     if(dt != null && Math.abs(dt) <= 1.5){ w += 2; why.push(`storms peak within ${Math.max(1, Math.round(Math.abs(dt) * 60 / 15) * 15)} minutes of sunset: low, warm light on the structure`); }
     else if(dt != null && dt > 1.5 && dt <= 3.5){ w += 1; why.push("storms peak in the late afternoon, with golden hour still to come"); }
@@ -1959,7 +1960,12 @@ function renderWild(cands){
     <p>This isn't where the numbers point. It's where the picture could be.</p>
     <ul>${W.why.slice(0, 4).map(x => `<li>${esc(x.replace(/^./, ch => ch.toUpperCase()))}</li>`).join("")}${W.risk.slice(0, 3).map(x => `<li class="g">The gamble: ${esc(x)}</li>`).join("")}</ul>
     <div class="row"><button type="button" data-a="wmap">Show on map</button></div></div>`;
-  el.querySelector('[data-a="wmap"]').addEventListener("click", () => { map.setView([p.lat, p.lon], Math.max(map.getZoom(), 8)); L.popup().setLatLng([p.lat, p.lon]).setContent(`<b>Wildcard: ${esc(p.place)}</b>`).openOn(map); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+  // its own pin on the map, with the whole story in the popup
+  wildLyr.clearLayers();
+  const pop = `<b>Wildcard: ${esc(p.place)}</b><br>${esc(p.county || "")}<br>Photo score ${(p.photo?.score ?? 0).toFixed(1)} · chase ${p.chase.toFixed(1)} · peak ${esc(fmtHour(p.time))}${W.ss ? ` · sunset ${esc(new Date(W.ss).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}
+    <br><small><b>Why it could hit:</b> ${esc(W.why.slice(0, 4).join("; "))}.<br><b>The gamble:</b> ${esc(W.risk.slice(0, 3).join("; "))}.${p.geo ? `<br>${esc(p.geo.note)}` : ""}</small>`;
+  const mk = L.marker([p.lat, p.lon], {icon: L.divIcon({className: "", html: '<div class="pin" style="background:#c9a0ff;color:#0b1020;box-shadow:0 0 0 2px #c9a0ff">?</div>', iconSize: [28, 28], iconAnchor: [14, 14]}), zIndexOffset: 1200}).bindPopup(pop, {maxWidth: 290, autoClose: false, closeOnClick: false}).addTo(wildLyr);
+  el.querySelector('[data-a="wmap"]').addEventListener("click", () => { vStick = Date.now(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); setTimeout(() => mk.openPopup(), 350); });
 }
 function getLoc(){ return new Promise((res, rej) => { if(userLoc) return res(userLoc); if(!navigator.geolocation) return rej(new Error("no location"));
   navigator.geolocation.getCurrentPosition(p => { userLoc = [p.coords.latitude, p.coords.longitude];
@@ -2814,7 +2820,7 @@ function setView(v){
   view = v; try { localStorage.setItem("tb-view", v); } catch {}
   document.body.classList.toggle("view-home", v === "home"); document.body.classList.toggle("view-pro", v === "pro"); document.body.classList.toggle("view-photo", v === "photo");
   rankMode = v === "photo" ? "photo" : proMode;
-  v === "photo" ? (lyr.sunset.addTo(map), map.removeLayer(aoiMain), loadSunset()) : map.removeLayer(lyr.sunset);
+  v === "photo" ? (lyr.sunset.addTo(map), wildLyr.addTo(map), map.removeLayer(aoiMain), loadSunset()) : (map.removeLayer(lyr.sunset), map.removeLayer(wildLyr));
   document.querySelectorAll(".views button").forEach(b => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", b.dataset.view === v); });
   // Beginner map: radar, warnings, watches and risk levels in color. Advanced adds targets, cells, couplets and tornado odds.
   for(const l of [lyr.tgt, cellLyr, aoiMain, icptLyr, lyr.torn, lyr.lsr]) v === "home" || (v === "photo" && (l === aoiMain || l === lyr.torn)) ? map.removeLayer(l) : l.addTo(map);
