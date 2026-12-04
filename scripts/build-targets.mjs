@@ -43,7 +43,8 @@ async function build(day, file, opts) {
 }
 
 // Today: every run (live radar, 15-minute refresh).
-await build(1, "data/targets.json", { cat, torn, watches, radarIO });
+try { await build(1, "data/targets.json", { cat, torn, watches, radarIO }); }
+catch (e) { console.log(`[day 1] failed: ${e.message}`); process.exitCode = 0; }
 
 // Tomorrow and Day 3: once an hour, or right away when SPC issues a new outlook.
 const OUT = "https://www.spc.noaa.gov/products/outlook/";

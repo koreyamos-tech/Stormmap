@@ -169,7 +169,10 @@
   async function withRetry(getJSON, url, onStatus) {
     for (let a = 0; ; a++) {
       try { return await getJSON(url); }
-      catch (e) { if (e.status !== 429 || a >= 2) throw e; onStatus && onStatus("Model server is busy. Retrying in 20 seconds…"); await sleep(20000); }
+      catch (e) {
+        const busy = e.status === 429, net = !e.status; // 429 = rate limit; no status = network hiccup or timeout
+        if (!(busy || net) || a >= 2) throw e;
+        onStatus && onStatus(busy ? "Model server is busy. Retrying in 20 seconds…" : "Connection hiccup. Retrying…"); await sleep(busy ? 20000 : 5000); }
     }
   }
 
