@@ -72,7 +72,8 @@
   function radarReader({ fetchBytes, inflate, lut, stamp = Math.floor(Date.now() / 300000), z = Z }) {
     const cache = new Map();
     const tile = (x, y) => { const k = x + "/" + y;
-      if (!cache.has(k)) cache.set(k, fetchBytes(`${TILE}/${z}/${x}/${y}.png?_=${stamp}`).then(b => decodeTile(b, inflate, lut)).catch(() => null));
+      if (!cache.has(k)) cache.set(k, fetchBytes(`${TILE}/${z}/${x}/${y}.png?_=${stamp}`).then(b => decodeTile(b, inflate, lut))
+        .catch(() => { setTimeout(() => cache.delete(k), 15000); return null; })); // a failed tile is retried on the next scan
       return cache.get(k); };
     return async (lat, lon) => {
       const [px, py] = pixelOf(lat, lon, z), t = await tile(Math.floor(px / 256), Math.floor(py / 256));
@@ -95,7 +96,8 @@
 
   // Walk upstream from the spot along the storm motion, sampling an 8 km wide strip every km.
   // now: the radar picture's own time (it runs a few minutes behind the clock), so arrival times aren't late.
-  // Returns {kmh, from, horizon, over, next, clear} or null (no tracked storms within 150 km), or {slow: true}.
+  // Returns {kmh, from, horizon, over, next, clear} or null (no tracked storms within 150 km), {slow: true}, or
+  // {error: "radar"} when a radar tile couldn't be read: that means UNKNOWN, never "clear".
   //   over:  {leave, open, maxDbz, core}   storm overhead now; open = it reaches past the scan
   //   next:  {arrive, dur, open, maxDbz, core}
   //   clear: {at, open}                    when the last storm in view has passed
@@ -106,7 +108,7 @@
     const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)];
     const prof = [];
     for (let s = 0; s <= MAX + 3; s++) { let m = 0;
-      for (const x of [-4, -2, 0, 2, 4]) { const v = await dbzAt(...pt(s, x)); if (v == null) return null; if (v > m) m = v; }
+      for (const x of [-4, -2, 0, 2, 4]) { const v = await dbzAt(...pt(s, x)); if (v == null) return { error: "radar" }; if (v > m) m = v; }
       prof.push(m); }
     const ms = km => km / kmh * 3600e3;
     const gapFrom = i => { for (let j = i; j <= MAX; j++) if (prof[j] < END && prof[j + 1] < END && prof[j + 2] < END) return j; return null; };

@@ -146,7 +146,7 @@ export function upgradeAlerts(outlooks, sub, sent) {
 // Storm countdowns from the radar timeline (scan-core.js): a storm ~10 minutes out, and when one has just passed.
 const dur = ms => { const m = Math.round(ms / 60e3); return m >= 90 ? `${Math.round(m / 60)} hr` : m >= 60 ? `1 hr ${m - 60} min` : `${Math.max(1, m)} min`; };
 export function timerAlerts(res, sub, cells, sent, now = Date.now()) {
-  if (!res || res.slow || (sub.prefs || {}).timers === false) return [];
+  if (!res || res.slow || res.error || (sub.prefs || {}).timers === false) return []; // never alert off a failed radar read
   const out = [], tz = sub.tz;
   const recent = (prefix, win) => Object.entries(sent).some(([k, v]) => k.startsWith(prefix) && k.endsWith(":" + sub.id) && now - v.at < win);
   const say = sg => { const d = ScanCore.dangers(sg, res.kmh, cells); return d[0][0] >= 45 ? d[0][2] : d.some(x => x[1] === "rain") ? "Heavy rain and lightning" : "Lightning"; };
@@ -252,7 +252,7 @@ async function handle(req, env) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: "lat and lon please" }, 400, origin);
     const cells = await loadCells(), at = await radarTime(now), res = await ScanCore.scanLine({ lat, lon, cells, dbzAt: await radarReader(now), now: at });
     const m = t => t == null ? null : Math.round((t - now) / 6e3) / 10;
-    return json(res && !res.slow ? { mph: Math.round(res.kmh * 0.621), from: Math.round(res.from), overMin: m(res.over?.leave), nextMin: m(res.next?.arrive), nextDurMin: res.next ? Math.round(res.next.dur / 6e3) / 10 : null,
+    return json(res && !res.slow && !res.error ? { mph: Math.round(res.kmh * 0.621), from: Math.round(res.from), overMin: m(res.over?.leave), nextMin: m(res.next?.arrive), nextDurMin: res.next ? Math.round(res.next.dur / 6e3) / 10 : null,
       clearMin: m(res.clear?.at), passedAgoMin: res.passed ? Math.round((now - res.passed.at) / 6e3) / 10 : null, radarAgeMin: Math.round((now - at) / 6e3) / 10 } : { res }, 200, origin);
   }
   if (url.pathname === "/" && req.method === "GET") { const subs = (await env.ALERTS.get("subs", "json")) || {}; return json({ ok: true, phones: Object.keys(subs).length }, 200, origin); }

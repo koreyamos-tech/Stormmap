@@ -441,7 +441,7 @@ header .sm{display:none}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="rank-core.js?v=20261204m"></script>
-<script src="scan-core.js?v=20261204a"></script>
+<script src="scan-core.js?v=20261204b"></script>
 <script>
 {
 // ---------- config ----------
@@ -1728,7 +1728,8 @@ async function renderHomeV2(moved){
   const otherWarn = others.find(a => /Warning$/.test(a.event));
   const helpFor = a => { const h = ALERT_HELP.find(([re]) => re.test(a.event)); return h ? [h[1], h[2]] : ["alert", firstSentences(a.instruction) || "Follow the instructions from local officials."]; };
   // 1) The big status card: the most urgent thing for your spot, of any kind of weather.
-  const scan = await scanP, ffw = alerts.some(a => a.event === "Flash Flood Warning"), warnHere = tw || sw;
+  const scanRaw = await scanP, scanErr = !!scanRaw?.error, scan = scanErr ? null : scanRaw; // radar unreadable = unknown, never "clear"
+  const ffw = alerts.some(a => a.event === "Flash Flood Warning"), warnHere = tw || sw;
   const dOver = scan?.over ? stormDangers(scan.over, scan.kmh, warnHere, ffw) : null, dNext = scan?.next ? stormDangers(scan.next, scan.kmh, scan.over ? null : warnHere, scan.over ? false : ffw) : null;
   const meter = meterHTML(lv1, `Severe storm risk ${tonight}`);
   let hero;
@@ -1743,6 +1744,7 @@ async function renderHomeV2(moved){
   else if(lv1 >= 3) hero = heroHTML("yellow", "alert", "No warnings right now", `Severe storms possible ${tonight}`, esc(LEVELS[lv1][2]), "", meter);
   else if(scan?.next && scan.next.arrive - Date.now() < 60*60e3) hero = heroHTML("yellow", "thunder", "No warnings right now", "Storm on the way", `${dangerLine(dNext) ? "Biggest danger: " + esc(dangerLine(dNext).replace(/^./, c => c.toLowerCase())) + "." : plainStorm(dNext) + "."} It should reach you in ${cd(scan.next.arrive)}.`, "Bring in loose things and pets now, and head inside before it gets here.", meter);
   else if(scan?.next) hero = heroHTML("blue", "thunder", "No warnings right now", "No severe storms expected", `A thunderstorm should reach you in ${cd(scan.next.arrive)}. ${esc(SHORT[lv1] || SHORT[0])}`, "", meter);
+  else if(scanErr) hero = heroHTML("blue", "eye", "No warnings right now", "Checking the radar", "The radar is slow to respond, so storm timing will be back in a moment. " + esc(SHORT[lv1] || SHORT[0]), "Warnings still come straight from the National Weather Service.", meter);
   else hero = heroHTML("green", "shield", "No warnings right now", `All clear ${tonight}`, esc(SHORT[lv1] || SHORT[0]) + " Nothing severe is expected at your spot.", "", meter);
   $("hmBanner").innerHTML = hero;
   // 2) Every other alert for your spot (flood, heat, winter, wind, fire, fog, tropical…), in plain words.
@@ -1780,13 +1782,14 @@ async function renderHomeV2(moved){
   const tmr = (cls, label, t, open, none, done) => t && t > Date.now()
     ? `<div class="tmr ${cls}" data-t="${Math.round(t)}"${open ? ' data-open="1"' : ""} data-done="${done}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}${open ? "+" : ""}</div><div class="n">${clock(t)}</div></div>`
     : `<div class="tmr ${cls} zero"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${none}</div></div>`;
-  const timers = scan?.slow || !cellsReady ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map((l, i) => `<div class="tmr t${i + 1} zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${cellsReady ? "storms stalled" : "checking radar…"}</div></div>`).join("")}</div>`
+  const timers = scan?.slow || !cellsReady || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map((l, i) => `<div class="tmr t${i + 1} zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr ? "radar is slow" : "storms stalled"}</div></div>`).join("")}</div>`
     : `<div class="tmrs">${tmr("t1", "Storm passes", scan?.over?.leave, scan?.over?.open, "none overhead", "passed")}${tmr("t2", "Next storm", scan?.next?.arrive, false, "none coming", "arriving")}${tmr("t3", "All clear", scan?.clear?.at, scan?.clear?.open, "clear now", "clear")}</div>`;
   const passTxt = scan?.over && !scan.over.open ? `Storm passes in ${cd(scan.over.leave)}.` : "";
   const nextTxt = scan?.next ? `Next storm in ${cd(scan.next.arrive)}.` : scan && !scan.slow ? "Nothing behind it." : "";
   if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", passTxt || "Lowest floor, small interior room, away from windows.", left(tw), "left in warning");
   else if(sw) ansHome = ansHTML("orange", "Severe thunderstorm warning", "Get indoors, away from windows", [dOver && dangerLine(dOver) ? esc(dangerLine(dOver)) + "." : "Damaging wind and large hail likely.", passTxt].filter(Boolean).join(" "), left(sw), "left in warning");
   else if(otherWarn) ansHome = ansHTML("orange", esc(otherWarn.event), esc(otherWarn.event.replace(/ Warning$/, "")) + " warning for your area", esc((helpFor(otherWarn)[1].match(/^[^.]+/) || [""])[0]) + ".", left(otherWarn), "left in warning");
+  else if(scanErr) ansHome = ansHTML("blue", "Radar is slow to respond", "Storm timers will be back in a moment", "Warnings still come straight from the National Weather Service.", ico("eye"), "");
   else if(scan?.over) ansHome = ansHTML(dOver[0][0] >= 65 ? "orange" : "yellow", "Storm over you now", dangerLine(dOver) ? "Biggest danger: " + esc(dangerLine(dOver).replace(/^./, c => c.toLowerCase())) : plainStorm(dOver) + ": stay inside", nextTxt || "Stay inside until it passes.", scan.over.open ? `<b>${Math.round(scan.horizon / 3600e3)}</b><small>hr+</small>` : cd(scan.over.leave, "big"), "until it passes");
   else if(scan?.next && scan.next.arrive - Date.now() < 3 * 3600e3) ansHome = ansHTML(dNext[0][0] >= 65 || scan.next.arrive - Date.now() < 30*60e3 ? "orange" : "yellow", "Next storm headed your way", dangerLine(dNext) ? "Biggest danger: " + esc(dangerLine(dNext).replace(/^./, c => c.toLowerCase())) : plainStorm(dNext) + " on the way", `Lasts about ${durTxt(scan.next.dur)}${scan.next.open ? "+" : ""}. Bring things in before it gets here.`, cd(scan.next.arrive, "big"), "until it arrives");
   else if(coming && (!scan || scan.slow)) ansHome = ansHTML(coming.t < 0.5 ? "orange" : "yellow", "Storm headed your way", `Strong storm to your ${dirName(coming.brg)}, moving ${Math.round(coming.c.sknt * 1.15)} mph`, "Bring things in and be ready to go inside.", cd(arrive, "big"), "until it reaches you");
@@ -1837,8 +1840,8 @@ async function renderHomeV2(moved){
   // What changed since the last visit (shown once per return to the app, under the timers)
   const cur = {k: lat.toFixed(2) + "," + lon.toFixed(2), al: alerts.filter(a => !/Test|Administrative/i.test(a.event)).map(a => ({e: a.event, end: endOf(a)})),
     over: !!scan?.over, next: scan?.next?.arrive || null, lv1: dayLv[1] ?? lv1, lv2: dayLv[2] ?? null, d1: dayValid[1] ?? null, d2: dayValid[2] ?? null};
-  if(cellsReady) snapNow.home = cur;
-  if(sinceHTML.home === null && cellsReady){ sinceHTML.home = sinceGone.home ? "" : sinceBox("home", sinceHome(cur)); ansHome = ansMain + sinceHTML.home; showAnswer(); }
+  if(cellsReady && !scanErr) snapNow.home = cur;
+  if(sinceHTML.home === null && cellsReady && !scanErr){ sinceHTML.home = sinceGone.home ? "" : sinceBox("home", sinceHome(cur)); ansHome = ansMain + sinceHTML.home; showAnswer(); }
   renderLearn(Math.max(lv1, tw || sw ? 9 : otherWarn ? 7 : twa || swa ? 7 : 0));
   renderReady(lv1 >= 4 || !!(tw || sw || twa || swa));
 }

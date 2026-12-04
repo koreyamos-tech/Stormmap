@@ -38,6 +38,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const last = p.obs[p.obs.length - 1];
     if (last && at - last[0] < 60e3) { still.push(p); continue; } // same radar picture as last time
     const r = await scan(p); checked++;
+    if (r && (r.error || r.slow)) { still.push(p); continue; } // radar unreadable (or storms stalled): skip this check, don't count it as clear
     const over = r && r.over ? 1 : 0, prev = last || [p.made, 0], gap = at - prev[0] > GAP;
     p.obs.push([at, over]); if (p.obs.length > 80) p.obs.splice(1, p.obs.length - 80);
     if (!p.actArrive && over) {
@@ -63,7 +64,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lat = c.lat + d * Math.cos(dir) / 111.2, lon = c.lon + d * Math.sin(dir) / (111.2 * Math.cos(c.lat * Math.PI / 180));
     if (db.open.some(p => km([p.lat, p.lon], [lat, lon]) < 25)) continue;
     const r = await scan({ lat, lon }); checked++;
-    if (!r || r.slow || r.over || !r.next) continue;
+    if (!r || r.slow || r.error || r.over || !r.next) continue;
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place;
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
