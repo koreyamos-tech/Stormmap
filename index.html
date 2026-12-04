@@ -677,9 +677,10 @@ const radar = L.layerGroup().addTo(map);
 let rLayers = [], rIdx = FRAMES.length - 1, rPlay = true, rTimer = null, rValid = null;
 function buildRadar(){
   const stamp = Date.now();
-  radar.clearLayers();
+  rLayers.forEach(l => radar.removeLayer(l)); // only the national frames: the close-up radar shares this group
   rLayers = FRAMES.map((s, i) => { const l = new RadarLayer(rOpts(10, {suffix:s, stamp, opacity: i === rIdx ? 0.85 : 0}));
-    l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); }); return l.addTo(radar); });
+    l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); }); return l; });
+  if(!natParked) rLayers.forEach(l => l.addTo(radar)); // parked while the close-up radar is showing (saves phone memory)
   showFrame(rIdx);
 }
 // An amber note on the map when the newest radar picture is more than 10 minutes old.
@@ -734,13 +735,13 @@ const HI_N = PHONE ? 6 : 12;
 let natParked = false; // national loop taken off the map while hi-res runs (saves phone memory)
 const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
   .then(j => nexrad = j.features.map(f => ({id: f.id, name: f.properties.sname, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]}))).catch(() => null);
-function dropHi(){ hiLayers.forEach(l => map.removeLayer(l)); hiLayers = []; hiTimes = []; }
+function dropHi(){ hiLayers.forEach(l => radar.removeLayer(l)); hiLayers = []; hiTimes = []; }
 async function updateHiRes(force){
   const z = map.getZoom();
   let site = null;
   if(z >= 7){ await nexradReady; const c = map.getCenter();
     if(nexrad){ let bd = Infinity; for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } } if(bd > 250) site = null; } }
-  if(!site){ if(hiSite){ dropHi(); hiSite = null; hiKey = ""; if(natParked){ natParked = false; buildRadar(); radar.addTo(map); } showFrame(rIdx); } if(velMode) $("rAgo").textContent = "zoom in for VEL"; return; }
+  if(!site){ if(hiSite){ dropHi(); hiSite = null; hiKey = ""; if(natParked){ natParked = false; buildRadar(); } showFrame(rIdx); } if(velMode) $("rAgo").textContent = "zoom in for VEL"; return; }
   if(!force && site.id === hiSite) return;
   // Loop the last ~hour of this radar's super-res scans (one frame per volume scan, every 4-6 min).
   const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
@@ -755,16 +756,16 @@ async function updateHiRes(force){
   const stamp = Date.now();
   const mk = ts => { const url = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-${prod}-${ts ? ts.replace(/[-:TZ]/g, "").slice(0, 12) : "0"}/{z}/{x}/{y}.png`;
     // Velocity keeps IEM's standard green/red colors, so it's a plain tile layer (2x detail on sharp screens).
-    if(og) return new RadarLayer({className: "rlay", og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"}).addTo(map);
+    if(og) return new RadarLayer({className: "rlay", og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"}).addTo(radar);
     const l = velMode ? L.tileLayer(url + `?t=${stamp}`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0, attribution: "Radar: NWS via IEM"})
       : new RadarLayer(rOpts(11, {url, stamp, opacity: 0}));
     l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
-    return l.addTo(map); };
+    return l.addTo(radar); };
   const layers = scans.length ? scans.map(mk) : [mk(null)];
   dropHi();
   hiLayers = layers; hiTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()];
   hiSite = site.id; hiKey = key; hiIdx = layers.length - 1;
-  if(map.hasLayer(radar)){ radar.clearLayers(); map.removeLayer(radar); natParked = true; }
+  if(!natParked){ rLayers.forEach(l => radar.removeLayer(l)); natParked = true; } // one "Radar" switch covers both national and close-up radar
   showFrame(rIdx);
 }
 map.on("moveend", () => updateHiRes());
