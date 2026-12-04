@@ -633,6 +633,7 @@ header .sm{display:none}
       <div id="hmBrief" class="v2-only"></div>
       <div id="hmRecap" class="v2-only"></div>
       <div id="hmOther" class="v2-only"></div>
+      <div id="hmSea"></div>
       <div id="hmStorm"></div>
       <div id="hmDone" class="hm-done">
         <div class="k">How has the app done?</div>
@@ -2595,7 +2596,50 @@ async function stormHours(lat, lon){
   return v;
 }
 const hourTxt = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric"});
+// ---------- offshore lightning: spots beyond good radar range (deepwater Gulf) ----------
+// Coastal radars see well to about 150 miles. Past that the background job (scripts/offshore.mjs) tracks storms by satellite
+// lightning instead, and this card tells the spot how far the lightning is and when it gets within 10 miles. Not graded.
+let seaData = null, seaAt = 0;
+const seaLyr = L.layerGroup().addTo(map), SEA_R = 16.1; // "reaches you" = lightning within 10 miles
+const seaSpot = () => !!homeLoc && !!nexrad && homeLoc[0] >= 17 && homeLoc[0] <= 31.5 && homeLoc[1] >= -98.5 && homeLoc[1] <= -79 && !nexrad.some(n => kmBetween(homeLoc, [n.lat, n.lon]) < 130);
+async function loadSea(){
+  if(!seaSpot()) return renderSea();
+  if(!seaData || Date.now() - seaAt > 100e3){ seaAt = Date.now(); try { seaData = await getJSON(PRE_BASE + "data/offshore.json?t=" + Date.now()); } catch {} }
+  renderSea();
+}
+function seaCalc(lat, lon, d, now = Date.now()){
+  const ageMin = Math.max(0, (now - Date.parse(d.valid)) / 60e3), kE = 111.2 * Math.cos(lat * Math.PI / 180); let near = null, eta = null;
+  for(const p of d.pts || []){ const c = (d.cells || [])[p[3]], mv = c?.mv, sp = mv ? Math.hypot(mv[0], mv[1]) : 0, mov = sp >= 12, h = (p[2] + ageMin) / 60;
+    // Where that part of the storm should be by now, in km east and north of the spot.
+    const pe = (p[1] - lon) * kE + (mov ? mv[0] * h : 0), pn = (p[0] - lat) * 111.2 + (mov ? mv[1] * h : 0), dist = Math.hypot(pe, pn);
+    if(!near || dist < near.d) near = {d: dist, brg: (Math.atan2(pe, pn) * 180 / Math.PI + 360) % 360, mv, sp, mov};
+    if(mov){ const ux = mv[0] / sp, uy = mv[1] / sp, along = -(pe * ux + pn * uy), cross = Math.abs(pe * uy - pn * ux);
+      if(cross <= SEA_R && along > 0){ const t = Math.max(0, along - Math.sqrt(SEA_R * SEA_R - cross * cross)) / sp; if(t <= 3 && (!eta || t < eta.t)) eta = {t, mv, sp}; } } }
+  return {near, eta, ageMin};
+}
+function renderSea(){
+  const el = $("hmSea"); seaLyr.clearLayers();
+  if(!seaSpot()){ el.innerHTML = ""; return; }
+  const foot = t => `<small style="display:block;color:var(--mute);font-size:12.5px;line-height:1.4;margin-top:10px">${t} Radar can't see well this far from shore, so rain and wind without lightning won't show here. Offshore lightning timers aren't graded.</small>`;
+  const d = seaData;
+  if(!d){ el.innerHTML = `<div class="hm-card"><h4>Lightning near you (satellite)</h4>Checking satellite lightning…${foot("")}</div>`; return; }
+  const {near, eta, ageMin} = seaCalc(homeLoc[0], homeLoc[1], d), as = new Date(d.valid).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  if(ageMin > 25){ el.innerHTML = `<div class="hm-card"><h4>Lightning near you (satellite)</h4><b style="color:#ff8a1f">Satellite lightning hasn't updated since ${esc(as)}.</b> Don't rely on this card right now.${foot("")}</div>`; return; }
+  for(const p of (d.pts || []).slice(0, 1500)) L.circleMarker([p[0], p[1]], {radius: 2.5, stroke: false, fillColor: p[2] <= 3 ? "#fff36b" : "#e0a82e", fillOpacity: 0.9, interactive: false}).addTo(seaLyr);
+  const mi = km => Math.round(km * 0.621), mph = sp => Math.round(sp * 0.621), to = mv => dirName((Math.atan2(mv[0], mv[1]) * 180 / Math.PI + 360) % 360);
+  const clock = t => new Date(Date.now() + t * 3600e3).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), dur = t => t * 60 < 60 ? `${Math.max(1, Math.round(t * 60))} min` : `${Math.floor(t)} h ${Math.round(t * 60 % 60)} min`;
+  let head = "Lightning near you (satellite)", txt, comp = compassSVG(0, 0, 0, true);
+  if(near && near.d <= 160){ comp = compassSVG(near.brg, near.d * 0.621, near.mov ? (Math.atan2(near.mv[0], near.mv[1]) * 180 / Math.PI + 360) % 360 : 0);
+    const where = mi(near.d) < 1 ? "less than a mile away" : `${mi(near.d)} mile${mi(near.d) === 1 ? "" : "s"} to your ${dirName(near.brg)}`, move = near.mov ? `moving ${to(near.mv)} at ${mph(near.sp)} mph` : near.mv ? "barely moving" : "too new to tell which way it's moving";
+    if(near.d <= SEA_R){ head = "Lightning at your spot"; txt = `<b style="color:#ff8a1f">Lightning is within 10 miles of you now.</b> The nearest is about ${where}, ${move}.`; }
+    else if(eta){ head = "Lightning headed your way"; txt = `<b>Headed your way.</b> The nearest lightning is ${where}, ${move}. It should be within 10 miles of you in about <b>${dur(eta.t)}</b> (around ${clock(eta.t)}).`; }
+    else txt = `The nearest lightning is ${where}, ${move}.${near.mov ? " It isn't heading straight for you." : ""}`; }
+  else txt = "No lightning within 100 miles of you.";
+  el.innerHTML = `<div class="hm-card"><h4>${head}</h4><div class="storm2">${comp}<div class="t">${txt}</div></div>${foot(`From GOES satellite lightning as of ${esc(as)} (${Math.round(ageMin)} min ago).`)}</div>`;
+}
+nexradReady.then(() => loadSea());
 async function renderHome(moved){
+  loadSea();
   if(view !== "home") return;
   if(V2) return renderHomeV2(moved);
   homeLyr.clearLayers();
@@ -3417,6 +3461,7 @@ every(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*100
 every(slow, 10*60*1000);
 every(() => safe(loadScore, "score"), 30*60*1000);
 every(() => safe(loadYday, "yday"), 60*60*1000);
+every(() => loadSea(), 2*60*1000);
 every(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
 every(() => safe(loadTimers, "tscore"), 15*60*1000);
 every(() => safe(loadLearn, "learn"), 30*60*1000);
