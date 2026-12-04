@@ -177,7 +177,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204h"></script>
+<script src="rank-core.js?v=20261204i"></script>
 <script>
 {
 // ---------- config ----------
@@ -240,11 +240,11 @@ const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW",
 const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)%360/22.5)%16];
 
 // ---------- map ----------
-const map = L.map("map", {zoomControl:true, preferCanvas:true}).setView([35, -95], 5);
+const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView([35, -95], 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
 // Second map under the main one: storm-relative velocity from the radar nearest the view, kept in sync with the top map.
-const vmap = L.map("vmap", {zoomControl:false, attributionControl:false, preferCanvas:true}).setView([35, -95], 7);
+const vmap = L.map("vmap", {zoomControl:false, attributionControl:false, preferCanvas:true, maxZoom:14}).setView([35, -95], 7);
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16}).addTo(vmap);
 vmap.createPane("vlabels"); vmap.getPane("vlabels").style.zIndex = 450; vmap.getPane("vlabels").style.pointerEvents = "none";
 L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"vlabels"}).addTo(vmap);
@@ -276,19 +276,35 @@ const lutReady = (async () => {
     if(type === "PLTE"){ LUT = new Map(); for(let i=0;i<len/3;i++){ const k = (buf[o+8+i*3]<<16)|(buf[o+9+i*3]<<8)|buf[o+10+i*3]; if(!LUT.has(k)) LUT.set(k, i); } break; }
     o += 12 + len; }
 })().catch(e => console.error("radar palette", e));
+// NOAA's super-res radar server (opengeo.ncep.noaa.gov) draws true 250 m gates at any zoom, but in pre-colored images
+// with no published color table. Its ramp runs in 0.5 dBZ steps between these anchor colors (calibrated against IEM's
+// exact dBZ values), so every pixel maps back to dBZ and gets repainted in our colors.
+const OG_RAMP = [[0,[143,151,180]],[9.5,[67,94,159]],[10,[70,102,164]],[14.5,[94,173,207]],[15,[93,177,203]],[19.5,[82,214,162]],[20,[75,214,148]],[24.5,[14,214,20]],
+  [25,[14,206,20]],[34.5,[9,94,9]],[35,[34,107,8]],[39.5,[255,226,0]],[40,[255,221,0]],[44.5,[255,177,0]],[45,[255,159,0]],[49.5,[255,0,0]],[50,[247,0,0]],[54.5,[177,0,0]],[55,[185,26,26]],[59.5,[255,255,255]]];
+const OG_TABLE = [];
+for(let k = 0; k < OG_RAMP.length; k += 2){ const [d0, c0] = OG_RAMP[k], [d1, c1] = OG_RAMP[k + 1], n = Math.round((d1 - d0) * 2);
+  for(let i = 0; i <= n; i++){ const f = n ? i / n : 0; OG_TABLE.push([d0 + i * 0.5, c0.map((v, j) => Math.round(v + (c1[j] - v) * f))]); } }
+const OG_CACHE = new Map();
+function ogIndex(r, g, b){ // -> IEM palette index (dBZ = i*0.5-32), or -1 for nothing worth drawing
+  const key = (r << 16) | (g << 8) | b; let v = OG_CACHE.get(key); if(v !== undefined) return v;
+  let best = null, bd = Infinity; for(const [d, c] of OG_TABLE){ const e = (c[0]-r)**2 + (c[1]-g)**2 + (c[2]-b)**2; if(e < bd){ bd = e; best = d; } }
+  if(bd > 400) best = (r > 140 && b > 140 && g < 140) ? 65 : null; // purples above 60 dBZ; anything else (sub-zero grays) is dropped
+  v = best == null || best < 5 ? -1 : Math.round((best + 32) * 2); OG_CACHE.set(key, v); return v; }
+const OG = (site, layer, time, px, c) => { const R = 20037508.34, w = 2 * R / 2 ** c.z, x0 = -R + c.x * w, y1 = R - c.y * w;
+  return `https://opengeo.ncep.noaa.gov/geoserver/${site}/ows?service=WMS&version=1.1.1&request=GetMap&format=image/png&transparent=true&srs=EPSG:3857&width=${px}&height=${px}&layers=${site}_${layer}&styles=${time ? `&time=${time}` : ""}&bbox=${x0},${y1 - w},${x0 + w},${y1}`; };
 const RadarLayer = L.GridLayer.extend({
   // Recolor on a scratch canvas, then hand Leaflet a plain <img>; iOS caps total canvas memory, images are cheap.
   createTile(c0, done){
-    const c = HD ? {x: c0.x, y: c0.y, z: c0.z + 1} : c0;
+    const og = this.options.og, c = HD && !og ? {x: c0.x, y: c0.y, z: c0.z + 1} : c0, S = og && HD ? 512 : 256;
     const tile = document.createElement("img"); tile.alt = "";
     const src = new Image(); src.crossOrigin = "anonymous";
     src.onload = async () => {
       await lutReady;
-      let cv = document.createElement("canvas"); cv.width = cv.height = 256;
+      let cv = document.createElement("canvas"); cv.width = cv.height = S;
       const g = cv.getContext("2d", {willReadFrequently:true}); g.drawImage(src, 0, 0);
-      if(LUT){ const id = g.getImageData(0,0,256,256), d = id.data;
-        for(let i=0;i<d.length;i+=4){ if(!d[i+3]) continue; const p = LUT.get((d[i]<<16)|(d[i+1]<<8)|d[i+2]);
-          if(p === undefined){ d[i+3] = 0; continue; } const q = p*4; d[i]=PAL[q]; d[i+1]=PAL[q+1]; d[i+2]=PAL[q+2]; d[i+3]=PAL[q+3]; }
+      if(og || LUT){ const id = g.getImageData(0,0,S,S), d = id.data;
+        for(let i=0;i<d.length;i+=4){ if(!d[i+3]) continue; const p = og ? ogIndex(d[i], d[i+1], d[i+2]) : LUT.get((d[i]<<16)|(d[i+1]<<8)|d[i+2]);
+          if(p === undefined || p < 0){ d[i+3] = 0; continue; } const q = p*4; d[i]=PAL[q]; d[i+1]=PAL[q+1]; d[i+2]=PAL[q+2]; d[i+3]=PAL[q+3]; }
         g.putImageData(id, 0, 0); }
       cv.toBlob(b => { cv.width = cv.height = 0; cv = null;
         if(!b){ done(null, tile); return; }
@@ -296,7 +312,7 @@ const RadarLayer = L.GridLayer.extend({
         tile.src = URL.createObjectURL(b); }, "image/png");
     };
     src.onerror = () => done(null, tile);
-    src.src = (this.options.url ? L.Util.template(this.options.url, c) : `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png`) + `?t=${this.options.stamp}`;
+    src.src = og ? OG(og.site, og.layer, og.time, S, c) : (this.options.url ? L.Util.template(this.options.url, c) : `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png`) + `?t=${this.options.stamp}`;
     return tile;
   }
 });
@@ -316,7 +332,7 @@ function showFrame(i){
     hiLayers.forEach((l, k) => l.setOpacity(k === hiIdx ? 0.9 : 0));
     const t = hiTimes[hiIdx], last = hiTimes[hiTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
     $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
-    $("rAgo").textContent = `K${hiSite} ${velMode ? "SRV" : "hi-res"}` + (ago ? ` · -${ago} min` : "");
+    $("rAgo").textContent = `K${hiSite} ${hiKey.includes("|og|") ? "super-res" : "hi-res"}` + (ago ? ` · -${ago} min` : "");
     return; }
   const mins = FRAME_MIN[i];
   const t = rValid ? new Date(rValid.getTime() - mins*60000) : null;
@@ -344,6 +360,15 @@ async function refreshRadar(){
 // ---------- single-site super-resolution radar when zoomed in ----------
 // Zoom 8+ swaps the national mosaic for the nearest NEXRAD's super-res base reflectivity (0.5° × 250 m), same color scale.
 let velMode = false;
+// Scan times NOAA has for one radar + layer (sr_bref or sr_bvel), newest last.
+const ogTimesCache = new Map();
+async function ogTimes(site, layer){
+  const k = site, hit = ogTimesCache.get(k);
+  let xml = hit && Date.now() - hit.at < 90e3 ? hit.xml : null;
+  if(!xml){ const r = await fetch(`https://opengeo.ncep.noaa.gov/geoserver/${site}/ows?service=WMS&version=1.3.0&request=GetCapabilities&t=${Date.now()}`); if(!r.ok) throw new Error("opengeo " + r.status); xml = await r.text(); ogTimesCache.set(k, {xml, at: Date.now()}); }
+  const i = xml.indexOf(`<Name>${site}_${layer}</Name>`); if(i < 0) return [];
+  const m = xml.slice(i, i + 40000).match(/<Dimension name="time"[^>]*>([^<]*)/); return m ? m[1].split(",").map(x => x.trim()).filter(Boolean) : [];
+}
 let hiSite = null, hiLayers = [], hiTimes = [], hiIdx = 0, hiKey = "", nexrad = null;
 const HI_N = PHONE ? 6 : 12;
 let natParked = false; // national loop taken off the map while hi-res runs (saves phone memory)
@@ -359,15 +384,18 @@ async function updateHiRes(force){
   if(!force && site.id === hiSite) return;
   // Loop the last ~hour of this radar's super-res scans (one frame per volume scan, every 4-6 min).
   const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
-  let scans = [];
-  const prod = velMode ? "N0S" : "N0B";
-  try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=${prod}&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
+  let scans = [], og = null;
+  const prod = velMode ? "N0S" : "N0B", ogSite = "k" + site.id.toLowerCase();
+  // True super-res (250 m) from NOAA; IEM's ~1 km single-site images only as a fallback.
+  try { const t = await ogTimes(ogSite, "sr_bref"); if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-HI_N); if(!scans.length) scans = t.slice(-1); } } catch {}
+  if(!og) try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=${prod}&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     scans = (j.scans || []).map(x => x.ts).slice(-HI_N); } catch {}
-  const key = site.id + "|" + prod + "|" + scans.join(",");
+  const key = site.id + "|" + (og ? "og" : prod) + "|" + scans.join(",");
   if(key === hiKey && hiLayers.length) return;
   const stamp = Date.now();
   const mk = ts => { const url = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-${prod}-${ts ? ts.replace(/[-:TZ]/g, "").slice(0, 12) : "0"}/{z}/{x}/{y}.png`;
     // Velocity keeps IEM's standard green/red colors, so it's a plain tile layer (2x detail on sharp screens).
+    if(og) return new RadarLayer({og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"}).addTo(map);
     const l = velMode ? L.tileLayer(url + `?t=${stamp}`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0, attribution: "Radar: NWS via IEM"})
       : new RadarLayer(rOpts(11, {url, stamp, opacity: 0}));
     l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
@@ -390,7 +418,7 @@ const VCOL = new Map([["124,151,123",-5],["6,143,3",-15],["7,172,4",-25],["1,197
   ["152,119,119",5],["162,0,0",15],["185,0,0",25],["216,0,0",35],["239,0,0",45],["254,0,0",55]]);
 const vBin = v => Math.abs(v) >= 55 ? "50+ kt" : `${Math.abs(v) - 5}–${Math.abs(v) + 4} kt`;
 const V_N = PHONE ? 5 : 10;
-let vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "";
+let vOg = false, vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "";
 const aoiMain = L.layerGroup().addTo(map), aoiV = L.layerGroup().addTo(vmap);
 function vSync(from, to, minZ){ if(vSyncing) return; vSyncing = true; to.setView(from.getCenter(), Math.max(from.getZoom(), minZ), {animate:false}); vSyncing = false; }
 map.on("move moveend zoomend", () => vSync(map, vmap, 7));
@@ -399,7 +427,7 @@ vmap.on("moveend", () => updateVel());
 function showV(){
   vLayers.forEach((l, k) => l.setOpacity(k === vIdx ? 0.92 : 0));
   const t = vTimes[vIdx], last = vTimes[vTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
-  $("vchip").innerHTML = vSite ? `K${vSite} storm-relative velocity · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
+  $("vchip").innerHTML = vSite ? `K${vSite} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
 }
 async function updateVel(force){
   await nexradReady; if(!nexrad) return;
@@ -409,18 +437,25 @@ async function updateVel(force){
   if(!site){ vLayers.forEach(l => vmap.removeLayer(l)); vLayers = []; vSite = null; vKey = ""; showV(); return; }
   if(!force && site.id === vSite) return;
   const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
-  let scans = [];
+  let scans = [], srv = [], og = null;
+  const ogSite = "k" + site.id.toLowerCase();
+  // Display: NOAA's super-res (250 m) velocity in standard green/red. Scan: IEM's storm-relative velocity (has readable colors).
+  try { const t = await ogTimes(ogSite, "sr_bvel"); if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-V_N); if(!scans.length) scans = t.slice(-1); } } catch {}
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
-    scans = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
-  const key = site.id + "|" + scans.join(",");
+    srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
+  if(!og) scans = srv;
+  const key = site.id + "|" + (og ? "og" : "iem") + "|" + scans.join(",");
   if(key === vKey) return;
   const stamp = Date.now(), tk = ts => ts.replace(/[-:TZ]/g, "").slice(0, 12);
-  const layers = (scans.length ? scans : [null]).map(ts => L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts ? tk(ts) : "0"}/{z}/{x}/{y}.png?t=${stamp}`,
+  const layers = (scans.length ? scans : [null]).map(ts => og
+    ? L.tileLayer.wms(`https://opengeo.ncep.noaa.gov/geoserver/${og}/ows`, {layers: `${og}_sr_bvel`, format: "image/png", transparent: true, version: "1.1.1", time: ts, detectRetina: true, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap)
+    : L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts ? tk(ts) : "0"}/{z}/{x}/{y}.png?t=${stamp}`,
     {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap));
+  vOg = !!og;
   vLayers.forEach(l => vmap.removeLayer(l));
   vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key;
   showV();
-  if(scans.length) scanVelocity(site, scans[scans.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; });
+  if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; });
 }
 // Read a 256px tile into speeds (NaN = no data / range folded).
 async function velTile(url){
