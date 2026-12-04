@@ -127,7 +127,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .days button{flex:1;min-height:36px;padding:3px 8px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px;line-height:1.1;white-space:nowrap}
 .days button small{display:block;font-size:10px;font-weight:700}
 .days button.on{background:#3fb6ff;color:#08111f}
-#daysTop .days{display:inline-flex;margin:2px 0 6px}
+#daysTop .days{display:inline-flex;margin:2px 0 6px}#daysTop .days button{flex:none;padding:3px 12px}
 .sc-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}
 .sc-tiles div{background:#ffffff0a;border:1px solid var(--line);border-radius:10px;padding:8px}
 .sc-tiles b{display:block;font:700 24px/1 "Barlow Condensed",sans-serif;color:var(--ink)}
@@ -433,6 +433,23 @@ body.v2 .hm-sx>summary{font:600 15px Barlow,sans-serif}
 .lsrf button.on{color:var(--ink);border-color:#7aa2ff88;background:#7aa2ff22}
 .nwb{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:6px;background:#ff3b5c;color:#fff;font-weight:700;font-size:11.5px;letter-spacing:.04em;vertical-align:1px}
 .scItem small{display:block;color:var(--mute);font-size:12.5px;margin-top:3px;line-height:1.4}.scItem .row{display:flex;gap:8px;margin-top:7px}.scItem button{color:var(--ink)}
+.brief p{font-size:15.5px;line-height:1.55;margin:0;overflow-wrap:anywhere}
+.brief .nx{margin-top:12px;padding:10px 12px;border-radius:12px;background:#ffffff0a;border-left:4px solid var(--c,#7aa2ff);font-size:14.5px;line-height:1.45}
+.brief .nx b{display:block;font:700 12px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:5px}
+.grp{padding:18px 16px 6px;font:700 12px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+body.v2 aside details.sec.fold{margin:8px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:6px 14px}
+body.v2 aside details.sec.fold[open]{padding-bottom:14px}
+body.v2 aside details.sec.fold>summary h2{font-size:17px}
+body.v2 aside .item{overflow-wrap:anywhere}
+.scTop{display:flex;gap:10px;align-items:stretch}.scMain{flex:1;min-width:0}
+.scRank{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#ffffff14;font:700 12px/1 Barlow,sans-serif;margin-right:6px;vertical-align:1px}
+.scStr{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--mute)}
+.scStr .bar{flex:1;max-width:120px;height:6px;border-radius:3px;background:#ffffff14;overflow:hidden}.scStr .bar i{display:block;height:100%;border-radius:3px;background:var(--c)}
+.scStr b{color:var(--c);font-size:13px}
+.scPhoto{flex:none;width:38%;max-width:180px;border-left:1px solid var(--line);padding-left:10px;font-size:12px;line-height:1.4;color:var(--mute);overflow-wrap:anywhere}
+.scPhoto .k{font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;display:block;margin-bottom:4px}
+.scPhoto b{display:block;font-size:14px;color:var(--c);margin-bottom:3px}
+@media (max-width:560px){.scTop{flex-direction:column;gap:8px}.scPhoto{width:auto;max-width:none;border-left:0;border-top:1px solid var(--line);padding:8px 0 0}}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -478,6 +495,7 @@ header .sm{display:none}
       <div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div>
       <div id="hmBanner"></div>
       <div id="hmRibbon" class="v2-only"></div>
+      <div id="hmBrief" class="v2-only"></div>
       <div id="hmOther" class="v2-only"></div>
       <div id="hmStorm"></div>
       <div id="hmReceipts" class="v2-only"></div>
@@ -497,16 +515,19 @@ header .sm{display:none}
       <div class="prog"><div id="tProg"></div></div>
       <div id="targets"></div>
     </div>
-    <details class="sec fold pro-only"><summary><h2>Supercells right now</h2><span class="sum" id="sum-sc"></span></summary><div id="scList" class="empty">Loading…</div></details>
+    <div class="grp pro-only">Live now</div>
+    <details class="sec fold pro-only" open><summary><h2>Supercells, strongest first</h2><span class="sum" id="sum-sc"></span></summary><div id="scList" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Storm reports, last 6 hours</h2><span class="sum" id="sum-lsrs"></span></summary><div id="lsrs" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Alerts</h2><span class="sum" id="sum-alerts"></span></summary><div id="proAlerts"></div></details>
+    <details class="sec fold pro-only"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
+    <div class="grp pro-only">Track record</div>
     <details class="sec fold pro-only"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Timer track record</h2><span class="sum" id="sum-tscore"></span></summary><div id="tscore" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
+    <div class="grp pro-only">Settings</div>
+    <details class="sec fold pro-only"><summary><h2>Alerts</h2><span class="sum" id="sum-alerts"></span></summary><div id="proAlerts"></div></details>
     <details class="note fold pro-only"><summary><h2>About the data</h2></summary>
       Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. Live NEXRAD reflectivity around each target (discrete cores vs. clustered or linear rain) feeds the chase score, counting for more as the peak hour gets closer. Tornado odds are my own estimate: SPC's tornado probability adjusted by the HRRR significant tornado parameter and live radar, with the EF-scale split scaled to STP. NWS warnings always come first.
       Overall rank blends 65% chase score and 35% photo score. Supercells: NEXRAD storm tracking (mesocyclone strength 5+ in a 50+ dBZ core, or a TVS, within 140 mi of the radar); when each one formed is traced back through storm-tracking snapshots from the last hour. Storm reports are NWS Local Storm Reports; ✓ marks reports from trained spotters, chasers, emergency managers, police, NWS staff and weather stations. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
@@ -1561,22 +1582,47 @@ async function scFormation(){
     s.first = first; s.formed = gap != null ? Math.round((gap + first) / 2) : null; s.long = gap == null && known;
   }
 }
+// Strength 0-10 from what storm tracking measures: rotation, TVS, core intensity, hail size.
+function scStrength(s){ const meso = parseInt(s.meso) || 0, tvs = s.tvs && s.tvs !== "NONE";
+  return +Math.min(10, Math.min(4, meso * 0.4) + (tvs ? 2.5 : 0) + Math.max(0, Math.min(2, (s.max_dbz - 50) / 5)) + Math.min(2, s.max_size || 0) * 0.75).toFixed(1); }
+// Sun height in degrees at a place and time (good to about a degree).
+function sunElev(lat, lon, t = Date.now()){ const d = new Date(t), doy = (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5;
+  const dec = -23.44 * Math.cos(2 * Math.PI * (doy + 10) / 365) * Math.PI / 180, hr = d.getUTCHours() + d.getUTCMinutes() / 60 + lon / 15, ha = (hr - 12) * 15 * Math.PI / 180, la = lat * Math.PI / 180;
+  return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) * 180 / Math.PI; }
+// Is this supercell worth pointing a camera at? Light, how isolated it is, how fast it moves, how much rain hides it.
+function scPhoto(s){
+  const el = sunElev(s.lat, s.lon), mph = (s.sknt || 0) * 1.15, crowd = cellsFeed.filter(c => c.max_dbz >= 45 && kmBetween([c.lat, c.lon], [s.lat, s.lon]) < 40 && kmBetween([c.lat, c.lon], [s.lat, s.lon]) > 10).length;
+  let sc = 5; const why = [];
+  if(el < -6){ sc -= 2; why.push("after dark: lightning-lit structure only, tripod and long exposures"); }
+  else if(el < 0){ sc += 1.5; why.push("twilight: blue-hour color, lightning shows"); }
+  else if(el <= 12){ sc += 3; why.push("golden-hour light on the structure"); }
+  else if(el > 50){ sc -= 0.5; why.push("high sun: flat, hazy light"); }
+  else why.push("good daylight");
+  if(crowd <= 1){ sc += 1.5; why.push("isolated, clean view of the updraft"); } else if(crowd >= 4){ sc -= 2; why.push("buried among other storms"); } else why.push("some neighbors nearby");
+  if(mph && mph < 25){ sc += 1.5; why.push(`slow (${Math.round(mph)} mph), easy to set up`); } else if(mph > 45){ sc -= 1.5; why.push(`fast (${Math.round(mph)} mph), little time to shoot`); }
+  if((s.vil || 0) >= 55 || s.max_dbz >= 63){ sc -= 1; why.push("heavy precip core, likely rain-wrapped"); }
+  sc = Math.max(0, Math.min(10, sc));
+  const [label, col] = sc >= 7 ? ["Great photo storm", "#5fd3c9"] : sc >= 5.5 ? ["Good photo storm", "#8fd0ff"] : sc >= 4 ? ["Fair for photos", "#ffd84d"] : ["Poor for photos", "#94a3c4"];
+  const side = s.sknt ? `Shoot from the ${dirName(((s.drct + 180) % 360 + 120) % 360)} side (inflow), looking back at the updraft.` : "";
+  return {sc, label, col, why: why.slice(0, 3), side};
+}
 function renderSupercells(){
   const el = $("scList"); if(!el) return;
-  const me = homeLoc || userLoc, list = supercells.map(s => ({s, d: me ? kmBetween(me, [s.lat, s.lon]) : null}))
-    .sort((a, b) => (scNew(b.s) - scNew(a.s)) || (a.d != null ? a.d - b.d : (parseInt(b.s.meso) || 0) - (parseInt(a.s.meso) || 0)));
+  const me = homeLoc || userLoc, list = supercells.map(s => ({s, d: me ? kmBetween(me, [s.lat, s.lon]) : null, str: scStrength(s)})).sort((a, b) => b.str - a.str);
   const nNew = supercells.filter(scNew).length;
   setSum("sc", !cellsReady ? "" : supercells.length ? `${supercells.length}${nNew ? ` · ${nNew} new` : ""}` : "none");
   el.className = list.length ? "" : "empty";
   if(!list.length){ el.innerHTML = cellsReady ? "No supercells on radar right now." : "Loading…"; return; }
-  el.innerHTML = `<p class="scHow">Storms with a mesocyclone (strength 5+) in a 50+ dBZ core, or a TVS, on NEXRAD storm tracking. <b>NEW</b> = became a supercell in the last 30 minutes.</p>`
-    + list.slice(0, 12).map(({s, d}, i) => { const meso = parseInt(s.meso) || 0, tvs = s.tvs && s.tvs !== "NONE";
-      return `<div class="item scItem" data-i="${i}">${scNew(s) ? '<span class="nwb">NEW</span>' : ""}<b>Supercell</b> · ${esc(s.place || `K${s.nexrad} ${s.azimuth}°/${s.range} km`)}${d != null ? ` <span class="status">${Math.round(d * 0.621)} mi ${dirName(brgTo(me, [s.lat, s.lon]))}</span>` : ""}
-        <small>${[tvs ? "<b>TVS</b>" : "", `Meso ${meso}`, `${s.max_dbz} dBZ`, s.max_size >= 0.25 ? `hail to ${s.max_size}"` : "", s.sknt ? `moving ${dirName((s.drct + 180) % 360)} at ${Math.round(s.sknt * 1.15)} mph` : "nearly stationary", `K${esc(s.nexrad)}`, scAge(s)].filter(Boolean).join(" · ")}</small>
+  el.innerHTML = `<p class="scHow">Ranked by strength (rotation, TVS, core, hail) from NEXRAD storm tracking. <b>NEW</b> = became a supercell in the last 30 minutes. Photo rating weighs light, isolation, speed and rain.</p>`
+    + list.slice(0, 12).map(({s, d, str}, i) => { const meso = parseInt(s.meso) || 0, tvs = s.tvs && s.tvs !== "NONE", ph = scPhoto(s), col = str >= 7 ? "#ff3b5c" : str >= 5 ? "#ff8a1f" : "#ffd84d";
+      return `<div class="item scItem" data-i="${i}"><div class="scTop"><div class="scMain"><span class="scRank">${i + 1}</span>${scNew(s) ? '<span class="nwb">NEW</span>' : ""}<b>${esc(s.place || `K${s.nexrad} ${s.azimuth}°/${s.range} km`)}</b>
+        <div class="scStr" style="--c:${col}"><b>${str.toFixed(1)}</b><span class="bar"><i style="width:${str * 10}%"></i></span>${str >= 7 ? "Intense" : str >= 5 ? "Strong" : "Moderate"}</div>
+        <small>${[tvs ? "<b>TVS</b>" : "", `Meso ${meso}`, `${s.max_dbz} dBZ`, s.max_size >= 0.25 ? `hail to ${s.max_size}"` : "", s.sknt ? `${dirName((s.drct + 180) % 360)} at ${Math.round(s.sknt * 1.15)} mph` : "nearly stationary", d != null ? `${Math.round(d * 0.621)} mi ${dirName(brgTo(me, [s.lat, s.lon]))} of you` : "", `K${esc(s.nexrad)}`, scAge(s)].filter(Boolean).join(" · ")}</small></div>
+        <div class="scPhoto" style="--c:${ph.col}"><span class="k">Photo</span><b>${ph.label}</b>${esc(ph.why.join("; "))}.${ph.side ? " " + esc(ph.side) : ""}</div></div>
         <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="icpt">Plan intercept</button></div></div>`; }).join("")
     + (list.length > 12 ? `<div class="item status">+${list.length - 12} more on the map</div>` : "");
   el.querySelectorAll(".scItem").forEach(it => { const s = list[+it.dataset.i].s;
-    it.querySelector('[data-a="map"]').addEventListener("click", () => { map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+    it.querySelector('[data-a="map"]').addEventListener("click", () => { vStick = Date.now(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
     it.querySelector('[data-a="icpt"]').addEventListener("click", () => { $("map").scrollIntoView({behavior: "smooth", block: "start"}); planIntercept(s); }); });
 }
 function getLoc(){ return new Promise((res, rej) => { if(userLoc) return res(userLoc); if(!navigator.geolocation) return rej(new Error("no location"));
@@ -1939,13 +1985,43 @@ function meterHTML(lv, label){
   return `<div class="meter"><div class="lab"><span>${esc(label)}</span><b>${n ? `${n} of 5 · ${esc((LEVELS[lv] || LEVELS[0])[0].split(" · ")[1])}` : lv === 2 ? "Storms, not severe" : "None"}</b></div>
     <div class="bar">${[0,1,2,3,4].map(i => `<i style="${i < n ? `background:${METER_C[n - 1]}` : ""}"></i>`).join("")}</div></div>`;
 }
+// One short paragraph a person can read in ten seconds: today's weather, then the next event worth planning around.
+function briefHTML({wx, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}){
+  const D = wx?.daily; if(!D) return "";
+  const word = c => c >= 95 ? "thunderstorms" : c >= 85 ? "snow showers" : c >= 80 ? "rain showers" : c >= 71 ? "snow" : c === 66 || c === 67 || c === 56 || c === 57 ? "freezing rain" : c >= 61 ? "rain" : c >= 51 ? "drizzle" : c >= 45 ? "fog" : c === 3 ? "cloudy skies" : c >= 1 ? "some clouds" : "clear skies";
+  const dayName = i => i === 0 ? "today" : i === 1 ? "tomorrow" : new Date(D.time[i] + "T12:00").toLocaleDateString([], {weekday: "long"});
+  const hi = Math.round(D.temperature_2m_max[0]), lo = Math.round(D.temperature_2m_min[0]), pop = D.precipitation_probability_max[0] ?? 0, gust = Math.round(D.wind_gusts_10m_max[0] || 0), n1 = LV_N[lv1] || 0;
+  const s = [`Expect ${word(D.weather_code[0])} today, with a high near ${hi}° and a low near ${lo}°${pop >= 20 ? `, and rain chances around ${Math.round(pop / 10) * 10}%` : ""}${gust >= 30 ? `. Wind gusts could reach ${gust} mph` : ""}.`];
+  if(tw || sw) s.push(`A ${tw ? "tornado" : "severe thunderstorm"} warning is in effect for your spot right now; follow the steps at the top of this page.`);
+  else if(scan?.over) s.push("A storm is over you now.");
+  else if(scan?.next && scan.next.arrive - Date.now() < 3*3600e3) s.push(`Radar shows a storm reaching you around ${clock(scan.next.arrive)}.`);
+  if(n1) s.push(`The severe storm risk ${tonight} is ${n1} of 5: ${SHORT[lv1].replace(/\.$/, "").replace(/^./, c => c.toLowerCase())}.`);
+  else if(lv1 === 2) s.push(`Any thunderstorms ${tonight} aren't expected to be severe.`);
+  else if(!scan?.over && !scan?.next && !scanErr && D.weather_code[0] < 51) s.push("Nothing on radar is headed your way.");
+  // The next big thing: severe risk on a later day first, then the first rough-weather day in the 7-day forecast.
+  let nx = null, col = "#7aa2ff";
+  if(twa || swa) { nx = `A ${twa ? "tornado" : "severe thunderstorm"} watch is in effect now: conditions are right for dangerous storms in the next few hours. Keep your phone charged and know where you'd shelter.`; col = "#ff8a1f"; }
+  if(!nx) for(const d of [2, 3]){ const n = LV_N[dayLv[d]] || 0; if(n){ nx = `${dayName(d - 1).replace(/^./, c => c.toUpperCase())} has a severe storm risk of ${n} of 5: ${SHORT[dayLv[d]].replace(/^./, c => c.toLowerCase())} Check back that morning for timing.`; col = METER_C[n - 1]; break; } }
+  if(!nx) for(let i = (n1 || D.weather_code[0] >= 95 ? 1 : 0); i < D.time.length; i++){ const c = D.weather_code[i], p = D.precipitation_probability_max[i] ?? 0, g = D.wind_gusts_10m_max[i] || 0, tx = D.temperature_2m_max[i], tn = D.temperature_2m_min[i], nm = dayName(i).replace(/^./, ch => ch.toUpperCase());
+    const ice = c === 66 || c === 67 || c === 56 || c === 57, snow = (c >= 71 && c <= 77) || c === 85 || c === 86;
+    if(ice){ nx = `${nm}: freezing rain is possible. Roads and power lines could ice over, so plan to stay off the roads.`; col = "#b78bff"; }
+    else if(snow){ nx = `${nm}: snow is in the forecast (${Math.round(p / 10) * 10}% chance). Travel could be slow.`; col = "#b78bff"; }
+    else if(c >= 95 && p >= 40){ nx = `${nm}: thunderstorms are likely (${Math.round(p / 10) * 10}% chance of rain). Plan outdoor things around them.`; col = "#ffd84d"; }
+    else if(g >= 45){ nx = `${nm}: strong winds, with gusts near ${Math.round(g)} mph. Tie down anything loose outside.`; col = "#ff8a1f"; }
+    else if(tx >= 100){ nx = `${nm}: dangerous heat, with a high near ${Math.round(tx)}°. Limit time outside in the afternoon.`; col = "#ff8a1f"; }
+    else if(tn <= 20){ nx = `${nm}: a hard freeze, with a low near ${Math.round(tn)}°. Protect pipes, pets and plants.`; col = "#4fb3ff"; }
+    else if(p >= 70 && c >= 61){ nx = `${nm}: a rainy day (${Math.round(p / 10) * 10}% chance).`; col = "#4fb3ff"; }
+    if(nx) break; }
+  if(!nx) nx = "Nothing big in the forecast for the next week. No severe storms, ice, strong wind or extreme temperatures are expected.";
+  return `<div class="hm-card brief"><h4>What to expect</h4><p>${s.map(esc).join(" ")}</p><div class="nx" style="--c:${col}"><b>Next thing to watch</b>${esc(nx)}</div></div>`;
+}
 // Weather now + next 12 hours, and air quality (Open-Meteo, free, no key).
 let wxCache = null, aqCache = null;
 async function wxAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
   if(wxCache && wxCache.k === k && Date.now() - wxCache.at < 10*60e3) return wxCache.v;
   const q = new URLSearchParams({latitude: lat.toFixed(3), longitude: lon.toFixed(3), current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day",
-    hourly: "temperature_2m,precipitation_probability,weather_code,is_day", forecast_hours: "13", temperature_unit: "fahrenheit", wind_speed_unit: "mph", timezone: "auto"});
+    hourly: "temperature_2m,precipitation_probability,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max", forecast_days: "7", forecast_hours: "13", temperature_unit: "fahrenheit", wind_speed_unit: "mph", timezone: "auto"});
   const v = await getJSON("https://api.open-meteo.com/v1/forecast?" + q); wxCache = {k, at: Date.now(), v}; return v;
 }
 async function aqAt(lat, lon){
@@ -2205,6 +2281,8 @@ async function renderHomeV2(moved){
       <p>${esc(SHORT[lv] || SHORT[0])}</p>${chips.length ? `<div class="chips2">${chips.map(c => `<span>${c}</span>`).join("")}</div>` : ""}${when ? `<div class="when">${when}</div>` : ""}</div>`);
   }
   $("hmDays").innerHTML = `<div class="hm-card"><h4>Next three days</h4><div class="d3">${cards.join("")}</div><p class="w" style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances of each within 25 miles of you, from the Storm Prediction Center.</p></div>`;
+  // 5b) Today in plain words, and the next thing that could affect you
+  try { $("hmBrief").innerHTML = briefHTML({wx, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}); } catch(e){ console.error("brief", e); $("hmBrief").innerHTML = ""; }
   // 6) Storm reports near you (last 6 hours)
   const REP = {"TORNADO": ["tornado", "#ff4f6d", "Tornado"], "FUNNEL CLOUD": ["tornado", "#ff8fa3", "Funnel cloud"], "HAIL": ["hail", "#4fb3ff", "Hail"], "TSTM WND DMG": ["wind", "#ffb020", "Wind damage"], "TSTM WND GST": ["wind", "#ffd166", "Strong gust"], "NON-TSTM WND DMG": ["wind", "#ffd166", "Wind damage"]};
   const reps = lsrFeed.map(f => { const p = f.properties, [plon, plat] = f.geometry.coordinates, d = kmBetween([lat, lon], [plat, plon]);
