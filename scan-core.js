@@ -148,6 +148,7 @@
     const c = cellNear(sg.core, cells), P = (warn && warn.parameters) || {}, out = [];
     if (warn && warn.event === "Tornado Warning") out.push([100, "tornado", /OBSERVED/i.test((P.tornadoDetection || [])[0] || "") ? "Tornado confirmed" : "Tornado possible"]);
     else if (c && c.tvs && c.tvs !== "NONE") out.push([90, "tornado", "Strong rotation: tornado possible"]);
+    else if (c && isSupercell(c)) out.push([65, "tornado", "Supercell (rotating storm)"]);
     else if (c && (parseInt(c.meso) || 0) >= 5) out.push([65, "tornado", "Rotating storm"]);
     const hail = Math.max(parseFloat((P.maxHailSize || [])[0]) || 0, c ? +c.max_size || 0 : 0);
     if (hail >= 0.75) out.push([hail >= 1.75 ? 86 : hail >= 1 ? 76 : 55, "hail", `Hail up to ${hail}" (${hailName(hail)})`]);
@@ -161,5 +162,20 @@
     return out.sort((a, b) => b[0] - a[0]);
   }
 
-  return { TILE, PALETTE, Z, STORM, END, inCoverage, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+  // A supercell: NEXRAD storm tracking rates the storm's mesocyclone (rotation) at strength 5+ inside a 50+ dBZ core, or
+  // shows a TVS in a 45+ dBZ core, within 230 km of the radar (rotation detection gets unreliable farther out).
+  function isSupercell(c) {
+    const meso = parseInt(c.meso) || 0, tvs = c.tvs && c.tvs !== "NONE";
+    return (c.range == null || c.range <= 230) && ((meso >= 5 && c.max_dbz >= 50) || (tvs && c.max_dbz >= 45));
+  }
+  // Who confirmed a storm report (NWS Local Storm Reports carry the source): spotters, officials, instruments or the public.
+  function reportSource(src) {
+    const s = String(src || "").trim(), l = s.toLowerCase();
+    if (/trained spotter|storm chaser|amateur radio|skywarn/.test(l)) return { label: /chaser/.test(l) ? "Storm chaser" : /amateur/.test(l) ? "Ham radio spotter" : "Trained spotter", kind: "spotter", confirmed: true };
+    if (/emergency|law enf|fire|nws|official|911|park|highway|federal|dept|department|county|state|utility/.test(l)) return { label: s.replace(/Mngr/i, "manager").replace(/Hig$/, "Highways"), kind: "official", confirmed: true };
+    if (/mesonet|asos|awos|cocorahs|co-?op|buoy|gauge|c-man|wxcoder/.test(l)) return { label: s, kind: "instrument", confirmed: true };
+    if (/broadcast|media|social/.test(l)) return { label: s, kind: "media", confirmed: false };
+    return { label: s ? (/public/.test(l) ? "Public report" : s) : "Report", kind: "public", confirmed: false };
+  }
+  return { TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
 });

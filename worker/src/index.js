@@ -3,6 +3,8 @@
 // Phones sign up from the app with their spot and the alerts they want. Every 2 minutes this checks each spot for:
 //   - NWS warnings and watches (tornado, severe thunderstorm, flash flood)                      [Beginner, on by default]
 //   - every other NWS warning (flood, winter, heat, wind, fire, hurricane...) in plain words      [Beginner, on by default]
+//   - confirmed storm reports near the spot: tornado within 25 mi, big hail / wind within 10 mi    [Beginner, on by default]
+//   - supercells within 60 miles                                                                   [Advanced, opt-in]
 //   - a strong storm heading for the spot (NEXRAD storm tracking), with an arrival time           [only if storm countdowns are off]
 //   - high-chance couplets (30%+) or a TVS within 60 miles (from the app's own couplet log)       [Advanced, opt-in]
 // and every 15 minutes for SPC upgrades at the spot (today, tomorrow, day 3)                      [Advanced, opt-in]
@@ -108,6 +110,40 @@ export function approachAlerts(cells, sub, now = Date.now()) {
   return out.slice(0, 1);
 }
 
+// Confirmed storm reports near the spot (NWS Local Storm Reports, last 45 min): a tornado within 25 mi (any source),
+// or hail 1.75"+ / 70+ mph wind / wind damage within 10 mi from spotters, officials or instruments.     [Beginner, on by default]
+export function reportAlerts(lsrs, sub, now = Date.now()) {
+  if ((sub.prefs || {}).reports === false || !lsrs?.length) return [];
+  const out = [];
+  for (const r of lsrs) {
+    const t = Date.parse(r.valid); if (!(now - t < 45 * 60e3)) continue;
+    const d = km(sub.spot, [r.lat, r.lon]), src = ScanCore.reportSource(r.source), mag = +r.magf || 0, kt = /kt|knot/i.test(r.unit || "") ? mag : mag / 1.15;
+    const tor = r.typetext === "TORNADO" && d <= 40.2;
+    const big = src.confirmed && d <= 16.1 && ((r.typetext === "HAIL" && mag >= 1.75) || (r.typetext === "TSTM WND GST" && kt >= 61) || r.typetext === "TSTM WND DMG");
+    if (!tor && !big) continue;
+    const what = r.typetext === "TORNADO" ? "Tornado" : r.typetext === "HAIL" ? `${mag}" hail` : r.typetext === "TSTM WND GST" ? `${Math.round(kt * 1.15)} mph wind gust` : "Wind damage";
+    const where = `${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [r.lat, r.lon]))} of you`;
+    out.push({ key: `rp:${String(r.product_id || "").slice(0, 12)}:${(+r.lat).toFixed(2)},${(+r.lon).toFixed(2)}:${r.typetext.slice(0, 4)}`, urgent: tor, ttl: 1800,
+      title: `${what} reported ${where}`, body: `${src.label}${src.confirmed ? " ✓" : ""} · ${clock(t, sub.tz)} · ${String(r.city || "").replace(/^(\d+(?:\.\d+)?) ([NSEW]{1,3}) (.+)$/, "$1 mi $2 of $3")}, ${r.state}.${r.remark ? " " + String(r.remark).slice(0, 110) : ""}${tor ? " Be ready to take shelter." : ""}` });
+  }
+  return out.slice(0, 2);
+}
+// Chasers: a supercell (strong rotating core, see scan-core.js) within 60 mi. One alert per storm.   [Advanced, opt-in]
+export function supercellAlerts(cells, sub, sent, now = Date.now()) {
+  if (!(sub.prefs || {}).supercells) return [];
+  const out = [], seen = Object.entries(sent).filter(([k, v]) => k.startsWith("sc:") && k.endsWith(":" + sub.id) && now - v.at < 45 * 60e3 && v.pos).map(([, v]) => v.pos);
+  for (const c of cells) {
+    if (!ScanCore.isSupercell(c)) continue;
+    const d = km(sub.spot, [c.lat, c.lon]); if (d > 97) continue;
+    if (seen.some(p => km(p, [c.lat, c.lon]) < 15)) continue; // already alerted for this storm (its radar ID can change)
+    const meso = parseInt(c.meso) || 0, tvs = c.tvs && c.tvs !== "NONE";
+    out.push({ key: `sc:${c.nexrad}${c.storm_id}:${Math.floor(now / (3 * H))}`, urgent: false, ttl: 1800, pos: [+c.lat.toFixed(3), +c.lon.toFixed(3)],
+      title: `Supercell ${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [c.lat, c.lon]))} of you`,
+      body: `${tvs ? "Tornado vortex signature, " : ""}rotation strength ${meso} in a ${c.max_dbz} dBZ core (K${c.nexrad})${c.max_size >= 0.75 ? `, hail to ${c.max_size}"` : ""}, moving ${dirName((c.drct + 180) % 360)} at ${Math.round(c.sknt * 1.15)} mph.` });
+  }
+  return out.slice(0, 2);
+}
+
 // Advanced: couplets the app logged with a 30%+ tornado chance (last seen within 12 min), or a TVS, within 60 miles.
 export function coupletAlerts(couplets, cells, sub, now = Date.now()) {
   if (!(sub.prefs || {}).couplets) return [];
@@ -205,7 +241,7 @@ async function sendAll(run, queue, sent, vapid, now) {
       { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0);
     changed = true;
     if (st === 404 || st === 410) { gone.add(s.id); continue; }
-    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}) }; }
+    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}) }; }
     else sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1 };
   }
   return { pushed, changed, deferred, gone: [...gone] };
@@ -290,10 +326,11 @@ async function check(env, kind) {
   if (kind === "slow") list = await repairSubs(env, run, subs);
   if (!list.length) { await beat(env, kind, now); return { subs: 0 }; }
   const sent = (await env.ALERTS.get(SENT[kind], "json")) || {}, vapid = await vapidKeys(env);
-  let cells = [], couplets = null, outlooks = [];
+  let cells = [], couplets = null, outlooks = [], lsrs = [];
   if (kind === "fast") {
-    // storm cells only when someone needs them (couplet/TVS alerts, or approach alerts with countdowns off)
-    if (list.some(s => s.prefs?.couplets || (s.prefs?.timers === false && s.prefs?.approach !== false))) try { cells = await loadCells(run); } catch { }
+    // storm cells only when someone needs them (couplet/TVS or supercell alerts, or approach alerts with countdowns off)
+    if (list.some(s => s.prefs?.couplets || s.prefs?.supercells || (s.prefs?.timers === false && s.prefs?.approach !== false))) try { cells = await loadCells(run); } catch { }
+    if (list.some(s => s.prefs?.reports !== false)) try { lsrs = (await run.json("https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=1", {})).features.map(f => f.properties); } catch { }
     if (list.some(s => s.prefs?.couplets)) try { couplets = await run.json(DATA + "couplets.json?t=" + Math.floor(now / 60e3), {}); } catch { }
   } else {
     for (const day of [1, 2, 3]) try { const cat = await run.json(`${OUT}day${day}otlk_cat.nolyr.geojson`, {}); outlooks.push({ day, cat, valid: cat.features[0]?.properties?.VALID_ISO || String(day) }); } catch { }
@@ -301,7 +338,7 @@ async function check(env, kind) {
   const alerts = kind === "fast" ? await alertsFor(run, list) : new Map();
   const queue = []; let changed = false;
   for (const s of list) {
-    if (kind === "fast") for (const m of [...warningAlerts(alerts.get(s.id) || [], s), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now)]) queue.push([s, m]);
+    if (kind === "fast") for (const m of [...warningAlerts(alerts.get(s.id) || [], s), ...reportAlerts(lsrs, s, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]);
     else for (const m of upgradeAlerts(outlooks, s, sent)) {
       if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else queue.push([s, m]);
     }
@@ -361,8 +398,8 @@ async function handle(req, env, ctx) {
     if (!spot || !sub?.keys?.p256dh || !sub?.keys?.auth) return json({ error: "need subscription keys and a spot" }, 400, origin);
     const old = subs[id] || (await env.ALERTS.get("sub:" + id, "json"));
     if (!old && Object.keys(subs).length >= MAX_SUBS) return json({ error: "full" }, 503, origin);
-    const prefs = {}, bp = b.prefs || {}; for (const k of ["warnings", "watches", "approach", "upgrades", "couplets"]) prefs[k] = !!bp[k];
-    for (const k of ["timers", "hazards"]) prefs[k] = bp[k] !== false;
+    const prefs = {}, bp = b.prefs || {}; for (const k of ["warnings", "watches", "approach", "upgrades", "couplets", "supercells"]) prefs[k] = !!bp[k];
+    for (const k of ["timers", "hazards", "reports"]) prefs[k] = bp[k] !== false;
     const z = old?.zones && km(old.spot, spot) < 1 ? { zones: old.zones, state: old.state } : await zonesOf(getJSON, spot);
     const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), updated: Date.now(), created: old?.created || Date.now() };
     await env.ALERTS.put("sub:" + id, JSON.stringify(rec));
