@@ -454,7 +454,7 @@ async function scanVelocity(site, ts){
   for(const {tx, ty, t} of tiles){ if(!t) continue;
     for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(isNaN(v)) continue;
       const px = tx * 256 + i + 0.5, py = ty * 256 + j + 0.5, ex = (px - cx) * kmPx, ny = (cy - py) * kmPx, r = Math.hypot(ex, ny);
-      if(r < 8 || r > 230) continue; // skip clutter near the radar
+      if(r < 15 || r > 230) continue; // skip ground clutter near the radar
       const k = Math.floor(ex / B) + "," + Math.floor(ny / B);
       let q = qual.get(k); if(!q){ q = {all: 0, rf: 0}; qual.set(k, q); } q.all++; if(v === 999){ q.rf++; continue; }
       if(!(Math.abs(v) >= 25)) continue;
@@ -483,14 +483,20 @@ async function scanVelocity(site, ts){
   // Tight couplets (within ~2 mi) outrank broad ones: broad spin is a mesocyclone, tight spin is where tornadoes come from.
   const rank = f => f.kind === "cyclonic" ? f.vrot + (f.dist <= 3.3 ? 12 : 0) - (f.lop ? 15 : 0) : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
   found.sort((a, b) => rank(b) - rank(a));
+  // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
+  if(!cellsAll.length) await loadCells().catch(() => {});
+  const ll0 = f => [site.lat + f.y / 111.2, site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
+  const inStorm = f => !cellsAll.length || cellsAll.some(c => kmBetween(ll0(f), c) < 16);
   const keep = [];
   for(const f of found){
+    if(!inStorm(f)) continue;
     if(f.kind === "cyclonic" || f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 25) continue; }
     else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
     if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
     if(keep.length >= 6) break;
   }
   if(vSite !== site.id) return;
+  // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
   const towns = await townsReady;
   aoiMain.clearLayers(); aoiV.clearLayers();
   if(!keep.length){ $("aoiList").className = "empty"; $("aoiList").textContent = `Nothing notable on K${site.id} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.`; return; }
@@ -913,13 +919,14 @@ let lastPicks = [];
 
 // ---------- live storm cells (NEXRAD storm tracking) + intercept planner ----------
 // IEM's feed of each radar's storm-cell attributes: position, motion, max dBZ, hail size, mesocyclone and TVS flags.
-let cells = [];
+let cells = [], cellsAll = []; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
 const icpt = L.DomUtil.create("div", "icpt", $("map"));
 L.DomEvent.disableClickPropagation(icpt); L.DomEvent.disableScrollPropagation(icpt);
 async function loadCells(){
   const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now());
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const seen = new Map();
+  cellsAll = gj.features.filter(f => f.properties.max_dbz >= 40).map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
   for(const f of gj.features){ const p = f.properties, [lon, lat] = f.geometry.coordinates;
     // Radar mesocyclone strength runs 1-25; 1-2 are weak, noisy circulations. Keep 5+, or 3-4 inside a 50+ dBZ core.
     const mN = parseInt(p.meso) || 0, meso = mN >= 5 || (mN >= 3 && p.max_dbz >= 50), tvs = p.tvs && p.tvs !== "NONE";
