@@ -47,7 +47,22 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#1b2330;color:var(--ink)}
 .prog{height:3px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:8px}
 .prog div{height:100%;width:0;background:var(--warm);transition:width .3s}
-@media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}#map{height:58vh}aside{border-left:0}}
+#map{position:relative}
+.strip{position:absolute;left:0;right:0;bottom:16px;z-index:1000;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 10px 12px;background:linear-gradient(transparent,rgba(8,11,16,.92) 35%);-webkit-overflow-scrolling:touch}
+.strip .s{flex:0 0 auto;scroll-snap-align:start;display:flex;align-items:center;gap:10px;min-width:210px;max-width:260px;padding:8px 12px 8px 8px;background:rgba(21,27,36,.95);border:1px solid var(--line);border-radius:12px;cursor:pointer;color:var(--ink)}
+.strip .s.on{border-color:var(--warm)}
+.strip .n{font:700 26px/1 "Barlow Condensed",sans-serif;min-width:46px;text-align:center;border-radius:8px;padding:6px 4px}
+.strip .n small{display:block;font:600 10px Barlow,sans-serif;opacity:.85}
+.strip b{display:block;font:700 16px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip span{font-size:12px;color:var(--mute);white-space:nowrap}
+.strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
+.rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
+.rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
+.rctl .t{font:600 13px Barlow,sans-serif;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
+.rctl .bar{width:110px;height:8px;border-radius:4px}
+.rctl .ago{font-size:11px;color:var(--mute)}
+@media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}#map{height:64vh}aside{border-left:0}}
+@media(max-width:520px){.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -143,7 +158,82 @@ const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)
 const map = L.map("map", {zoomControl:true, preferCanvas:true}).setView([35, -95], 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
-const radar = L.tileLayer(SRC.radar + "?t=" + Date.now(), {opacity:0.7, attribution:"Radar: NWS via IEM"}).addTo(map);
+// ---------- animated, recolored radar ----------
+// IEM n0q tiles: each color is one 0.5 dBZ step. Read IEM's palette once, then repaint every pixel with our own scale.
+const RBASE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913";
+const FRAMES = ["-m50m","-m45m","-m40m","-m35m","-m30m","-m25m","-m20m","-m15m","-m10m","-m05m",""];
+const STOPS = [[5,20,70,90,.35],[15,25,125,150,.6],[20,30,185,200,.8],[25,40,220,150,.9],[30,120,235,70,.95],[35,245,230,60,1],[40,255,170,40,1],[45,255,95,45,1],[50,235,30,85,1],[55,255,45,205,1],[60,170,85,255,1],[65,215,235,255,1],[72,255,255,255,1]];
+function rcolor(dbz){
+  if(dbz < STOPS[0][0]) return [0,0,0,0];
+  for(let i=1;i<STOPS.length;i++){ const a = STOPS[i-1], b = STOPS[i];
+    if(dbz <= b[0]){ const f = (dbz-a[0])/(b[0]-a[0]); return [0,1,2,3].map(k => k < 3 ? Math.round(a[k+1]+(b[k+1]-a[k+1])*f) : Math.round(255*(a[4]+(b[4]-a[4])*f))); } }
+  return [255,255,255,255];
+}
+const PAL = new Uint8ClampedArray(256*4);
+for(let i=0;i<256;i++) PAL.set(rcolor(i*0.5-32), i*4);
+let LUT = null;
+const lutReady = (async () => {
+  const buf = new Uint8Array(await (await fetch("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png", {headers:{Range:"bytes=0-4095"}})).arrayBuffer());
+  const dv = new DataView(buf.buffer); let o = 8;
+  while(o + 8 < buf.length){ const len = dv.getUint32(o), type = String.fromCharCode(...buf.slice(o+4, o+8));
+    if(type === "PLTE"){ LUT = new Map(); for(let i=0;i<len/3;i++){ const k = (buf[o+8+i*3]<<16)|(buf[o+9+i*3]<<8)|buf[o+10+i*3]; if(!LUT.has(k)) LUT.set(k, i); } break; }
+    o += 12 + len; }
+})().catch(e => console.error("radar palette", e));
+const RadarLayer = L.GridLayer.extend({
+  createTile(c, done){
+    const cv = document.createElement("canvas"); cv.width = cv.height = 256;
+    const img = new Image(); img.crossOrigin = "anonymous";
+    img.onload = async () => {
+      await lutReady;
+      const g = cv.getContext("2d", {willReadFrequently:true}); g.drawImage(img, 0, 0);
+      if(LUT){ const id = g.getImageData(0,0,256,256), d = id.data;
+        for(let i=0;i<d.length;i+=4){ if(!d[i+3]) continue; const p = LUT.get((d[i]<<16)|(d[i+1]<<8)|d[i+2]);
+          if(p === undefined){ d[i+3] = 0; continue; } const q = p*4; d[i]=PAL[q]; d[i+1]=PAL[q+1]; d[i+2]=PAL[q+2]; d[i+3]=PAL[q+3]; }
+        g.putImageData(id, 0, 0); }
+      done(null, cv); };
+    img.onerror = () => done(null, cv);
+    img.src = `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png?t=${this.options.stamp}`;
+    return cv;
+  }
+});
+const radar = L.layerGroup().addTo(map);
+let rLayers = [], rIdx = FRAMES.length - 1, rPlay = true, rTimer = null, rValid = null;
+function buildRadar(){
+  const stamp = Date.now();
+  radar.clearLayers();
+  rLayers = FRAMES.map((s, i) => new RadarLayer({suffix:s, stamp, opacity: i === rIdx ? 0.85 : 0, maxNativeZoom:10, maxZoom:16, keepBuffer:1, attribution:"Radar: NWS via IEM"}).addTo(radar));
+  showFrame(rIdx);
+}
+function showFrame(i){
+  rLayers.forEach((l, k) => l.setOpacity(k === i ? 0.85 : 0));
+  rIdx = i;
+  const mins = (FRAMES.length - 1 - i) * 5;
+  const t = rValid ? new Date(rValid.getTime() - mins*60000) : null;
+  $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
+  $("rAgo").textContent = mins ? `-${mins} min` : "latest";
+}
+function tick(){
+  const last = rIdx === FRAMES.length - 1;
+  showFrame(last ? 0 : rIdx + 1);
+  rTimer = setTimeout(tick, rIdx === FRAMES.length - 1 ? 1600 : 420);
+}
+function setPlay(on){
+  rPlay = on; clearTimeout(rTimer);
+  $("rPlay").textContent = on ? "❚❚" : "▶"; $("rPlay").setAttribute("aria-label", on ? "Pause radar loop" : "Play radar loop");
+  if(on) rTimer = setTimeout(tick, 420); else showFrame(FRAMES.length - 1);
+}
+async function refreshRadar(){
+  try { const j = await getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json"); rValid = new Date(j.meta.valid); } catch { rValid = null; }
+  buildRadar();
+}
+const rctl = L.DomUtil.create("div", "rctl", $("map"));
+const barStops = STOPS.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round((s[0]-5)/67*100)}%`).join(",");
+rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="bar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span>`;
+L.DomEvent.disableClickPropagation(rctl);
+$("rPlay").addEventListener("click", () => setPlay(!rPlay));
+const strip = L.DomUtil.create("div", "strip", $("map"));
+strip.innerHTML = '<div class="wait">Ranking targets…</div>';
+L.DomEvent.disableClickPropagation(strip); L.DomEvent.disableScrollPropagation(strip);
 map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
 L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"labels"}).addTo(map);
 const lyr = {
@@ -159,7 +249,7 @@ L.control.layers(null, {
   "Radar (reflectivity)": radar, "SPC Day 1 categorical": lyr.cat, "SPC tornado probability": lyr.torn,
   "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt
 }, {collapsed:true}).addTo(map);
-const legend = L.control({position:"bottomleft"});
+const legend = L.control({position:"topright"});
 legend.onAdd = () => { const d = L.DomUtil.create("div","legend");
   d.innerHTML = '<i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch';
   return d; };
@@ -280,7 +370,7 @@ async function rankTargets(){
   try {
     let pool = cat.features.filter(f => f.properties.DN >= 4);
     if(!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
-    if(!pool.length){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); return; }
+    if(!pool.length){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; return; }
     const b = bbox(pool);
     let step = 0.5, pts = [];
     do { pts = [];
@@ -314,7 +404,7 @@ async function rankTargets(){
     renderTargets(picks);
     $("tStatus").textContent = `Ranked ${scored.length} points at ${fmtTime(new Date())}. Peak hours from the next 15 hours of HRRR.`;
   } catch(e){
-    $("tStatus").textContent = "Couldn't rank targets: " + e.message;
+    $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
   } finally { running = false; $("runBtn").disabled = false; }
 }
 function color(s){ return s >= 7.5 ? "#ff5a36" : s >= 5.5 ? "#ffb020" : s >= 3.5 ? "#e6d35a" : "#3ecf8e"; }
@@ -353,22 +443,31 @@ function renderTargets(list){
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
   const g = L.featureGroup(lyr.tgt.getLayers()); if(g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
   lastPicks = list;
+  strip.innerHTML = list.map((t, i) => `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${t.tp ? t.tp + "% tor · " : ""}${esc(t.rmDir)} ${Math.round(t.rmSpd)} kt · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span></div></div>`).join("");
+  strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
+      strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
+      document.querySelectorAll(".tgt").forEach((x, k) => x.classList.toggle("on", k === i));
+      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${reasons(t).r.slice(1).map(esc).join("<br>")}`).openOn(map); };
+    el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
 }
 let lastPicks = [];
 
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
-async function fast(){ radar.setUrl(SRC.radar + "?t=" + Date.now()); const n = await safe(loadWarnings); await safe(loadLSR, "lsrs"); return n; }
+async function fast(){ const n = await safe(loadWarnings); await safe(loadLSR, "lsrs"); return n; }
 async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "mds"); }
 let lastIssue = null;
 async function boot(){
+  refreshRadar();
   const o = await safe(loadOutlook, "tStatus");
   await Promise.all([slow(), fast()]);
   if(o){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${o.issued ? fmtTime(o.issued) : "?"} · top risk: ${CAT[o.top]?.n || "none"}`; }
   rankTargets();
 }
 boot();
+setPlay(true);
 setInterval(fast, 2*60*1000);
+setInterval(refreshRadar, 5*60*1000);
 setInterval(slow, 10*60*1000);
 setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(); } }, 15*60*1000);
 setInterval(rankTargets, 60*60*1000);
