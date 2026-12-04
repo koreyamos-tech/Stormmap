@@ -413,7 +413,10 @@ const preFresh = () => pre && pre.cands && Date.now() - new Date(pre.generated).
 function showNone(){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; }
 function showPre(){
   if(pre.none) return showNone();
-  renderTargets(hydrate(pre.cands));
+  const cands = hydrate(pre.cands);
+  renderTargets(cands);
+  // Older saved lists may lack hodographs: fetch them here, then redraw.
+  if(cands.some(p => !p.hodo)) RankCore.addHodos(cands, getJSON).then(ok => { if(ok && lastCands === cands) renderTargets(cands); });
   $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. Updates every 15 minutes; tap Re-rank for a fresh scan.`;
 }
 function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank6") || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }

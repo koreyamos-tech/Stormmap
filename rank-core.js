@@ -210,17 +210,23 @@
     try { let js = await withRetry(getJSON, METEO + "?" + photoQ, onStatus); if (!Array.isArray(js)) js = [js];
       cands.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch (e) { /* skip */ } }); }
     catch (e) { /* photo scores are optional */ }
-    const profQ = new URLSearchParams({latitude: cands.map(p => p.lat.toFixed(2)).join(","), longitude: cands.map(p => p.lon.toFixed(2)).join(","),
-      hourly: PROFILE_VARS.join(","), models: "gfs_hrrr", forecast_hours: String(HOURS + 1), wind_speed_unit: "kn", timezone: "GMT"});
-    try { let js = await withRetry(getJSON, METEO + "?" + profQ, onStatus); if (!Array.isArray(js)) js = [js];
-      cands.forEach((p, i) => { try { p.hodo = hodograph(js[i], new Date(p.time).getTime()); } catch (e) { /* skip */ } }); }
-    catch (e) { /* hodographs are optional */ }
+    await addHodos(cands, getJSON, onStatus);
     cands.forEach(p => {
       p.chase = p.score;
       p.overall = p.photo ? 0.65 * p.score + 0.35 * p.photo.score : p.score;
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
     return {cands, scanned: scored.length};
+  }
+
+  // Fill in hodographs for any candidates missing them (one request for all).
+  async function addHodos(cands, getJSON, onStatus) {
+    const need = cands.filter(p => !p.hodo); if (!need.length) return false;
+    const q = new URLSearchParams({latitude: need.map(p => p.lat.toFixed(2)).join(","), longitude: need.map(p => p.lon.toFixed(2)).join(","),
+      hourly: PROFILE_VARS.join(","), models: "gfs_hrrr", past_days: "1", forecast_days: "2", wind_speed_unit: "kn", timezone: "GMT"});
+    try { let js = await withRetry(getJSON, METEO + "?" + q, onStatus); if (!Array.isArray(js)) js = [js];
+      need.forEach((p, i) => { try { p.hodo = hodograph(js[i], new Date(p.time).getTime()); } catch (e) { /* skip */ } }); return true; }
+    catch (e) { return false; }
   }
 
   // Top 5 for a mode ("overall" | "chase" | "photo"), at least 120 km apart.
@@ -231,5 +237,5 @@
     return out;
   }
 
-  return {hodograph, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {hodograph, addHodos, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });
