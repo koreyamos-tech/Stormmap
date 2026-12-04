@@ -284,7 +284,9 @@ details.fold[open]>summary{margin-bottom:8px}
 .hm-loc{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .hm-k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .hm-place{font:700 20px/1.15 "Barlow Condensed",sans-serif}
-.hm-tip{font-size:12px;color:var(--mute);margin:4px 0 10px}
+.hm-tip{font-size:12px;color:var(--mute);margin:4px 0 6px}
+.hm-pick{font-size:12px;padding:5px 10px;margin:0 0 10px}
+body.picking #map{cursor:crosshair;outline:2px solid #7aa2ff;outline-offset:-2px}
 .banner{border-radius:12px;padding:12px 14px;margin:8px 0 10px;border:1px solid}
 .banner h3{margin:0 0 4px;font:700 20px/1.1 "Barlow Condensed",sans-serif}
 .banner p{margin:4px 0 0;font-size:14px}
@@ -586,7 +588,7 @@ header .sm{display:none}
     <p>Targets ranked for the picture instead of the tornado odds: light, storm structure and open ground. A sunset color forecast with a map, a wildcard pick that's a gamble on purpose, and a finder that picks a place to stand ahead of a supercell.</p>
     <button type="button" data-open="photo">Open Photo</button></div>
   <div class="ab"><div class="k">Getting started</div><h3>Basic instructions</h3>
-    <ol><li><b>Set your spot.</b> On Beginner, tap <b>Use my location</b>, or tap the map and confirm. Everything on that page is for that one spot. Move it any time.</li>
+    <ol><li><b>Set your spot.</b> On Beginner, tap <b>Use my location</b>, or tap the map. Everything on that page is for that one spot. To move it later, tap <b>Pick a spot on the map</b>.</li>
       <li><b>Put it on your Home Screen.</b> On iPhone: tap Share, then <b>Add to Home Screen</b>, and open it from the new icon. On Android or a computer, use the Install button.</li>
       <li><b>Turn on alerts.</b> In "Storm alerts on this phone", tap <b>Turn on alerts</b>. Tornado and severe storm warnings always come through. Set quiet hours for everything else.</li>
       <li><b>Read the top card first.</b> Red means act now. Orange means get ready. Everything below it is detail.</li>
@@ -611,6 +613,7 @@ header .sm{display:none}
       <div class="hm-loc"><div><div class="hm-k" id="hmSpotK">Your spot</div><div class="hm-place" id="hmPlace">Not set yet</div></div><button type="button" id="hmLoc">Use my location</button></div>
       <div id="hmSpots" class="v2-only"></div>
       <div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div>
+      <button type="button" id="hmPick" class="hm-pick">Pick a spot on the map</button>
       <div id="hmBanner"></div>
       <div id="hmRibbon" class="v2-only"></div>
       <div id="hmBrief" class="v2-only"></div>
@@ -2496,12 +2499,17 @@ function setHome(lat, lon, mode){
   renderHome(true);
   syncAlerts().then(() => renderAlerts()).catch(() => {});
 }
+// Tapping the map never asks anything. With no spot yet, a tap sets it. Once you have one, taps do nothing (so panning and
+// stray taps can't move it) until you press "Pick a spot on the map", which makes the next tap the new spot.
+let pickArmed = false;
+function armPick(on){ pickArmed = on; $("hmPick").textContent = on ? "Cancel" : "Pick a spot on the map"; document.body.classList.toggle("picking", on);
+  if(on){ $("hmTip").textContent = "Now tap the map where you want your spot."; if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } $("map").scrollIntoView({behavior: "smooth", block: "start"}); }
+  else if(homeLoc) renderHome(true); }
+$("hmPick").addEventListener("click", () => armPick(!pickArmed));
 map.on("click", e => {
-  if(view !== "home") return;
-  const ll = e.latlng, first = !homeLoc; // ask every time, so a stray tap can't move (or set) your spot
-  const pop = L.popup({className: "spotpop", autoPan: true}).setLatLng(ll)
-    .setContent(`<div class="spotq"><b>${first ? "Set your spot here?" : "Move your spot here?"}</b><span>${house ? "Timers and warnings on this page will show this place. Phone alerts stay on your home." : first ? "Storm timers and alerts will be for this place." : "Your alerts and timers will follow it."}</span><button type="button" class="spotgo">${first ? "Set my spot" : "Move here"}</button></div>`).openOn(map);
-  setTimeout(() => pop.getElement()?.querySelector(".spotgo")?.addEventListener("click", () => { map.closePopup(pop); setHome(ll.lat, ll.lng); }), 0);
+  if(view !== "home" || (homeLoc && !pickArmed)) return;
+  pickArmed = false; $("hmPick").textContent = "Pick a spot on the map"; document.body.classList.remove("picking");
+  setHome(e.latlng.lat, e.latlng.lng);
 });
 $("hmLoc").addEventListener("click", () => {
   if(!navigator.geolocation){ $("hmTip").textContent = "Your browser can't share location. Tap the map instead."; return; }
@@ -2531,7 +2539,7 @@ async function renderHome(moved){
     $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); return;
   }
   const [lat, lon] = homeLoc, towns = await townsReady, pl = RankCore.describePlace(towns, lat, lon);
-  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`; renderSpots();
+  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = pl.county; renderSpots();
   L.circleMarker(homeLoc, {radius: 8, color: "#fff", weight: 3, fillColor: "#4fb3ff", fillOpacity: 1}).bindTooltip("Your spot").addTo(homeLyr);
   if(moved || !homeCentered){ homeCentered = true; map.setView(homeLoc, Math.max(map.getZoom(), 8), {animate: false}); }
   // 1) Active NWS alerts at your spot
@@ -2811,7 +2819,7 @@ async function renderHomeV2(moved){
     $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); renderReady(false); return;
   }
   const [lat, lon] = homeLoc, towns = await townsReady, pl = RankCore.describePlace(towns, lat, lon);
-  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`; renderSpots();
+  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = pl.county; renderSpots();
   $("clock").textContent = `${pl.place} · updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
   L.circleMarker(homeLoc, {radius: 8, color: "#fff", weight: 3, fillColor: "#4fb3ff", fillOpacity: 1}).bindTooltip("Your spot").addTo(homeLyr);
   if(moved || !homeCentered){ homeCentered = true; map.setView(homeLoc, Math.max(map.getZoom(), 8), {animate: false}); }
@@ -3296,7 +3304,7 @@ $("fbBtn").addEventListener("click", () => {
   let seen = true; try { seen = localStorage.getItem("tb-intro") === "1"; } catch {}
   if(!V2 || seen || homeLoc || view !== "home") return;
   const steps = [["What this is", "Storm info for your exact spot", "In plain words: is severe weather coming to you, when does it arrive, and what should you do. The top card always holds the one thing that matters right now."],
-    ["Your spot", "Tell it where you are", "Use your location, or tap the map and confirm. The app only uses it to check warnings and radar for that spot. You can move it any time."],
+    ["Your spot", "Tell it where you are", "Use your location, or tap the map. The app only uses it to check warnings and radar for that spot. You can move it any time."],
     ["Alerts", "Get warned with the app closed", "On iPhone, tap Share, then Add to Home Screen, open the app from the new icon and turn on alerts. Tornado and severe storm warnings always come through, even in quiet hours."]];
   const el = document.createElement("div"); el.id = "intro"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); document.body.appendChild(el);
   const done = () => { try { localStorage.setItem("tb-intro", "1"); } catch {} el.remove(); };
