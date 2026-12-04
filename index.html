@@ -104,6 +104,7 @@ header .sm{display:none}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="rank-core.js"></script>
 <script>
 {
@@ -213,7 +214,7 @@ const RadarLayer = L.GridLayer.extend({
         tile.src = URL.createObjectURL(b); }, "image/png");
     };
     src.onerror = () => done(null, tile);
-    src.src = `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png?t=${this.options.stamp}`;
+    src.src = (this.options.url ? L.Util.template(this.options.url, c) : `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png`) + `?t=${this.options.stamp}`;
     return tile;
   }
 });
@@ -227,14 +228,16 @@ function buildRadar(){
   showFrame(rIdx);
 }
 function showFrame(i){
-  rLayers.forEach((l, k) => l.setOpacity(k === i ? 0.85 : 0));
+  rLayers.forEach((l, k) => l.setOpacity(!hiSite && k === i ? 0.85 : 0));
   rIdx = i;
+  if(hiSite){ $("rTime").textContent = hiValid ? hiValid.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"; $("rAgo").textContent = `K${hiSite} hi-res`; return; }
   const mins = FRAME_MIN[i];
   const t = rValid ? new Date(rValid.getTime() - mins*60000) : null;
   $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
   $("rAgo").textContent = mins ? `-${mins} min` : "latest";
 }
 function tick(){
+  if(hiSite){ showFrame(FRAMES.length - 1); rTimer = setTimeout(tick, 2000); return; }
   const last = rIdx === FRAMES.length - 1;
   showFrame(last ? 0 : rIdx + 1);
   rTimer = setTimeout(tick, rIdx === FRAMES.length - 1 ? 1600 : (PHONE ? 600 : 420));
@@ -247,7 +250,43 @@ function setPlay(on){
 async function refreshRadar(){
   try { const j = await getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json"); rValid = new Date(j.meta.valid); } catch { rValid = null; }
   buildRadar();
+  if(hiSite) updateHiRes(true);
 }
+// ---------- single-site super-resolution radar when zoomed in ----------
+// Zoom 8+ swaps the national mosaic for the nearest NEXRAD's super-res base reflectivity (0.5° × 250 m), same color scale.
+let hiSite = null, hiLayer = null, hiValid = null, nexrad = null;
+const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
+  .then(j => nexrad = j.features.map(f => ({id: f.id, name: f.properties.sname, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]}))).catch(() => null);
+async function updateHiRes(force){
+  const z = map.getZoom();
+  let site = null;
+  if(z >= 8){ await nexradReady; const c = map.getCenter();
+    if(nexrad){ let bd = Infinity; for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } } if(bd > 250) site = null; } }
+  if(!site){ if(hiLayer){ map.removeLayer(hiLayer); hiLayer = null; hiSite = null; showFrame(rIdx); } return; }
+  if(!force && site.id === hiSite) return;
+  try { const j = await getJSON(`https://mesonet.agron.iastate.edu/data/gis/images/4326/ridge/${site.id}/N0B_0.json`); hiValid = new Date(j.meta.valid); } catch { hiValid = null; }
+  const next = new RadarLayer({url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0B-0/{z}/{x}/{y}.png`, stamp: Date.now(), opacity: 0.9, maxNativeZoom: 11, maxZoom: 16, keepBuffer: 0, attribution: "Radar: NWS via IEM"});
+  next.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
+  next.addTo(map);
+  if(hiLayer) map.removeLayer(hiLayer);
+  hiLayer = next; hiSite = site.id;
+  showFrame(rIdx);
+}
+map.on("moveend", () => updateHiRes());
+setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
+// ---------- county / parish and state outlines ----------
+map.createPane("bounds"); map.getPane("bounds").style.zIndex = 350; map.getPane("bounds").style.pointerEvents = "none";
+const bounds = L.layerGroup().addTo(map);
+(async () => {
+  try {
+    const us = await getJSON("https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json");
+    const counties = topojson.mesh(us, us.objects.counties, (a, b) => a !== b && (a.id / 1000 | 0) === (b.id / 1000 | 0));
+    const states = topojson.mesh(us, us.objects.states, (a, b) => a !== b);
+    const r = L.canvas({pane: "bounds"});
+    L.geoJSON(counties, {pane: "bounds", renderer: r, interactive: false, style: {color: "#c9d6ff", weight: 0.6, opacity: 0.45}}).addTo(bounds);
+    L.geoJSON(states, {pane: "bounds", renderer: r, interactive: false, style: {color: "#e6eeff", weight: 1.6, opacity: 0.8}}).addTo(bounds);
+  } catch(e){ console.error("county outlines", e); }
+})();
 const rctl = L.DomUtil.create("div", "rctl", $("map"));
 const barStops = STOPS.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round((s[0]-5)/67*100)}%`).join(",");
 rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="bar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span>`;
@@ -270,7 +309,7 @@ const lyr = {
   me: L.layerGroup().addTo(map)
 };
 L.control.layers(null, {
-  "Radar (reflectivity)": radar, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
+  "Radar (reflectivity)": radar, "County / parish lines": bounds, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
   "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt
 }, {collapsed:true}).addTo(map);
 const legend = L.control({position:"topright"});
