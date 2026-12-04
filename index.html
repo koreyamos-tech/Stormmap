@@ -163,7 +163,10 @@ L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:1
 // ---------- animated, recolored radar ----------
 // IEM n0q tiles: each color is one 0.5 dBZ step. Read IEM's palette once, then repaint every pixel with our own scale.
 const RBASE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913";
-const FRAMES = ["-m50m","-m45m","-m40m","-m35m","-m30m","-m25m","-m20m","-m15m","-m10m","-m05m",""];
+// Phones get fewer frames (iOS Safari reloads pages that use too much canvas memory)
+const PHONE = matchMedia("(max-width: 860px)").matches || navigator.maxTouchPoints > 1;
+const FRAME_MIN = PHONE ? [40,30,20,10,0] : [50,45,40,35,30,25,20,15,10,5,0];
+const FRAMES = FRAME_MIN.map(m => m ? "-m" + String(m).padStart(2, "0") + "m" : "");
 const STOPS = [[5,20,70,90,.35],[15,25,125,150,.6],[20,30,185,200,.8],[25,40,220,150,.9],[30,120,235,70,.95],[35,245,230,60,1],[40,255,170,40,1],[45,255,95,45,1],[50,235,30,85,1],[55,255,45,205,1],[60,170,85,255,1],[65,215,235,255,1],[72,255,255,255,1]];
 function rcolor(dbz){
   if(dbz < STOPS[0][0]) return [0,0,0,0];
@@ -182,20 +185,26 @@ const lutReady = (async () => {
     o += 12 + len; }
 })().catch(e => console.error("radar palette", e));
 const RadarLayer = L.GridLayer.extend({
+  // Recolor on a scratch canvas, then hand Leaflet a plain <img>; iOS caps total canvas memory, images are cheap.
   createTile(c, done){
-    const cv = document.createElement("canvas"); cv.width = cv.height = 256;
-    const img = new Image(); img.crossOrigin = "anonymous";
-    img.onload = async () => {
+    const tile = document.createElement("img"); tile.alt = "";
+    const src = new Image(); src.crossOrigin = "anonymous";
+    src.onload = async () => {
       await lutReady;
-      const g = cv.getContext("2d", {willReadFrequently:true}); g.drawImage(img, 0, 0);
+      let cv = document.createElement("canvas"); cv.width = cv.height = 256;
+      const g = cv.getContext("2d", {willReadFrequently:true}); g.drawImage(src, 0, 0);
       if(LUT){ const id = g.getImageData(0,0,256,256), d = id.data;
         for(let i=0;i<d.length;i+=4){ if(!d[i+3]) continue; const p = LUT.get((d[i]<<16)|(d[i+1]<<8)|d[i+2]);
           if(p === undefined){ d[i+3] = 0; continue; } const q = p*4; d[i]=PAL[q]; d[i+1]=PAL[q+1]; d[i+2]=PAL[q+2]; d[i+3]=PAL[q+3]; }
         g.putImageData(id, 0, 0); }
-      done(null, cv); };
-    img.onerror = () => done(null, cv);
-    img.src = `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png?t=${this.options.stamp}`;
-    return cv;
+      cv.toBlob(b => { cv.width = cv.height = 0; cv = null;
+        if(!b){ done(null, tile); return; }
+        tile.onload = () => done(null, tile); tile.onerror = () => done(null, tile);
+        tile.src = URL.createObjectURL(b); }, "image/png");
+    };
+    src.onerror = () => done(null, tile);
+    src.src = `${RBASE}${this.options.suffix}/${c.z}/${c.x}/${c.y}.png?t=${this.options.stamp}`;
+    return tile;
   }
 });
 const radar = L.layerGroup().addTo(map);
@@ -203,13 +212,14 @@ let rLayers = [], rIdx = FRAMES.length - 1, rPlay = true, rTimer = null, rValid 
 function buildRadar(){
   const stamp = Date.now();
   radar.clearLayers();
-  rLayers = FRAMES.map((s, i) => new RadarLayer({suffix:s, stamp, opacity: i === rIdx ? 0.85 : 0, maxNativeZoom:10, maxZoom:16, keepBuffer:1, attribution:"Radar: NWS via IEM"}).addTo(radar));
+  rLayers = FRAMES.map((s, i) => { const l = new RadarLayer({suffix:s, stamp, opacity: i === rIdx ? 0.85 : 0, maxNativeZoom:10, maxZoom:16, keepBuffer:0, updateWhenZooming:false, attribution:"Radar: NWS via IEM"});
+    l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); }); return l.addTo(radar); });
   showFrame(rIdx);
 }
 function showFrame(i){
   rLayers.forEach((l, k) => l.setOpacity(k === i ? 0.85 : 0));
   rIdx = i;
-  const mins = (FRAMES.length - 1 - i) * 5;
+  const mins = FRAME_MIN[i];
   const t = rValid ? new Date(rValid.getTime() - mins*60000) : null;
   $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
   $("rAgo").textContent = mins ? `-${mins} min` : "latest";
@@ -217,7 +227,7 @@ function showFrame(i){
 function tick(){
   const last = rIdx === FRAMES.length - 1;
   showFrame(last ? 0 : rIdx + 1);
-  rTimer = setTimeout(tick, rIdx === FRAMES.length - 1 ? 1600 : 420);
+  rTimer = setTimeout(tick, rIdx === FRAMES.length - 1 ? 1600 : (PHONE ? 600 : 420));
 }
 function setPlay(on){
   rPlay = on; clearTimeout(rTimer);
@@ -233,6 +243,7 @@ const barStops = STOPS.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round((s[0]
 rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="bar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span>`;
 L.DomEvent.disableClickPropagation(rctl);
 $("rPlay").addEventListener("click", () => setPlay(!rPlay));
+document.addEventListener("visibilitychange", () => { if(document.hidden){ clearTimeout(rTimer); } else if(rPlay){ setPlay(true); } });
 const strip = L.DomUtil.create("div", "strip", $("map"));
 strip.innerHTML = '<div class="wait">Ranking targets…</div>';
 L.DomEvent.disableClickPropagation(strip); L.DomEvent.disableScrollPropagation(strip);
