@@ -524,6 +524,9 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #yday .yr b{font-size:14.5px}#yday .yr small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
 #yday .oc{display:inline-block;margin-top:5px;padding:2px 9px;border-radius:999px;font-weight:700;font-size:12px}#yday .oc.hit{background:#5fd3c926;color:#5fd3c9}#yday .oc.miss{background:#ff8a1f26;color:#ffb36b}#yday .oc.na{background:#ffffff12;color:var(--mute)}
 #yday .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}#yday button,#yday a.b{display:inline-flex;align-items:center;min-height:38px;padding:4px 12px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:13px;text-decoration:none}
+#yday .ph{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0f1729}#yday .ph img{display:block;width:100%;height:auto}
+#yday .ph figcaption,#yday .ph .cr{padding:8px 10px;font-size:12.5px;line-height:1.4;color:var(--mute)}#yday .ph .cr b{color:var(--ink);font-size:13px}#yday .ph a{color:#8fd0ff}#yday figure{margin:0}
+#yday .ph .twitter-tweet{margin:0 auto!important}
 #yday .snapw img{display:block;width:100%;height:auto;border-radius:10px;margin-top:8px}#yday .rm{font-style:italic}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
@@ -2234,6 +2237,10 @@ let ydayData = null;
 async function loadYday(){
   const el = $("yday"); let r;
   try { r = await getJSON(PRE_BASE + "data/report.json?t=" + Date.now()); } catch { el.className = "empty"; el.textContent = "The first report appears the afternoon after the first full storm day (6 AM to 6 AM Central) has been checked against NWS storm reports."; setSum("yday", "after the first storm day"); return; }
+  let ph = []; try { ph = ((await getJSON(PRE_BASE + "data/photos.json?t=" + Date.now()))[r.date] || []).filter(p => p && p.url && p.credit); } catch {}
+  r.photoSets = {}; const spots = [...(r.flagged || []).map((f, i) => ["f" + i, [f.lat, f.lon]]), ...(r.tornadoes || []).map((t, i) => ["t" + i, [t.lat, t.lon]])];
+  for(const p of ph){ const near = p.lat != null ? spots.map(([k, ll]) => [k, kmBetween(ll, [p.lat, p.lon])]).filter(x => x[1] < 30).sort((a, b) => a[1] - b[1])[0] : null; (r.photoSets[near ? near[0] : "day"] ||= []).push(p); }
+  const phBtn = k => r.photoSets[k]?.length ? `<button type="button" data-ph="${k}">Show photo${r.photoSets[k].length > 1 ? `s (${r.photoSets[k].length})` : ""}</button>` : "";
   ydayData = r; const d0 = new Date(r.date + "T18:00:00Z"), dayTxt = d0.toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"}), hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   const GC = {A: "#5fd3c9", B: "#4fb3ff", C: "#ffe066", D: "#ffa500", F: "#c08cff", "–": "#8a9bbd"}, g = r.card?.grade || "–";
   const core = pl => String(pl || "").replace(/^\d+ mi [NSEW]+ of /, ""), q = (what, pl) => encodeURIComponent(`${what} ${core(pl)} ${d0.toLocaleDateString("en-US", {month: "long", day: "numeric", year: "numeric"})}`);
@@ -2242,24 +2249,33 @@ async function loadYday(){
       <span class="oc ${!h ? "na" : h.tor ? "hit" : h.sev ? "hit" : "miss"}">${!h ? "Not checked yet" : h.tor ? `Tornado within 25 mi (${h.tor} report${h.tor > 1 ? "s" : ""})` : h.sev ? `${h.sev} severe report${h.sev > 1 ? "s" : ""} within 25 mi, no tornado` : `Nothing reported within 25 mi${h.nearTorMi != null ? ` (nearest tornado ${h.nearTorMi} mi)` : ""}`}</span></div>`; }).join("");
   const flg = (r.flagged || []).map((f, i) => `<div class="yr"><b>~${Math.round(f.pmax * 100)}% tornado chance · ${esc(f.place)}</b><small>We flagged it ${esc(hm(f.first))}${f.last !== f.first ? ` to ${esc(hm(f.last))}` : ""} on K${esc(f.site)} · rotation up to ${f.vrot} kt · seen on ${f.sightings} scan${f.sightings === 1 ? "" : "s"}</small>
       <span class="oc ${!f.checked ? "na" : f.hit ? "hit" : "miss"}">${!f.checked ? "Not checked yet" : f.hit ? `A tornado followed${f.nearTorMi != null ? ` (${f.nearTorMi} mi from the storm's track)` : ""}` : `No tornado reported${f.nearTorMi != null ? ` (nearest ${f.nearTorMi} mi)` : ""}`}</span>
-      <div class="row"><button type="button" data-snap="f${i}">Radar at the time</button>${photos(f.hit ? "tornado" : "storm", f.place)}</div><div class="snapw"></div></div>`).join("");
+      <div class="row"><button type="button" data-snap="f${i}">Radar at the time</button>${phBtn("f" + i)}${photos(f.hit ? "tornado" : "storm", f.place)}</div><div class="snapw"></div><div class="phw"></div></div>`).join("");
   const tor = (r.tornadoes || []).map((t, i) => { const s2 = ScanCore.reportSource(t.src); return `<div class="yr"><b>Tornado · ${esc(lsrCity({city: t.city, state: t.st}))}</b><small>${esc(hm(t.t))} · ${s2.confirmed ? "✓ " : ""}${esc(s2.label)}</small>${t.remark ? `<small class="rm">${esc(t.remark)}</small>` : ""}
       <span class="oc ${t.caught ? "hit" : "miss"}">${t.caught ? "We had this storm flagged in the hour before" : "We did not have this one flagged"}</span>
-      <div class="row"><button type="button" data-snap="t${i}">Radar at the time</button>${photos("tornado", (t.city || "") + " " + (t.st || ""))}</div><div class="snapw"></div></div>`; }).join("");
+      <div class="row"><button type="button" data-snap="t${i}">Radar at the time</button>${phBtn("t" + i)}${photos("tornado", (t.city || "") + " " + (t.st || ""))}</div><div class="snapw"></div><div class="phw"></div></div>`; }).join("");
   el.className = ""; el.innerHTML = `<div class="yh"><span class="yg" style="background:${GC[g]}22;color:${GC[g]}">${esc(g)}</span><div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${r.card?.score != null ? ` · ${r.card.score} of 100` : ""}${r.final ? "" : " · late reports still being added"}</div></div></div>
     <p class="ys">${esc(r.summary)}</p>
     ${tgt ? `<h4>Morning targets vs. what happened</h4>${tgt}${r.baseline ? `<div class="yr status">For comparison, a random spot in the same risk area had a ${Math.round(r.baseline.tor * 100)}% chance of a tornado within 25 mi and a ${Math.round(r.baseline.sev * 100)}% chance of any severe report.</div>` : ""}` : ""}
     ${flg ? `<h4>Storms we flagged vs. what happened</h4>${flg}` : ""}
     ${tor ? `<h4>Tornadoes that were reported</h4>${tor}` : ""}
     ${r.timers?.graded ? `<h4>Storm timers</h4><div class="yr">Arrival times landed within 10 minutes <b>${r.timers.within10} of ${r.timers.graded}</b> times${r.timers.noshow ? `; ${r.timers.noshow} storm${r.timers.noshow === 1 ? "" : "s"} never arrived` : ""}.</div>` : ""}
+    ${r.photoSets.day?.length ? `<h4>More photos from the day</h4><div class="yr">${phBtn("day")}<div class="phw"></div></div>` : ""}
     <div class="row" style="margin-top:12px"><button type="button" data-a="share">Share this report</button></div>
-    <p class="scHow" style="margin-top:10px">Photo links open a web search for that place and date; the photos belong to the people who took them, so the app links to them instead of copying them. Radar pictures come from the NWS radar archive.</p>`;
+    <p class="scHow" style="margin-top:10px">Photos are shown with the photographer's name and a link to the original. Posts appear through the platform's own embed, so they stay under the photographer's control; other images are public-domain or openly licensed. "Look for photos" opens a web search for that place and date. Radar pictures come from the NWS radar archive.</p>`;
   setSum("yday", `${d0.toLocaleDateString([], {month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` · grade ${r.card.grade}` : ""}`);
 }
 $("yday").addEventListener("click", async e => {
   const r = ydayData; if(!r) return; const b = e.target.closest("button"); if(!b) return;
   if(b.dataset.a === "share"){ const text = `Target Board storm report, ${new Date(r.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` (grade ${r.card.grade})` : ""}: ${r.summary} ${location.origin + location.pathname}`;
     try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } } catch {} return; }
+  if(b.dataset.ph){ const box = b.closest(".yr").querySelector(".phw"); if(box.dataset.done) return; box.dataset.done = "1"; b.disabled = true;
+    const safeUrl = u => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
+    box.innerHTML = (r.photoSets[b.dataset.ph] || []).map(p => { const cr = `<b>Photo: ${esc(p.credit)}</b>${p.source ? ` · ${esc(p.source)}` : ""}${p.license ? ` · ${esc(p.license)}` : ""} · <a href="${safeUrl(p.url)}" target="_blank" rel="noopener">see the original</a>${p.note ? `<br>${esc(p.note)}` : ""}`;
+      if(p.kind === "x") return `<div class="ph"><blockquote class="twitter-tweet" data-theme="dark" data-dnt="true"><a href="${safeUrl(String(p.url).replace("//x.com/", "//twitter.com/"))}">Post by ${esc(p.credit)}</a></blockquote><div class="cr">${cr}</div></div>`;
+      if(p.kind === "image" && p.img) return `<figure class="ph"><img src="${safeUrl(p.img)}" loading="lazy" alt="Storm photo by ${esc(p.credit)}"><figcaption>${cr}</figcaption></figure>`;
+      return `<div class="ph"><div class="cr">${cr}</div></div>`; }).join("");
+    if(box.querySelector(".twitter-tweet")){ if(window.twttr?.widgets) window.twttr.widgets.load(box); else if(!document.getElementById("twjs")){ const sc = document.createElement("script"); sc.id = "twjs"; sc.async = true; sc.src = "https://platform.twitter.com/widgets.js"; document.head.appendChild(sc); } }
+    return; }
   const id = b.dataset.snap; if(!id) return; const box = b.closest(".yr").querySelector(".snapw"); if(box.dataset.done) return; box.dataset.done = "1"; box.innerHTML = `<div class="snapload">Loading the radar archive…</div>`;
   const i = +id.slice(1), isF = id[0] === "f", x = isF ? r.flagged[i] : r.tornadoes[i]; let o;
   if(isF) o = {site: x.site, lat: x.lat, lon: x.lon, t: x.t, place: x.place, col: x.hit ? "#5fd3c9" : "#ff8a1f", head: `Flagged: ~${Math.round(x.pmax * 100)}% tornado chance`, foot: `Rotation up to ${x.vrot} kt · ${x.checked ? (x.hit ? "a tornado followed" : "no tornado reported") : "not checked yet"}`};
