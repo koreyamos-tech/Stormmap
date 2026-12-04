@@ -3053,9 +3053,12 @@ $("fbBtn").addEventListener("click", () => {
   el.innerHTML = `<div class="box"><h3>Send feedback</h3><p>What's broken, confusing or missing? Please help me make this better. Your note goes to the person who built this app. It includes which page you were on and your device type, not your location.</p>
     <textarea maxlength="2000" placeholder="For example: the timer said 4:20 but the storm got here at 4:05…" aria-label="Your feedback"></textarea>
     <input type="text" maxlength="120" placeholder="Email or name if you'd like a reply (optional)" aria-label="Contact, optional">
-    <div class="msg" role="status"></div><div class="row"><button type="button" data-a="x">Cancel</button><button type="button" class="go" data-a="send">Send</button></div></div>`;
+    <div class="msg" role="status"></div><div class="row"><button type="button" data-a="x">Cancel</button><button type="button" class="go" data-a="send">Send</button></div>
+    <p style="margin:12px 0 0;text-align:center"><a href="#" data-a="mail" style="color:#8fd0ff">Or email it instead</a></p></div>`;
   document.body.appendChild(el); const ta = el.querySelector("textarea"), msg = el.querySelector(".msg"), go = el.querySelector(".go"); ta.focus();
-  el.addEventListener("click", async e => { const a = e.target.dataset?.a; if(a === "x" || e.target === el) return el.remove(); if(a !== "send") return;
+  el.addEventListener("click", async e => { const a = e.target.dataset?.a; if(a === "x" || e.target === el) return el.remove();
+    if(a === "mail"){ e.preventDefault(); location.href = "mailto:amoskorey8@gmail.com?subject=" + encodeURIComponent("Target Board feedback") + "&body=" + encodeURIComponent(ta.value.trim()); return; }
+    if(a !== "send") return;
     const text = ta.value.trim(); if(text.length < 3){ msg.textContent = "Type a few words first."; return; }
     go.disabled = true; go.textContent = "Sending…"; msg.textContent = "";
     try { await alertsReady; if(!alertWorker) throw new Error("no server");
