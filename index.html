@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0d1117;--panel:#151b24;--line:#263041;--ink:#e8edf4;--mute:#8b97a8;--hot:#ff5a36;--warm:#ffb020;--cool:#3fb6ff;--ok:#3ecf8e}
+:root{--bg:#0a0f1c;--panel:#10182a;--line:#22304d;--ink:#e6eeff;--mute:#8a9bbd;--hot:#ff4fa3;--warm:#ff4fa3;--cool:#4fb3ff;--ok:#5fd3c9;--photo:#8fd0ff}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif}
 a{color:var(--cool)}
@@ -32,7 +32,9 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .tgt h3{margin:0;font:700 18px/1.15 "Barlow Condensed",sans-serif}
 .tgt .meta{color:var(--mute);font-size:13px}
 .tgt ul{margin:6px 0 0;padding-left:18px;font-size:14px}
-.tgt li.warn{color:var(--warm)}
+.tgt li.warn{color:#ffb3d6}
+.tgt h4{margin:10px 0 2px;font:700 14px/1.2 "Barlow Condensed",sans-serif;color:var(--photo);letter-spacing:.3px}
+.chip.ph{border-color:#2d5a86;color:var(--photo)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chip{font-size:12px;background:#0f141c;border:1px solid var(--line);border-radius:20px;padding:2px 9px;white-space:nowrap}
 .item{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
@@ -54,7 +56,8 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .strip .n{font:700 26px/1 "Barlow Condensed",sans-serif;min-width:46px;text-align:center;border-radius:8px;padding:6px 4px}
 .strip .n small{display:block;font:600 10px Barlow,sans-serif;opacity:.85}
 .strip b{display:block;font:700 16px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.strip span{font-size:12px;color:var(--mute);white-space:nowrap}
+.strip span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip span.ph{color:var(--photo);font-weight:600}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -88,7 +91,7 @@ header .sm{display:none}
     <div class="sec"><h2>Mesoscale discussions</h2><div id="mds" class="empty">Loading…</div></div>
     <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
     <div class="note">
-      Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). The shear values are proxies, not true 0–6 km or 0–1 km shear, and the storm motion is a Bunkers-style estimate. NWS warnings always come first.
+      Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). The shear values are proxies, not true 0–6 km or 0–1 km shear, and the storm motion is a Bunkers-style estimate. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. NWS warnings always come first.
       Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR), BigDataCloud.
     </div>
   </aside>
@@ -167,7 +170,7 @@ const RBASE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-
 const PHONE = matchMedia("(max-width: 860px)").matches || navigator.maxTouchPoints > 1;
 const FRAME_MIN = PHONE ? [40,30,20,10,0] : [50,45,40,35,30,25,20,15,10,5,0];
 const FRAMES = FRAME_MIN.map(m => m ? "-m" + String(m).padStart(2, "0") + "m" : "");
-const STOPS = [[5,20,70,90,.35],[15,25,125,150,.6],[20,30,185,200,.8],[25,40,220,150,.9],[30,120,235,70,.95],[35,245,230,60,1],[40,255,170,40,1],[45,255,95,45,1],[50,235,30,85,1],[55,255,45,205,1],[60,170,85,255,1],[65,215,235,255,1],[72,255,255,255,1]];
+const STOPS = [[5,25,45,95,.35],[15,35,75,150,.6],[20,40,105,200,.8],[25,55,140,240,.9],[30,90,180,255,.95],[35,140,215,255,1],[40,190,240,255,1],[45,110,120,255,1],[50,135,80,240,1],[55,180,70,230,1],[60,235,80,200,1],[65,255,150,215,1],[72,255,255,255,1]];
 function rcolor(dbz){
   if(dbz < STOPS[0][0]) return [0,0,0,0];
   for(let i=1;i<STOPS.length;i++){ const a = STOPS[i-1], b = STOPS[i];
@@ -250,8 +253,9 @@ L.DomEvent.disableClickPropagation(strip); L.DomEvent.disableScrollPropagation(s
 map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
 L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"labels"}).addTo(map);
 const lyr = {
-  cat: L.geoJSON(null, {style: f => ({color:f.properties.stroke, fillColor:f.properties.fill, weight:1.5, fillOpacity:0.18})}).addTo(map),
-  torn: L.geoJSON(null, {style: f => ({color: f.properties.LABEL === "SIGN" ? "#000" : "#ff3b30", weight: f.properties.LABEL === "SIGN" ? 2 : 1.5, dashArray: f.properties.LABEL === "SIGN" ? "6 6" : null, fill:false})}),
+  cat: L.geoJSON(null, {style: f => ({color:f.properties.stroke, fillColor:f.properties.fill, weight:1.2, opacity:.7, fillOpacity:0.07})}).addTo(map),
+  torn: L.geoJSON(null, {style: f => { const sig = f.properties.LABEL === "SIGN", v = parseFloat(f.properties.LABEL) || 0, pct = v < 1 ? v*100 : v;
+    return sig ? {color:"#ff2fa0", weight:2, dashArray:"5 5", fill:false} : {color:"#ff6fb8", weight:1.8, fillColor:"#ff4fa3", fillOpacity: Math.min(0.08 + pct/100, 0.35)}; }}).addTo(map),
   watch: L.geoJSON(null, {style: f => ({color: f.properties.type === "TOR" ? "#ff3b30" : "#3fb6ff", weight:2.5, fill:false})}).addTo(map),
   warn: L.geoJSON(null, {style: f => ({color: f.properties.phenomena === "TO" ? "#ff2d55" : "#ffcc00", weight:2.5, fillOpacity:0.15})}).addTo(map),
   lsr: L.layerGroup().addTo(map),
@@ -259,12 +263,12 @@ const lyr = {
   me: L.layerGroup().addTo(map)
 };
 L.control.layers(null, {
-  "Radar (reflectivity)": radar, "SPC Day 1 categorical": lyr.cat, "SPC tornado probability": lyr.torn,
+  "Radar (reflectivity)": radar, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
   "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt
 }, {collapsed:true}).addTo(map);
 const legend = L.control({position:"topright"});
 legend.onAdd = () => { const d = L.DomUtil.create("div","legend");
-  d.innerHTML = '<i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch';
+  d.innerHTML = '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i>SPC tornado risk (darker = higher %)<br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch';
   return d; };
 legend.addTo(map);
 
@@ -378,7 +382,47 @@ function evalHour(h, i){
 
 // ---------- ranking ----------
 let running = false;
-function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank") || "null"); if(!c) return null; c.picks.forEach(p => p.time = new Date(p.time)); return c; } catch { return null; } }
+// ---------- photography value ----------
+// Light (peak time vs sunset), structure visibility (cloud base / LCL), low cloud, haze, and how fast storms move.
+async function addPhoto(picks){
+  const q = new URLSearchParams({latitude: picks.map(p => p.lat.toFixed(2)).join(","), longitude: picks.map(p => p.lon.toFixed(2)).join(","),
+    hourly:"temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily:"sunset", models:"gfs_hrrr", forecast_days:"2", timezone:"GMT"});
+  let js = await getJSON(SRC.meteo + "?" + q); if(!Array.isArray(js)) js = [js];
+  picks.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch(e){ console.error("photo", e); } });
+}
+function photoScore(p, d){
+  const h = d.hourly, peak = p.time.getTime();
+  const k = h.time.findIndex(t => new Date(t + "Z").getTime() === peak); if(k < 0) return null;
+  const T = h.temperature_2m[k], Td = h.dew_point_2m[k], low = h.cloud_cover_low[k] ?? 0, vis = h.visibility[k];
+  const sunsets = (d.daily?.sunset || []).map(x => new Date(x + "Z"));
+  const ss = sunsets.sort((a, b) => Math.abs(a - peak) - Math.abs(b - peak))[0];
+  const mins = ss ? (ss - peak) / 60000 : 300;
+  const notes = []; let light, mode = "day";
+  if(mins >= 0 && mins <= 90){ light = 10; mode = "golden"; notes.push(`Golden-hour light: storms peak about ${Math.round(mins)} min before sunset (${fmtTime(ss)})`); }
+  else if(mins > 90 && mins <= 180){ light = 8; notes.push(`Late-day light, sunset at ${fmtTime(ss)}`); }
+  else if(mins > 180){ light = 6.5; notes.push("Midday light: flat and harsh, so go for structure over color"); }
+  else if(mins >= -45){ light = 8; mode = "blue"; notes.push(`Blue hour: just after sunset (${fmtTime(ss)}), so bring a tripod`); }
+  else { mode = "night"; light = clamp(p.cape / 400, 2, 9); notes.push(p.cape >= 1500 ? "After dark: strong instability means good lightning shots" : "After dark: expect limited lightning, so shoot only from a safe spot"); }
+  const lcl = 125 * (T - Td);
+  let struct;
+  if(lcl < 500){ struct = 3; notes.push(`Very low bases (~${Math.round(lcl)} m): rain-wrapped, hard to see`); }
+  else if(lcl < 900){ struct = 5.5; notes.push(`Low bases (~${Math.round(lcl)} m): good for tornadoes, but structure gets murky`); }
+  else if(lcl <= 1800){ struct = 9; notes.push(`Bases near ${Math.round(lcl)} m: structure should be visible and photogenic`); }
+  else if(lcl <= 2500){ struct = 7.5; notes.push(`High bases (~${Math.round(lcl)} m): stacked-plate structure likely, fewer tornadoes`); }
+  else { struct = 5; notes.push(`Very high bases (~${Math.round(lcl)} m): dusty outflow, not much to frame`); }
+  const clouds = clamp(10 - low / 11, 2, 10);
+  if(low >= 60) notes.push(`${Math.round(low)}% low cloud: scud and stratus may hide the storm`);
+  else if(low <= 20) notes.push("Clear low levels: open view to the storm");
+  const speed = p.rmSpd <= 20 ? 10 : p.rmSpd <= 30 ? 8 : p.rmSpd <= 40 ? 6 : 4;
+  if(p.rmSpd > 35) notes.push(`Fast storms (${Math.round(p.rmSpd)} kt): little time to set up a shot`);
+  const haze = vis != null && vis < 5000 ? 1.5 : 0;
+  if(haze) notes.push(`Hazy (${(vis/1609).toFixed(1)} mi visibility)`);
+  const w = mode === "night" ? [0.55, 0.15, 0.15, 0.15] : [0.35, 0.3, 0.2, 0.15];
+  const score = clamp(w[0]*light + w[1]*struct + w[2]*clouds + w[3]*speed - haze, 0, 10);
+  const tag = mode === "golden" ? "golden hour" : mode === "blue" ? "blue hour" : mode === "night" ? "lightning" : lcl >= 900 && lcl <= 2500 ? "structure" : "daylight";
+  return {score, notes, tag};
+}
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank2") || "null"); if(!c) return null; c.picks.forEach(p => p.time = new Date(p.time)); return c; } catch { return null; } }
 async function rankTargets(force){
   if(running || !cat) return;
   const c = !force && loadCache();
@@ -422,15 +466,16 @@ async function rankTargets(force){
         p.place = `${g.city || g.locality || "Near " + p.lat.toFixed(1) + ", " + p.lon.toFixed(1)}, ${(g.principalSubdivisionCode || "").replace("US-", "")}`; }
       catch { p.place = `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; }
     }));
+    try { await addPhoto(picks); } catch(e){ console.error("photo", e); }
     prog.style.width = "100%";
     renderTargets(picks);
-    try { localStorage.setItem("tb-rank", JSON.stringify({issue:lastIssue, at:Date.now(), picks})); } catch {}
+    try { localStorage.setItem("tb-rank2", JSON.stringify({issue:lastIssue, at:Date.now(), picks})); } catch {}
     $("tStatus").textContent = `Ranked ${scored.length} points at ${fmtTime(new Date())}. Peak hours from the next 15 hours of HRRR.`;
   } catch(e){
     $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
   } finally { running = false; $("runBtn").disabled = false; }
 }
-function color(s){ return s >= 7.5 ? "#ff5a36" : s >= 5.5 ? "#ffb020" : s >= 3.5 ? "#e6d35a" : "#3ecf8e"; }
+function color(s){ return s >= 7.5 ? "#ff4fa3" : s >= 5.5 ? "#a98bff" : s >= 3.5 ? "#4fb3ff" : "#5fd3c9"; }
 function reasons(t){
   const r = [], w = [];
   const catN = CAT[t.dn]?.n || "no";
@@ -455,10 +500,11 @@ function renderTargets(list){
       <div class="score" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div>
       <div><h3>${esc(t.place)}</h3><div class="meta">${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
       <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
-      <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span></div></div></div>`; }).join("");
+      ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div></div></div>`; }).join("");
   list.forEach((t, i) => {
     L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(t.score)};box-shadow:0 0 0 2px ${color(t.score)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
-      .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>Score ${t.score.toFixed(1)} / 10`).addTo(lyr.tgt);
+      .bindPopup(`<b>#${i+1} ${esc(t.place)}</b><br>Chase ${t.score.toFixed(1)} / 10${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`).addTo(lyr.tgt);
   });
   document.querySelectorAll(".tgt").forEach(el => { const go = () => { const t = list[+el.dataset.i];
       document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
@@ -466,11 +512,11 @@ function renderTargets(list){
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
   const g = L.featureGroup(lyr.tgt.getLayers()); if(g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
   lastPicks = list;
-  strip.innerHTML = list.map((t, i) => `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${t.tp ? t.tp + "% tor · " : ""}${esc(t.rmDir)} ${Math.round(t.rmSpd)} kt · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span></div></div>`).join("");
+  strip.innerHTML = list.map((t, i) => `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div><div style="min-width:0"><b>${esc(t.place)}</b><span>${t.tp ? t.tp + "% tor · " : ""}${esc(t.rmDir)} ${Math.round(t.rmSpd)} kt · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span>${t.photo ? `<span class="ph">Photo ${t.photo.score.toFixed(1)} · ${esc(t.photo.tag)}</span>` : ""}</div></div>`).join("");
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
       document.querySelectorAll(".tgt").forEach((x, k) => x.classList.toggle("on", k === i));
-      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${reasons(t).r.slice(1).map(esc).join("<br>")}`).openOn(map); };
+      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${reasons(t).r.slice(1).map(esc).join("<br>")}${t.photo ? `<br><b style="color:#8fd0ff">Photo ${t.photo.score.toFixed(1)}</b>: ${esc(t.photo.notes[0])}` : ""}`).openOn(map); };
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
 }
 let lastPicks = [];
