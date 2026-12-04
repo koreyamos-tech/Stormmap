@@ -53,7 +53,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .strip{position:absolute;left:0;right:0;bottom:16px;z-index:1000;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 10px 12px;background:linear-gradient(transparent,rgba(8,11,16,.92) 35%);-webkit-overflow-scrolling:touch}
 .strip .s{flex:0 0 auto;scroll-snap-align:start;display:flex;align-items:center;gap:10px;min-width:210px;max-width:260px;padding:8px 12px 8px 8px;background:rgba(21,27,36,.95);border:1px solid var(--line);border-radius:12px;cursor:pointer;color:var(--ink)}
 .strip .s.on{border-color:var(--warm)}
-.strip .n{font:700 26px/1 "Barlow Condensed",sans-serif;min-width:46px;text-align:center;border-radius:8px;padding:6px 4px}
+.strip .n{font:700 26px/1 "Barlow Condensed",sans-serif;min-width:58px;text-align:center;border-radius:8px;padding:6px 4px}
 .strip .n small{display:block;font:600 10px Barlow,sans-serif;opacity:.85}
 .strip b{display:block;font:700 16px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -87,7 +87,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .hkey i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 @media(max-width:560px){.hodo{grid-template-columns:1fr}.hodo svg{max-width:240px}}
 .tgt .both{font-size:13px;color:var(--photo);margin-top:2px}
-.strip .ctl{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-self:center}
+.strip .ctl{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-self:center;scroll-snap-align:start}
 .strip .ctl .modes{align-self:stretch}
 .days{display:flex;gap:4px;background:rgba(16,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:4px}
 .days button{flex:1;min-height:36px;padding:3px 8px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px;line-height:1.1;white-space:nowrap}
