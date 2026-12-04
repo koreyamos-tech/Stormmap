@@ -341,6 +341,7 @@ body.v2 .rctl{background:#111a2eee;box-shadow:0 4px 16px #0006}
 body.v2 .tgt{background:var(--card);border-radius:16px;padding:14px;border-color:var(--line)}
 body.v2 .tgt.on, body.v2 .tgt:hover{border-color:#4fb3ff88}
 body.v2 .score{border-radius:12px}
+body.v2 .tgt .score .rb, body.v2 .strip .n .rb{white-space:normal;font-size:10.5px;line-height:1.15;padding:3px 2px;margin:5px 3px 0;overflow-wrap:anywhere}
 body.v2 .strip{background:linear-gradient(transparent,#0b1020e6 45%)}
 body.v2 .strip .s{border-radius:14px;background:#141e34f2}
 /* Beginner: cards, hero, meters */
@@ -495,6 +496,7 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #cpFold h3,#aoiFold h3{margin:0;font:700 16px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.3px;flex:none}#cpFold .cflag{margin:8px 0 0}
 #cpFold .sum,#aoiFold .sum{min-width:0;overflow-wrap:anywhere}#aoiFold>summary{min-height:44px}
 .conf{margin-top:8px;font-size:13px;line-height:1.4;color:var(--mute)}.conf b{color:var(--ink)}.conf .cm{display:inline-flex;gap:3px;margin-right:7px;vertical-align:-1px}.conf .cm i{width:14px;height:8px;border-radius:2px;background:#ffffff1f}.conf .cm i.on{background:#5fd3c9}
+.leaflet-popup-content [data-circ]{min-height:36px;padding:4px 10px;border-radius:8px;border:1px solid #2f3f63;background:#121a2e;color:#eef3ff;font-weight:700;font-size:12.5px}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -883,7 +885,15 @@ setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 const vBin = v => Math.abs(v) >= 55 ? "50+ kt" : `${Math.abs(v) - 5}–${Math.abs(v) + 4} kt`;
 const V_N = PHONE ? 5 : 10;
 let vOg = false, vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "", vStick = 0;
-let aoiItems = [];
+let aoiItems = [], aoiHide = []; // aoiHide: circles you removed from the maps (until the app is reopened)
+document.addEventListener("click", e => { const b = e.target.closest("[data-circ]"); if(!b) return;
+  if(b.dataset.circ === "hide"){ const ll = b.dataset.ll.split(",").map(Number); aoiHide.push(ll);
+    for(const g of [aoiMain, aoiV]) g.eachLayer(l => { if(kmBetween([l.getLatLng().lat, l.getLatLng().lng], ll) < 8) g.removeLayer(l); }); circNote(); }
+  else { map.closePopup(); vmap.closePopup(); for(const g of [aoiMain, aoiV]) g.eachLayer(l => l.closePopup && l.closePopup()); } });
+function circNote(){ let n = $("circNote"); if(!aoiHide.length){ n?.remove(); return; }
+  if(!n){ n = document.createElement("button"); n.id = "circNote"; n.type = "button"; n.className = "vshow"; n.style.cssText = "display:block;margin:8px 0 0"; $("aoiFold").after(n);
+    n.addEventListener("click", () => { aoiHide = []; circNote(); updateVel(true); }); }
+  n.textContent = `Bring back ${aoiHide.length} removed circle${aoiHide.length === 1 ? "" : "s"}`; }
 $("aoiFold").addEventListener("toggle", e => { if(e.target.open) document.querySelectorAll("#aoiList .aoiItem.open").forEach(el => { const it = aoiItems[+el.dataset.n]; if(it && it.snap) fillSnap(el.querySelector(".snapw"), it.snap); }); });
 $("cpFold").addEventListener("toggle", e => { if(e.target.open) renderFlags(); });
 let aoiOpen = [], aoiShut = []; // positions of couplets you opened / closed, so a refresh keeps them that way
@@ -949,6 +959,8 @@ async function scanVelocity(site, ts){
   const keep = await RankCore.scanCouplets({site, ts, getTile: velTile, cellsAll});
   if(vSite !== site.id) return;
   const towns = await townsReady;
+  // remember which circle's description is open, so the refresh can put it back
+  const wasOpen = []; for(const [m, g] of [[map, aoiMain], [vmap, aoiV]]) g.eachLayer(l => { if(l.isPopupOpen && l.isPopupOpen()) wasOpen.push([m, l.getLatLng()]); });
   aoiMain.clearLayers(); aoiV.clearLayers();
   if(!keep.length){ liveFlags = liveFlags.filter(f => f.site !== site.id && Date.now() - f.seen < 12*60e3); renderFlags(); aoiItems = []; $("aoiSum").textContent = "nothing notable"; $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.<button type="button" class="vshow">Show velocity map</button>`;
     $("vpanel").classList.add("calm"); $("aoiList").querySelector(".vshow").addEventListener("click", () => { $("vpanel").classList.add("show"); setTimeout(() => vmap.invalidateSize(), 60); }); setTimeout(() => vmap.invalidateSize(), 60); return; }
@@ -983,9 +995,12 @@ async function scanVelocity(site, ts){
       title = "Damaging wind area"; why = `A patch of ${vBin(f.wind)} winds relative to the storm. Near the ground that means damaging gusts (RFD or bow echo). ` + beam + warnTxt + ctx;
     }
     const icon = L.divIcon({className: "", html: `<div class="aoiRing" style="width:34px;height:34px;border:3px solid ${COL[f.kind]};box-shadow:0 0 0 1px #000">${n + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17]});
-    L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiV);
-    if(f.kind === "cyclonic" && f.p >= 0.3) L.marker(ll, {icon: L.divIcon({className: "", html: `<div class="aoiMini"></div>`, iconSize: [20, 20], iconAnchor: [10, 10]}), zIndexOffset: 800})
-      .bindPopup(`<b>${esc(title)}</b> (${f.pill} tornado)<br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiMain);
+    const hidden = aoiHide.some(p => kmBetween(p, ll) < 8), POP = {maxWidth: 280, autoClose: false, closeOnClick: false};
+    const popBtns = `<div class="row" style="display:flex;gap:6px;margin-top:8px"><button type="button" data-circ="hide" data-ll="${ll[0].toFixed(4)},${ll[1].toFixed(4)}">Remove this circle</button><button type="button" data-circ="keep">Keep it</button></div>`;
+    const reopen = (m, mk) => { if(wasOpen.some(([wm, p]) => wm === m && kmBetween([p.lat, p.lng], ll) < 8)) mk.openPopup(); };
+    if(!hidden){ const mk = L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>${popBtns}`, POP).addTo(aoiV); reopen(vmap, mk); }
+    if(f.kind === "cyclonic" && f.p >= 0.3 && !hidden){ const mk = L.marker(ll, {icon: L.divIcon({className: "", html: `<div class="aoiMini"></div>`, iconSize: [20, 20], iconAnchor: [10, 10]}), zIndexOffset: 800})
+      .bindPopup(`<b>${esc(title)}</b> (${f.pill} tornado)<br>${esc(pl.place)}<br><small>${esc(why)}</small>${popBtns}`, POP).addTo(aoiMain); reopen(map, mk); }
     const snap = f.kind === "cyclonic" ? {site: site.id, lat: f.lat, lon: f.lon, pct: Math.round(f.p * 100), vrot: Math.round(f.vrot), ft, km: f.dist, place: pl.place, title, warn: w, when: fmtTime(new Date(ts)), why}
       // every other area of interest gets a snapshot too
       : {kind: "aoi", site: site.id, lat: f.lat, lon: f.lon, pct: 0, col: COL[f.kind], ft, km: f.dist || 4, place: pl.place, title, warn: w, when: fmtTime(new Date(ts)), why, head: title,
