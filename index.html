@@ -753,7 +753,8 @@ async function loadCells(){
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const seen = new Map();
   for(const f of gj.features){ const p = f.properties, [lon, lat] = f.geometry.coordinates;
-    const meso = p.meso && p.meso !== "NONE", tvs = p.tvs && p.tvs !== "NONE";
+    // Radar mesocyclone strength runs 1-25; 1-2 are weak, noisy circulations. Keep 5+, or 3-4 inside a 50+ dBZ core.
+    const mN = parseInt(p.meso) || 0, meso = mN >= 5 || (mN >= 3 && p.max_dbz >= 50), tvs = p.tvs && p.tvs !== "NONE";
     if(!(tvs || meso || p.max_dbz >= 55 || p.max_size >= 1)) continue;
     // The same storm is often seen by two radars: keep the closer radar's view.
     const k = Math.round(lat * 20) + "," + Math.round(lon * 20), old = seen.get(k);
