@@ -405,6 +405,9 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 body.v2 .hm-sx>summary{font:600 15px Barlow,sans-serif}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
+.leaflet-top{z-index:1001} /* map controls (layers list, Key) open above the radar bar, never under it */
+.leaflet-control-layers-expanded{max-height:calc(100vh - 260px);overflow:auto}
+@media(max-width:860px){ .leaflet-top.leaflet-right{top:58px} }
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
 .rctl .t{font:600 13px Barlow,sans-serif;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
 .rctl .bar{width:110px;height:8px;border-radius:4px}
@@ -1674,9 +1677,9 @@ function setHome(lat, lon){
 }
 map.on("click", e => {
   if(view !== "home") return;
-  const ll = e.latlng; if(!homeLoc) return setHome(ll.lat, ll.lng); // first spot: no need to ask
+  const ll = e.latlng, first = !homeLoc; // ask every time, so a stray tap can't move (or set) your spot
   const pop = L.popup({className: "spotpop", autoPan: true}).setLatLng(ll)
-    .setContent(`<div class="spotq"><b>Move your spot here?</b><span>Your alerts and timers will follow it.</span><button type="button" class="spotgo">Move here</button></div>`).openOn(map);
+    .setContent(`<div class="spotq"><b>${first ? "Set your spot here?" : "Move your spot here?"}</b><span>${first ? "Storm timers and alerts will be for this place." : "Your alerts and timers will follow it."}</span><button type="button" class="spotgo">${first ? "Set my spot" : "Move here"}</button></div>`).openOn(map);
   setTimeout(() => pop.getElement()?.querySelector(".spotgo")?.addEventListener("click", () => { map.closePopup(pop); setHome(ll.lat, ll.lng); }), 0);
 });
 $("hmLoc").addEventListener("click", () => {
