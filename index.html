@@ -1604,7 +1604,7 @@ async function scFormation(){
 // Land cover around a point from Esri's Sentinel-2 10 m land-cover map (made from satellite imagery), and terrain relief from the
 // Copernicus elevation model (through Open-Meteo), both within about 6 miles. Cached: the ground doesn't change.
 const GEO_LC = "https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/computeStatisticsHistograms";
-const geoCache = new Map(); try { for(const [k, v] of Object.entries(JSON.parse(localStorage.getItem("tb-geo") || "{}"))) geoCache.set(k, v); } catch {}
+const geoCache = new Map(); setTimeout(() => { try { for(const [k, v] of Object.entries(JSON.parse(localStorage.getItem("tb-geo") || "{}"))) geoCache.set(k, geoScore(v)); } catch {} }, 0);
 const geoKey = (lat, lon) => lat.toFixed(1) + "," + lon.toFixed(1);
 const geoGet = (lat, lon) => { const g = geoCache.get(geoKey(lat, lon)); return g && g.adj != null ? g : null; };
 const geoJobs = new Map();
@@ -1632,11 +1632,11 @@ function geoScore(g){
   if(g.trees >= 0.6) adj -= 2; else if(g.trees >= 0.35) adj -= 1; else if(g.trees <= 0.12 && open >= 0.65) adj += 1;
   if(g.relief >= 250) adj -= g.trees >= 0.35 ? 1 : 0.25; else if(g.relief >= 120) adj -= 0.5; else if(g.relief < 40) adj += 0.5;
   if(g.built >= 0.4) adj -= 0.5; if(g.water >= 0.3) adj -= 0.5;
-  const land = g.trees >= 0.6 ? "Heavy forest" : g.trees >= 0.35 ? "Patchy woods" : g.built >= 0.4 ? "Built-up area" : g.water >= 0.3 ? "Lots of open water" : g.crops >= g.range ? "Open cropland" : "Open rangeland";
+  const land = g.trees >= 0.6 ? "Heavy forest" : g.built >= 0.4 ? "Built-up area" : g.trees >= 0.35 ? "Patchy woods" : g.water >= 0.3 ? "Lots of open water" : g.trees >= 0.2 ? "Fields with scattered woods" : g.crops >= g.range ? "Open cropland" : "Open rangeland";
   const terr = g.relief >= 250 ? "big hills" : g.relief >= 120 ? "rolling hills" : g.relief >= 40 ? "gently rolling ground" : "flat ground";
   const tip = g.trees >= 0.6 ? "Views are short: shoot from clearings, lake dams, overpasses or ridge tops, and scout the spot before the storm gets close."
-    : g.trees >= 0.35 ? "Work field edges and pastures; tree lines make a good foreground but hide the base of the storm."
     : g.built >= 0.4 ? "Power lines, traffic and buildings clutter the frame; get to the edge of town."
+    : g.trees >= 0.2 ? "Work field edges and pastures; tree lines make a good foreground but hide the base of the storm."
     : g.water >= 0.3 ? "Few roads through it, but a shoreline gives reflections and a clean horizon."
     : g.relief >= 120 ? "Ridge tops give layered foregrounds and long views; valleys hide the base of the storm."
     : "Long views and clean horizons: wide-angle structure and time-lapse country.";
@@ -1695,6 +1695,7 @@ function renderChase(){
     let txt;
     if(eta != null && Math.abs(right) < 16){ const out = right >= -3 ? (mvDir + 90) % 360 : (mvDir + 270) % 360;
       txt = `<span class="hot">You're ${Math.abs(right) < 6 ? "in its path" : `${mi(right)} mi off its track`}: it reaches you about ${esc(fmtTime(new Date(now + eta)).replace(/ [A-Z]{2,4}$/, ""))}.</span> ${head} Way out: <b>${dirName(out)}</b>${right >= -3 ? " (right of its track, clear of the hail core)" : " (you're on the core side: don't cut across in front of it)"}. Check that road goes through before you need it.`; }
+    else if(Math.abs(right) > 40) txt = `${head} Its track stays ${mi(right)} mi from you: no threat to your position unless it turns hard.`;
     else if(along > 0) txt = `${head} Its track passes ${mi(right)} mi to your ${dirName((mvDir + (right > 0 ? 270 : 90)) % 360)}. If it turns right, your way out is <b>${dirName(right > 0 ? (mvDir + 90) % 360 : (mvDir + 270) % 360)}</b>.`;
     else txt = `${head} It's moving away from you. Catching it means a stern chase${spd ? ` at ${Math.round(spd * 0.621)} mph` : ""}; approach from the ${dirName((mvDir + 135) % 360)} to stay out of the core.`;
     rows.push(`<div class="r"><span class="k">Escape</span><span>${txt}</span></div>`); }
