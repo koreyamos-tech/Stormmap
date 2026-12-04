@@ -458,7 +458,7 @@ const HASH = (location.hash.match(/^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d{1,2
 // Design preview: ?preview=1 turns on the new design (remembered on this device), ?preview=0 turns it off.
 const V2 = (() => { const q = new URLSearchParams(location.search).get("preview");
   try { if(q === "1") localStorage.setItem("tb-v2", "1"); if(q === "0") localStorage.removeItem("tb-v2"); return localStorage.getItem("tb-v2") === "1"; } catch { return q === "1"; } })();
-if(V2) document.body.classList.add("v2");
+if(V2){ document.body.classList.add("v2"); const ml = document.querySelector('link[rel="manifest"]'); if(ml) ml.href = "manifest-preview.webmanifest"; }
 // Page mode: "home" = Beginner (plain language, for people at home), "pro" = Advanced (chasers and photographers).
 let view = (() => { const q = new URLSearchParams(location.search).get("view"); if(q === "home" || q === "pro") return q; try { return localStorage.getItem("tb-view") || "home"; } catch { return "home"; } })();
 const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView(HASH.length ? [HASH[0], HASH[1]] : [35, -95], HASH.length ? HASH[2] : 5);
