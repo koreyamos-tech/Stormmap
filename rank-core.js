@@ -125,6 +125,39 @@
     return {score, notes, tag};
   }
 
+  // ---------- hodograph from the HRRR wind profile ----------
+  const PLEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250];
+  const PROFILE_VARS = ["wind_speed_10m", "wind_direction_10m", ...PLEVELS.flatMap(l => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`])];
+  // Returns winds (kt) by height above ground (km), interpolated every 250 m up to 10 km, plus shear, SRH and Bunkers storm motion.
+  function hodograph(d, peakMs) {
+    const h = d.hourly, k = h.time.findIndex(t => new Date(t + "Z").getTime() === peakMs); if (k < 0) return null;
+    const elev = d.elevation || 0, raw = [];
+    if (h.wind_speed_10m[k] != null) raw.push([0.01, ...uv(h.wind_speed_10m[k], h.wind_direction_10m[k])]);
+    for (const l of PLEVELS) {
+      const sp = h[`wind_speed_${l}hPa`]?.[k], dir = h[`wind_direction_${l}hPa`]?.[k], z = h[`geopotential_height_${l}hPa`]?.[k];
+      if (sp == null || dir == null || z == null) continue;
+      const agl = (z - elev) / 1000; if (agl <= 0.02) continue;
+      raw.push([agl, ...uv(sp, dir)]);
+    }
+    raw.sort((a, b) => a[0] - b[0]);
+    if (raw.length < 5 || raw[raw.length - 1][0] < 6) return null;
+    const at = z => { for (let i = 1; i < raw.length; i++) if (raw[i][0] >= z) { const a = raw[i - 1], b = raw[i], f = (z - a[0]) / (b[0] - a[0]); return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; } return raw[raw.length - 1].slice(1); };
+    const top = Math.min(10, raw[raw.length - 1][0]), pts = [];
+    for (let z = 0; z <= top + 1e-6; z += 0.25) pts.push([+z.toFixed(2), ...at(Math.max(z, 0.01))]);
+    const layer = (a, b) => pts.filter(p => p[0] >= a - 1e-6 && p[0] <= b + 1e-6);
+    const mean = L => [L.reduce((s, p) => s + p[1], 0) / L.length, L.reduce((s, p) => s + p[2], 0) / L.length];
+    const shear = (a, b) => { const A = at(Math.max(a, 0.01)), B = at(b); return Math.hypot(B[0] - A[0], B[1] - A[1]); };
+    // Bunkers right mover: 0-6 km mean wind + 7.5 m/s (14.6 kt) right of the 0-0.5 to 5.5-6 km shear vector
+    const mw = mean(layer(0, 6)), lo = mean(layer(0, 0.5)), hi = mean(layer(5.5, 6)), sv = [hi[0] - lo[0], hi[1] - lo[1]], sl = Math.hypot(...sv) || 1;
+    const rm = [mw[0] + 14.6 * sv[1] / sl, mw[1] - 14.6 * sv[0] / sl], lm = [mw[0] - 14.6 * sv[1] / sl, mw[1] + 14.6 * sv[0] / sl];
+    const KT = 0.5144;
+    const srh = top => { const L = layer(0, top); let t = 0; for (let i = 0; i < L.length - 1; i++) { const a = L[i], b = L[i + 1];
+      t += ((b[1] - rm[0]) * (a[2] - rm[1]) - (a[1] - rm[0]) * (b[2] - rm[1])) * KT * KT; } return t; };
+    return {pts: pts.map(p => [p[0], +p[1].toFixed(1), +p[2].toFixed(1)]), rm: rm.map(x => +x.toFixed(1)), lm: lm.map(x => +x.toFixed(1)),
+      srh1: Math.round(srh(1)), srh3: Math.round(srh(3)), shr1: Math.round(shear(0, 1)), shr6: Math.round(shear(0, 6)),
+      rmSpd: Math.round(Math.hypot(...rm)), rmDir: toward(rm[0], rm[1])};
+  }
+
   // getJSON(url) must throw an Error with .status on HTTP errors.
   async function withRetry(getJSON, url, onStatus) {
     for (let a = 0; ; a++) {
@@ -177,6 +210,11 @@
     try { let js = await withRetry(getJSON, METEO + "?" + photoQ, onStatus); if (!Array.isArray(js)) js = [js];
       cands.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch (e) { /* skip */ } }); }
     catch (e) { /* photo scores are optional */ }
+    const profQ = new URLSearchParams({latitude: cands.map(p => p.lat.toFixed(2)).join(","), longitude: cands.map(p => p.lon.toFixed(2)).join(","),
+      hourly: PROFILE_VARS.join(","), models: "gfs_hrrr", forecast_hours: String(HOURS + 1), wind_speed_unit: "kn", timezone: "GMT"});
+    try { let js = await withRetry(getJSON, METEO + "?" + profQ, onStatus); if (!Array.isArray(js)) js = [js];
+      cands.forEach((p, i) => { try { p.hodo = hodograph(js[i], new Date(p.time).getTime()); } catch (e) { /* skip */ } }); }
+    catch (e) { /* hodographs are optional */ }
     cands.forEach(p => {
       p.chase = p.score;
       p.overall = p.photo ? 0.65 * p.score + 0.35 * p.photo.score : p.score;
@@ -193,5 +231,5 @@
     return out;
   }
 
-  return {CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {hodograph, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });
