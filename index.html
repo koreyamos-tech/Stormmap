@@ -403,6 +403,7 @@ const lyr = {
   tgt: L.layerGroup().addTo(map),
   me: L.layerGroup().addTo(map)
 };
+const cellLyr = L.layerGroup().addTo(map), icptLyr = L.layerGroup().addTo(map); // live storm cells + intercept drawing
 L.control.layers(null, {
   "Radar (reflectivity)": radar, "County / parish lines": bounds, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
   "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt, "Storm cells (meso / TVS)": cellLyr
@@ -744,7 +745,6 @@ let lastPicks = [];
 
 // ---------- live storm cells (NEXRAD storm tracking) + intercept planner ----------
 // IEM's feed of each radar's storm-cell attributes: position, motion, max dBZ, hail size, mesocyclone and TVS flags.
-const cellLyr = L.layerGroup().addTo(map), icptLyr = L.layerGroup().addTo(map);
 let cells = [];
 const icpt = L.DomUtil.create("div", "icpt", $("map"));
 L.DomEvent.disableClickPropagation(icpt); L.DomEvent.disableScrollPropagation(icpt);
