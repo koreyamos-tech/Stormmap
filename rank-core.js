@@ -185,6 +185,9 @@
       for (let lat = b[1]; lat <= b[3]; lat += step) for (let lon = b[0]; lon <= b[2]; lon += step) { const s = spcAt(cat, torn, lon, lat, prob); if (s.dn >= 3) pts.push({lat, lon, ...s}); }
       step += 0.15;
     } while (pts.length > MAX_POINTS);
+    // Skip open water (Gulf, lakes): no town within ~25 km means nowhere to chase from.
+    if (towns && towns.towns) pts = pts.filter(p => { const c = Math.cos(p.lat * Math.PI / 180);
+      for (const t of towns.towns) { const dy = t[3] - p.lat, dx = (t[4] - p.lon) * c; if (dy * dy + dx * dx < 0.05) return true; } return false; });
     const hourStart = now - (now % 3600000);
     const p0 = cat.features[0]?.properties || {};
     const win = day === 1 ? [hourStart, hourStart + HOURS * 3600000] : [new Date(p0.VALID_ISO).getTime(), new Date(p0.EXPIRE_ISO).getTime()];
@@ -245,7 +248,7 @@
       finalize(p, now);
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
-    return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString())};
+    return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString()), grid: pts.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])};
   }
 
   // Fill in hodographs for any candidates missing them (one request for all).

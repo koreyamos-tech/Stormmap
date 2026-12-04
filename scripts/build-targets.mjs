@@ -37,7 +37,7 @@ async function build(day, file, opts) {
   const c = opts.cat;
   const issue = c.features[0]?.properties?.ISSUE_ISO || null;
   const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => console.log(`[day ${day}] ${s}`) });
-  const out = { generated: new Date().toISOString(), day, issue, window: result.window || null, scanned: result.scanned, none: !!result.none, cands: result.cands || [] };
+  const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null), scanned: result.scanned, none: !!result.none, grid: result.grid || [], cands: result.cands || [] };
   writeFileSync(file, JSON.stringify(out));
   console.log(`[day ${day}] wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
 }
@@ -61,3 +61,7 @@ for (const day of [2, 3]) {
     await build(day, file, { cat: dcat, torn: dtorn, prob: dprob });
   } catch (e) { console.log(`[day ${day}] failed: ${e.message}`); }
 }
+
+// Track record: freeze forecasts, then check them against storm reports.
+try { const { updateScorecard } = await import("./scorecard.mjs"); await updateScorecard({ RankCore, getJSON }); }
+catch (e) { console.log(`[scorecard] failed: ${e.message}`); }

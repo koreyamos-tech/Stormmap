@@ -94,6 +94,16 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .days button small{display:block;font-size:10px;font-weight:700}
 .days button.on{background:#3fb6ff;color:#08111f}
 #daysTop .days{display:inline-flex;margin:2px 0 6px}
+.sc-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}
+.sc-tiles div{background:#ffffff0a;border:1px solid var(--line);border-radius:10px;padding:8px}
+.sc-tiles b{display:block;font:700 24px/1 "Barlow Condensed",sans-serif;color:var(--ink)}
+.sc-tiles span{font-size:12px;color:var(--mute);line-height:1.3;display:block;margin-top:3px}
+.sc-row{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.sc-row .d{flex:0 0 74px;color:var(--mute)}
+.sc-row .p{flex:1;min-width:0}
+.sc-row .r{flex:0 0 auto;font-weight:700;border-radius:6px;padding:1px 6px;font-size:12px}
+.r.tor{background:#ff4fa333;color:#ff8ac4}.r.sev{background:#ffcc0033;color:#ffd84d}.r.miss{background:#ffffff14;color:var(--mute)}.r.wait{background:#3fb6ff22;color:#8fd0ff}
+#score p{font-size:13px;color:var(--mute);margin:4px 0}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -125,6 +135,7 @@ header .sm{display:none}
       <div class="prog"><div id="tProg"></div></div>
       <div id="targets"></div>
     </div>
+    <div class="sec"><h2>Track record</h2><div id="score" class="empty">Loading…</div></div>
     <div class="sec"><h2>Active watches</h2><div id="watches" class="empty">Loading…</div></div>
     <div class="sec"><h2>Mesoscale discussions</h2><div id="mds" class="empty">Loading…</div></div>
     <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
@@ -137,7 +148,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204e"></script>
+<script src="rank-core.js?v=20261204f"></script>
 <script>
 {
 // ---------- config ----------
@@ -703,6 +714,34 @@ function renderTargets(cands, keepView){
 }
 let lastPicks = [];
 
+// ---------- track record ----------
+// Saved by the background job (scripts/scorecard.mjs): picks are frozen around midday (and a day ahead for Tomorrow),
+// then checked against NWS storm reports within 25 mi once the day is over.
+async function loadScore(){
+  const sc = await getJSON(PRE_BASE + "data/scorecard.json?t=" + Date.now());
+  const el = $("score"), S = sc.summary || {}, pct = x => Math.round(x * 100) + "%";
+  const day = iso => new Date(iso + "T18:00:00Z").toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
+  const res = h => !h ? '<span class="r wait">waiting</span>' : h.tor ? `<span class="r tor">Tornado${h.tor > 1 ? ` ×${h.tor}` : ""}</span>` : h.sev ? `<span class="r sev">Severe ×${h.sev}</span>` : `<span class="r miss">Miss${h.nearTorMi != null ? ` · tor ${h.nearTorMi} mi away` : ""}</span>`;
+  let html = "";
+  const t = S.d1top;
+  if(t){
+    html += `<div class="sc-tiles">
+      <div><b>${pct(t.tor)}</b><span>of days our #1 had a tornado within 25 mi. A random spot in the same SPC risk: ${pct(t.baseTor)}</span></div>
+      <div><b>${pct(t.sev)}</b><span>had any severe report within 25 mi. Random spot: ${pct(t.baseSev)}</span></div>
+      ${S.d1top3 ? `<div><b>${pct(S.d1top3.tor)}</b><span>of days at least one of our top 3 got a tornado</span></div>` : ""}
+      ${S.d2top ? `<div><b>${pct(S.d2top.sev)}</b><span>severe hits for the pick made a day early (${S.d2top.n} days)</span></div>` : ""}
+    </div><p>${t.n} day${t.n === 1 ? "" : "s"} checked since ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Picks are frozen around midday, before storms fire, and checked against NWS storm reports.</p>`;
+  } else {
+    html += `<p>Tracking started ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each day's top targets are frozen around midday (and a day early for Tomorrow), then checked the next morning against NWS storm reports within 25 mi. First results land the morning after the first frozen day.</p>`;
+  }
+  for(const r of sc.recent || []){
+    const p1 = r.d1?.top?.[0], p2 = r.d2?.top1;
+    if(p1) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">#1 ${esc(p1.place)}${r.d1.real1 && r.d1.real1.place !== p1.place ? `<br><small>Realistic #1 ${esc(r.d1.real1.place)} ${res(r.d1.real1.hit)}</small>` : ""}</span>${res(p1.hit)}</div>`;
+    if(p2) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">Day-early pick ${esc(p2.place)}</span>${res(p2.hit)}</div>`;
+  }
+  el.className = ""; el.innerHTML = html;
+}
+
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
 async function fast(){ const n = await safe(loadWarnings); await safe(loadLSR, "lsrs"); return n; }
@@ -715,13 +754,14 @@ async function boot(){
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
-  fast(); safe(loadMDs, "mds");
+  fast(); safe(loadMDs, "mds"); safe(loadScore, "score");
 }
 boot();
 setPlay(true);
 setInterval(fast, 2*60*1000);
 setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 setInterval(slow, 10*60*1000);
+setInterval(() => safe(loadScore, "score"), 30*60*1000);
 setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));
