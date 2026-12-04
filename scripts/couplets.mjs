@@ -84,7 +84,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       }
     }
     sc.scans = (sc.scans || 0) + 1;
-    console.log(`[couplets] scanned ${radars.length} radars, ${found} couplets logged`);
+    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}) of ${score.size} with strong storms, ${found} couplets logged`);
   }
 
   // ---- 2) verify finished tracks against NWS tornado reports
