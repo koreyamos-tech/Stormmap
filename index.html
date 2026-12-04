@@ -1698,13 +1698,21 @@ async function renderHomeV2(moved){
   const otherWarn = others.find(a => /Warning$/.test(a.event));
   const helpFor = a => { const h = ALERT_HELP.find(([re]) => re.test(a.event)); return h ? [h[1], h[2]] : ["alert", firstSentences(a.instruction) || "Follow the instructions from local officials."]; };
   // 1) The big status card: the most urgent thing for your spot, of any kind of weather.
+  const scan = await scanP, ffw = alerts.some(a => a.event === "Flash Flood Warning"), warnHere = tw || sw;
+  const dOver = scan?.over ? stormDangers(scan.over, scan.kmh, warnHere, ffw) : null, dNext = scan?.next ? stormDangers(scan.next, scan.kmh, scan.over ? null : warnHere, scan.over ? false : ffw) : null;
   const meter = meterHTML(lv1, `Severe storm risk ${tonight}`);
   let hero;
   if(tw) hero = heroHTML("red", "tornado", kick("Tornado Warning", tw), "Take shelter now", "A tornado is happening or about to near you.", "Go to the lowest floor, into a small interior room away from windows, and cover your head. Mobile homes and cars aren't safe.", meter);
   else if(sw) hero = heroHTML("orange", "thunder", kick("Severe Thunderstorm Warning", sw), "Get indoors now", "Damaging wind and large hail are likely at your spot.", "Stay inside, away from windows. Bring pets in and keep your phone with you in case a tornado warning follows.", meter);
   else if(otherWarn){ const [ic, help] = helpFor(otherWarn); hero = heroHTML("orange", ic, kick(otherWarn.event, otherWarn), otherWarn.event.replace(/ Warning$/, "") + " warning for your area", esc(firstSentences(otherWarn.headline || otherWarn.description, 1)), esc(help), meter); }
+  else if(scan?.over){ const top = dangerLine(dOver);
+    hero = heroHTML(dOver[0][0] >= 65 ? "orange" : "yellow", "thunder", twa || swa ? kick(twa ? "Tornado Watch" : "Severe Thunderstorm Watch", twa || swa) : "No warnings right now", "Storm over you now",
+      `${top ? "Biggest danger: " + esc(top.replace(/^./, c => c.toLowerCase())) + "." : plainStorm(dOver) + "."} ${scan.over.open ? "It will take a while to pass." : `It should pass in ${cd(scan.over.leave)}.`}`,
+      "Stay inside, away from windows. Lightning can strike miles from the rain, so wait 30 minutes after the last thunder before going back out.", meter); }
   else if(twa || swa){ const a = twa || swa; hero = heroHTML("yellow", "eye", kick(twa ? "Tornado Watch" : "Severe Thunderstorm Watch", a), "Be ready", `Conditions are right for ${twa ? "tornadoes" : "severe storms"} in your area. Nothing is happening yet, but things can change fast.`, "Keep your phone charged with alerts on, and know where you'll go if a warning is issued.", meter); }
   else if(lv1 >= 3) hero = heroHTML("yellow", "alert", "No warnings right now", `Severe storms possible ${tonight}`, esc(LEVELS[lv1][2]), "", meter);
+  else if(scan?.next && scan.next.arrive - Date.now() < 60*60e3) hero = heroHTML("yellow", "thunder", "No warnings right now", "Storm on the way", `${dangerLine(dNext) ? "Biggest danger: " + esc(dangerLine(dNext).replace(/^./, c => c.toLowerCase())) + "." : plainStorm(dNext) + "."} It should reach you in ${cd(scan.next.arrive)}.`, "Bring in loose things and pets now, and head inside before it gets here.", meter);
+  else if(scan?.next) hero = heroHTML("blue", "thunder", "No warnings right now", "No severe storms expected", `A thunderstorm should reach you in ${cd(scan.next.arrive)}. ${esc(SHORT[lv1] || SHORT[0])}`, "", meter);
   else hero = heroHTML("green", "shield", "No warnings right now", `All clear ${tonight}`, esc(SHORT[lv1] || SHORT[0]) + " Nothing severe is expected at your spot.", "", meter);
   $("hmBanner").innerHTML = hero;
   // 2) Every other alert for your spot (flood, heat, winter, wind, fire, fog, tropical…), in plain words.
@@ -1720,15 +1728,13 @@ async function renderHomeV2(moved){
     return {c, d, t, close, brg: (Math.atan2(p[0], p[1]) * 180 / Math.PI + 360) % 360}; }).filter(o => o.d < 160).sort((a, b) => a.d - b.d);
   const near = storms[0], coming = storms.filter(o => o.t > 0 && o.t < 3 && o.close < 16).sort((a, b) => a.t - b.t)[0], S = coming || near;
   const traits = c => [c.tvs && c.tvs !== "NONE" ? "shows strong rotation" : (parseInt(c.meso) || 0) >= 5 ? "is rotating" : "", c.max_size >= 1 ? `may have hail up to ${c.max_size}"` : ""].filter(Boolean).join(" and ");
-  const scan = await scanP, ffw = alerts.some(a => a.event === "Flash Flood Warning"), warnHere = tw || sw;
-  const dOver = scan?.over ? stormDangers(scan.over, scan.kmh, warnHere, ffw) : null, dNext = scan?.next ? stormDangers(scan.next, scan.kmh, scan.over ? null : warnHere, scan.over ? false : ffw) : null;
   const clock = t => esc(fmtTime(new Date(t)).replace(/ [A-Z]{2,4}$/, ""));
   if(scan && !scan.slow){
     let tl = "";
     if(scan.over) tl += `<div class="tl now"><div class="tlh"><b>Over you now</b><span>${scan.over.open ? `passes in ${durTxt(scan.horizon)}+` : `passes in ${cd(scan.over.leave)}`}</span></div>${dangerChips(dOver)}${scan.over.open ? "" : `<small>Should clear out around ${clock(scan.over.leave)}</small>`}</div>`;
     if(scan.next) tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Next storm behind it" : "Next storm"}</b><span>arrives in ${cd(scan.next.arrive)}</span></div>${dangerChips(dNext)}<small>Around ${clock(scan.next.arrive)} · lasts about ${durTxt(scan.next.dur)}${scan.next.open ? "+" : ""}</small></div>`;
     else tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Nothing behind it" : "No storms headed your way"}</b><span>next ${durTxt(scan.horizon)}</span></div><small>Radar shows no storms upstream of you for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles.</small></div>`;
-    $("hmStorm").innerHTML = `<div class="hm-card"><h4>Storms at your spot</h4><div class="storm2">${S ? compassSVG(S.brg, S.d * 0.621, (S.c.drct + 180) % 360) : compassSVG(0, 0, 0, true)}<div class="t" style="flex:1;min-width:0">${tl}</div></div>
+    $("hmStorm").innerHTML = `<div class="hm-card"><h4>Storms at your spot</h4>${tl}
       <div class="tlnote">Estimated from live radar and storm motion (from the ${dirName(scan.from)} at ${Math.round(scan.kmh * 0.621)} mph). Storms can grow, weaken or turn, so check back.</div></div>`;
   }
   else if(S){ const c = S.c, tr = traits(c), mv = (c.drct + 180) % 360;
