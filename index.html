@@ -428,6 +428,12 @@ body.v2 .hm-sx>summary{font:600 15px Barlow,sans-serif}
 .rctl .t{font:600 13px Barlow,sans-serif;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
 .rctl .bar{width:110px;height:8px;border-radius:4px}
 .rctl .ago{font-size:11px;color:var(--mute);white-space:nowrap}
+.rsel{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:1000}
+.rsel select{max-width:min(280px,72vw);min-height:32px;padding:3px 8px;border-radius:14px;border:1px solid var(--line);background:rgba(8,11,16,.85);color:var(--ink);font:600 12px Barlow,sans-serif}
+.rsel select.on{border-color:#7aa2ff;color:#cfe0ff}
+.rsite{position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:9px;border:1px solid #3a4a70;background:rgba(8,11,16,.8);color:#aebcdc;font:700 10px Barlow,sans-serif;letter-spacing:.03em;white-space:nowrap;cursor:pointer}
+.rsite.cur{border-color:#5fd3c9;color:#5fd3c9}
+.rsite.on{border-color:#7aa2ff;background:#7aa2ff;color:#081022}
 .rctl button.vel{width:auto;padding:0 9px;border-radius:14px;font:700 11px Barlow,sans-serif;letter-spacing:.04em}
 .rctl button.vel.on{background:#ff4f4f;color:#fff;border-color:#ff4f4f}
 .cell{position:relative;width:100%;height:100%}
@@ -917,12 +923,16 @@ const HI_N = PHONE ? 6 : 12;
 let natParked = false; // national loop taken off the map while hi-res runs (saves phone memory)
 const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
   .then(j => nexrad = j.features.map(f => ({id: f.id, name: f.properties.sname, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]}))).catch(() => null);
+// Advanced: pick your own radar. A locked radar stays put while you pan; "Auto" goes back to the radar nearest the middle of the map.
+let lockSite = (() => { try { return localStorage.getItem("tb-radar") || null; } catch { return null; } })();
+const lockedSite = () => view === "pro" && lockSite && nexrad ? nexrad.find(n => n.id === lockSite) || null : null;
 function dropHi(){ hiLayers.forEach(l => radar.removeLayer(l)); hiLayers = []; hiTimes = []; }
 async function updateHiRes(force){
   const z = map.getZoom();
   let site = null;
   if(z >= 7){ await nexradReady; const c = map.getCenter();
-    if(nexrad){ let bd = Infinity; for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } } if(bd > 250) site = null; } }
+    site = lockedSite();
+    if(!site && nexrad){ let bd = Infinity; for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } } if(bd > 250) site = null; } }
   if(!site){ if(hiSite){ dropHi(); hiSite = null; hiKey = ""; if(natParked){ natParked = false; buildRadar(); } showFrame(rIdx); } if(velMode) $("rAgo").textContent = "zoom in for VEL"; return; }
   if(!force && site.id === hiSite) return;
   // Loop the last ~hour of this radar's super-res scans (one frame per volume scan, every 4-6 min).
@@ -949,6 +959,7 @@ async function updateHiRes(force){
   hiSite = site.id; hiKey = key; hiIdx = layers.length - 1;
   if(!natParked){ rLayers.forEach(l => radar.removeLayer(l)); natParked = true; } // one "Radar" switch covers both national and close-up radar
   showFrame(rIdx);
+  if(view === "pro") renderSites();
 }
 map.on("moveend", () => updateHiRes());
 // Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
@@ -991,6 +1002,7 @@ async function updateVel(force){
   const c = vmap.getCenter(); let site = null, bd = Infinity;
   for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } }
   if(bd > 300) site = null;
+  site = lockedSite() || site;
   if(!site){ vLayers.forEach(l => vmap.removeLayer(l)); vLayers = []; vSite = null; vKey = ""; showV(); return; }
   if(!force && site.id === vSite) return;
   // You just tapped a couplet or "Show on map": stay on this radar while it still covers the spot (until you drag the map yourself).
@@ -1218,6 +1230,34 @@ const VBAR = "linear-gradient(90deg,#00ff00,#008f00,#2a5a2a,#777,#5a2a2a,#a00000
 rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="stale" id="rStale" hidden></span><span class="bar" id="rBar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span>`;
 L.DomEvent.disableClickPropagation(rctl);
 $("rPlay").addEventListener("click", () => setPlay(!rPlay));
+// Radar picker (Advanced): a list of the nearest radars under the loop controls, plus a tappable dot for each radar on the map.
+const rsel = L.DomUtil.create("div", "rsel pro-only", $("map"));
+rsel.innerHTML = `<select id="rSite" aria-label="Choose a radar"><option value="">Radar: auto</option></select>`;
+L.DomEvent.disableClickPropagation(rsel); L.DomEvent.disableScrollPropagation(rsel);
+const siteMarks = L.layerGroup();
+function renderSites(){
+  if(view !== "pro" || !nexrad){ map.removeLayer(siteMarks); return; }
+  const c = map.getCenter(), near = nexrad.map(n => [n, kmBetween([c.lat, c.lng], [n.lat, n.lon])]).sort((a, b) => a[1] - b[1]), lk = lockedSite();
+  const list = near.slice(0, 12); if(lk && !list.some(x => x[0] === lk)) list.push(near.find(x => x[0] === lk));
+  const nm = n => String(n.name || "").toLowerCase().replace(/\b[a-z]/g, ch => ch.toUpperCase());
+  $("rSite").innerHTML = `<option value="">${lk ? "Auto (nearest radar)" : `Radar: auto${hiSite ? ` (K${esc(hiSite)})` : ""}`}</option>` +
+    list.map(([n, km]) => `<option value="${esc(n.id)}"${lk === n ? " selected" : ""}>${lk === n ? "🔒 " : ""}K${esc(n.id)} ${esc(nm(n))} · ${Math.round(km * 0.621)} mi</option>`).join("");
+  $("rSite").classList.toggle("on", !!lk);
+  siteMarks.clearLayers();
+  if(map.getZoom() >= 6){ const b = map.getBounds().pad(0.2);
+    for(const n of nexrad) if(b.contains([n.lat, n.lon])) L.marker([n.lat, n.lon], {keyboard: false, zIndexOffset: -200, icon: L.divIcon({className: "", iconSize: [0, 0], html: `<span class="rsite${lk === n ? " on" : (!lk && hiSite === n.id) ? " cur" : ""}">K${esc(n.id)}</span>`})})
+      .on("click", () => setRadar(lk === n ? null : n.id)).addTo(siteMarks); }
+  siteMarks.addTo(map);
+}
+function setRadar(id){
+  lockSite = id || null; try { id ? localStorage.setItem("tb-radar", id) : localStorage.removeItem("tb-radar"); } catch {}
+  const n = lockedSite();
+  if(n){ const c = map.getCenter(); if(map.getZoom() < 7 || kmBetween([c.lat, c.lng], [n.lat, n.lon]) > 230) map.setView([n.lat, n.lon], Math.max(map.getZoom(), 8), {animate: false}); }
+  renderSites(); updateHiRes(true).then(renderSites).catch(() => {}); updateVel(true);
+}
+$("rSite").addEventListener("change", e => setRadar(e.target.value));
+map.on("moveend zoomend", () => { if(view === "pro") renderSites(); });
+nexradReady.then(() => renderSites());
 
 document.addEventListener("visibilitychange", () => { if(document.hidden){ clearTimeout(rTimer); } else if(rPlay){ setPlay(true); } });
 const strip = L.DomUtil.create("div", "strip", $("map"));
@@ -3121,6 +3161,7 @@ function setView(v){
   document.body.classList.toggle("view-about", v === "about"); if(v === "about") scrollTo(0, 0);
   document.body.classList.toggle("view-home", v === "home"); document.body.classList.toggle("view-pro", v === "pro"); document.body.classList.toggle("view-photo", v === "photo");
   rankMode = v === "photo" ? "photo" : proMode;
+  renderSites(); if(lockSite) updateHiRes(true).catch(() => {}); // a locked radar only applies on Advanced
   v === "photo" ? (lyr.sunset.addTo(map), wildLyr.addTo(map), map.removeLayer(aoiMain), loadSunset()) : (map.removeLayer(lyr.sunset), map.removeLayer(wildLyr));
   document.querySelectorAll(".views button").forEach(b => { b.classList.toggle("on", b.dataset.view === v); b.setAttribute("aria-pressed", b.dataset.view === v); });
   // Beginner map: radar, warnings, watches and risk levels in color. Advanced adds targets, cells, couplets and tornado odds.
