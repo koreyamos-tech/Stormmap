@@ -1586,7 +1586,7 @@ const ICONS = {
 const ico = (n, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.alert}</svg>`;
 const wxKind = (c, day = true) => c >= 96 ? ["hail", "Storms with hail"] : c >= 95 ? ["thunder", "Thunderstorms"] : c >= 85 ? ["snow", "Snow showers"] : c >= 80 ? ["rain", "Showers"]
   : c >= 71 ? ["snow", "Snow"] : c >= 61 ? ["rain", "Rain"] : c >= 51 ? ["drizzle", "Drizzle"] : c >= 45 ? ["fog", "Fog"] : c >= 3 ? ["cloud", "Cloudy"] : c >= 1 ? [day ? "partly" : "cloud", "Partly cloudy"] : [day ? "sun" : "moon", "Clear"];
-const SHORT = {0: "No storms expected.", 2: "Thunderstorms possible, but not severe.", 3: "A storm or two could turn severe.", 4: "A few severe storms possible.",
+const SHORT = {0: "No storms expected.", 2: "Thunderstorms possible, not expected to be severe.", 3: "A storm or two could turn severe.", 4: "A few severe storms possible.",
   5: "Numerous severe storms possible.", 6: "Widespread severe storms likely.", 8: "A major outbreak is expected."};
 const LV_N = {3: 1, 4: 2, 5: 3, 6: 4, 8: 5};
 const METER_C = ["#66A366", "#FFE066", "#FFA366", "#E06666", "#EE99EE"];
@@ -1692,8 +1692,9 @@ function ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, e
     bins.push({s, lv, why});
   }
   const hot = bins.map((b, i) => b.lv >= 2 ? i : -1).filter(i => i >= 0), top = Math.max(...bins.map(b => b.lv));
+  const startsAt = tw || sw || scan?.over ? null : scan?.next?.arrive || null; // first storm still on its way
   const sum = top === 0 ? "Quiet for the next 12 hours." : top === 1 ? "Some rain, but no storms expected." :
-    `${top >= 5 ? "Tornado danger" : top >= 4 ? "Severe weather" : "Storms"} ${hot[0] === 0 ? "now" : "from about " + hourTxt(bins[hot[0]].s)} until about ${hourTxt(bins[hot[hot.length - 1]].s + HR)}${hot[hot.length - 1] === 11 ? ", maybe longer" : ", then calmer"}.`;
+    `${top >= 5 ? "Tornado danger" : top >= 4 ? "Severe weather" : "Storms"} ${hot[0] === 0 ? (startsAt && startsAt - now > 5*60e3 ? "from about " + esc(fmtTime(new Date(startsAt)).replace(/ [A-Z]{2,4}$/, "")) : "now") : "from about " + hourTxt(bins[hot[0]].s)} until about ${hourTxt(bins[hot[hot.length - 1]].s + HR)}${hot[hot.length - 1] === 11 ? ", maybe longer" : ", then calmer"}.`;
   return `<div class="hm-card"><h4>Next 12 hours at a glance</h4><div class="rib">${bins.map(b => `<i style="background:${RIB[b.lv][0]}" title="${esc(hourTxt(b.s))}: ${esc(b.why)}"></i>`).join("")}</div>
     <div class="ribl">${bins.map((b, i) => `<span>${i === 0 ? "Now" : i % 3 === 0 ? esc(hourTxt(b.s)) : ""}</span>`).join("")}</div>
     <p class="ribs">${esc(sum)}</p><div class="ribk">${[0, 1, 3, 4, 5].map(l => `<span><i style="background:${RIB[l][0]}"></i>${l === 3 ? "Storms" : RIB[l][1]}</span>`).join("")}</div></div>`;
@@ -1786,7 +1787,7 @@ async function renderHomeV2(moved){
     : `<div class="tmrs">${tmr("t1", "Storm passes", scan?.over?.leave, scan?.over?.open, "none overhead", "passed")}${tmr("t2", "Next storm", scan?.next?.arrive, false, "none coming", "arriving")}${tmr("t3", "All clear", scan?.clear?.at, scan?.clear?.open, "clear now", "clear")}</div>`;
   const passTxt = scan?.over && !scan.over.open ? `Storm passes in ${cd(scan.over.leave)}.` : "";
   const nextTxt = scan?.next ? `Next storm in ${cd(scan.next.arrive)}.` : scan && !scan.slow ? "Nothing behind it." : "";
-  if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", passTxt || "Lowest floor, small interior room, away from windows.", left(tw), "left in warning");
+  if(tw) ansHome = ansHTML("red", "Tornado warning", "Take shelter now", "Lowest floor, small interior room, away from windows. Cover your head." + (passTxt ? " " + passTxt : ""), left(tw), "left in warning");
   else if(sw) ansHome = ansHTML("orange", "Severe thunderstorm warning", "Get indoors, away from windows", [dOver && dangerLine(dOver) ? esc(dangerLine(dOver)) + "." : "Damaging wind and large hail likely.", passTxt].filter(Boolean).join(" "), left(sw), "left in warning");
   else if(otherWarn) ansHome = ansHTML("orange", esc(otherWarn.event), esc(otherWarn.event.replace(/ Warning$/, "")) + " warning for your area", esc((helpFor(otherWarn)[1].match(/^[^.]+/) || [""])[0]) + ".", left(otherWarn), "left in warning");
   else if(!cellsReady) ansHome = ansHTML("blue", "Checking the radar", "Looking for storms near you…", "Warnings still come straight from the National Weather Service.", ico("eye"), "");
@@ -1909,7 +1910,8 @@ function sincePro(cur){
 }
 // The 3-second answer: one sentence and one big number at the top of each page (preview design).
 let ansHome = "", ansPro = "";
-function showAnswer(){ if(!V2) return; $("answer").innerHTML = view === "pro" ? ansPro : ansHome; }
+function showAnswer(){ if(!V2) return; const h = view === "pro" ? ansPro : ansHome, el = $("answer");
+  el.setAttribute("aria-live", /class="ans (red|orange)/.test(h) ? "assertive" : "polite"); el.innerHTML = h; }
 const ansHTML = (tone, kicker, main, sub, big, lbl) => `<div class="ans ${tone}"><div class="tx"><div class="k">${kicker}</div><div class="m">${main}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div><div class="big">${big}${lbl ? `<span class="lbl">${lbl}</span>` : ""}</div></div>`;
 $("answer").addEventListener("click", e => {
   const sx = e.target.closest(".since-x");
