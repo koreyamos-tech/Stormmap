@@ -67,11 +67,13 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
       const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${key}T12:00Z&ets=${new Date(end).toISOString().slice(0, 16)}Z`);
       reps = gj.features.map(f => f.properties).filter(isSevere).map(p => ({ tor: p.typetext === "TORNADO", lat: p.lat, lon: p.lon, t: Date.parse(p.valid), ...(p.typetext === "TORNADO" ? { city: p.city, st: p.state, src: p.source, remark: String(p.remark || "").slice(0, 220) } : {}) }));
     } catch (e) { console.log(`[scorecard] reports for ${key} failed: ${e.message}`); continue; }
+    // For each pick: counts within 25 mi, how far the nearest tornado and nearest severe report were (destination accuracy),
+    // and when the nearest one happened (timing accuracy, compared with the pick's predicted peak hour).
     const check = (lat, lon) => {
-      let tor = 0, sev = 0, near = Infinity;
-      for (const r of reps) { const km = RankCore.kmBetween([lat, lon], [r.lat, r.lon]); if (r.tor) near = Math.min(near, km);
+      let tor = 0, sev = 0, near = Infinity, nearS = Infinity, tT = null, tS = null;
+      for (const r of reps) { const km = RankCore.kmBetween([lat, lon], [r.lat, r.lon]); if (r.tor && km < near) { near = km; tT = r.t; } if (km < nearS) { nearS = km; tS = r.t; }
         if (km <= RADIUS_KM) { sev++; if (r.tor) tor++; } }
-      return { tor, sev, nearTorMi: isFinite(near) ? Math.round(near * 0.621) : null };
+      return { tor, sev, nearTorMi: isFinite(near) ? Math.round(near * 0.621) : null, nearSevMi: isFinite(nearS) ? Math.round(nearS * 0.621) : null, nearTorT: tT, nearSevT: tS };
     };
     const verifySet = s => {
       if (!s) return;
@@ -147,7 +149,7 @@ function dayReport(sc, cp, RankCore) {
   if (tornadoes.length) S.push(`Of ${tornadoes.length} reported tornado${tornadoes.length === 1 ? "" : "es"}, ${caughtN} had a flag from the app in the hour before${tornadoes.length - caughtN ? `, and ${tornadoes.length - caughtN} did not` : ""}.`);
   if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived)` : ""}.`);
   writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
-    targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, hit: p.hit || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, timers }));
+    targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, timers }));
 }
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
@@ -155,38 +157,58 @@ function dayReport(sc, cp, RankCore) {
 //  - Couplet honesty (25): Brier score of that day's couplet chances vs. what happened (0.25 = no better than a coin flip).
 //  - Tornadoes caught (25): share of the day's reported tornadoes that had a flagged couplet within 10 mi in the hour before.
 // A 85+, B 70+, C 55+, D 40+, F below.
+// How close is close. Each graded item scores from -1 (a clear miss) to +1 (spot on); a miss takes points away.
+const destScore = mi => mi == null ? -1 : mi <= 10 ? 1 : mi <= 25 ? 0.6 : mi <= 50 ? 0.2 : mi <= 100 ? -0.4 : -1;
+const destWord = mi => mi == null ? "miss" : mi <= 10 ? "spot on" : mi <= 25 ? "close" : mi <= 50 ? "near miss" : "miss";
+const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0 : h <= 5 ? -0.5 : -1;
+const timerScore = m => m == null ? -1 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
 function reportCard(key, day, cp, RankCore) {
   const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * 3600e3, parts = [], lines = [];
-  const t = day.d1, top = t && t.top[0];
-  if (top && top.hit) {
-    const anyTor = (day.reports?.tornado || 0) > 0, anySev = (day.reports?.severe || 0) > 0;
-    let pts = null, why;
-    if (top.hit.tor) { pts = 50; why = `#1 ${top.place} had a tornado within 25 mi`; }
-    else if (t.top.slice(0, 5).some(p => p.hit?.tor)) { pts = 40; why = `a top-5 target had a tornado within 25 mi (#1 ${top.place} didn't)`; }
-    else if (top.hit.sev) { pts = anyTor ? 25 : 35; why = `#1 ${top.place} had ${top.hit.sev} severe report${top.hit.sev > 1 ? "s" : ""} nearby but no tornado`; }
-    else if (t.top.slice(0, 5).some(p => p.hit?.sev)) { pts = 15; why = "only a lower-ranked target saw severe weather"; }
-    else if (anySev) { pts = 0; why = `no severe weather near the top 5, though ${day.reports.severe} reports came in elsewhere`; }
-    else why = "a quiet day everywhere, so the targets aren't graded";
-    if (pts != null) parts.push({ name: "Targets", pts, max: 50 });
-    lines.push(`Targets: ${why}.` + (t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a nearby tornado.` : ""));
+  const t = day.d1, top = t && t.top[0], picks = t ? t.top.slice(0, 5).filter(p => p.hit) : [], W = [1, 1, 1, 1, 1];
+  const anyTor = (day.reports?.tornado || 0) > 0, anySev = (day.reports?.severe || 0) > 0, part = (name, avg, max) => parts.push({ name, pts: Math.round(max * avg), max });
+  const signed = v => (v > 0 ? "+" : "") + v.toFixed(1);
+  const pp = () => { const q = parts[parts.length - 1]; return `${q.pts > 0 ? "+" : q.pts < 0 ? "−" : ""}${Math.abs(q.pts)} of ${q.max} points`; }; // what the part just graded added or took away
+  if (picks.length) {
+    if (anySev) {
+      // Destination: distance from each pick to the nearest tornado (or, on a day with no tornadoes, the nearest severe report).
+      const dist = p => anyTor ? p.hit.nearTorMi : p.hit.nearSevMi, best = picks.reduce((a, p) => destScore(dist(p)) > destScore(dist(a)) ? p : a, picks[0]), avg = 0.6 * destScore(dist(top)) + 0.4 * destScore(dist(best)); // 60% the #1 pick, 40% the best of the top 5
+      for (const p of picks) { p.dest = { mi: dist(p), score: destScore(dist(p)), word: destWord(dist(p)), of: anyTor ? "tornado" : "severe report" }; }
+      part("Destination", avg, 40);
+      lines.push(`Destination (${pp()}): #1 ${top.place} was ${dist(top) == null ? "nowhere near any report" : `${dist(top)} mi from the nearest ${anyTor ? "tornado" : "severe report"}`} (${destWord(dist(top))}, ${signed(destScore(dist(top)))}). ` +
+        `Top 5: ${picks.map(p => `#${p.rank} ${p.dest.mi == null ? "none" : p.dest.mi + " mi"}`).join(", ")}. Within 10 mi is spot on (+1), 25 mi close (+0.6), 50 mi a near miss (+0.2), farther is a miss (down to −1). The #1 pick is 60% of this part and the best of the top 5 is 40%${best !== top && destScore(dist(best)) > destScore(dist(top)) ? ` (best was #${best.rank}, ${destWord(dist(best))})` : ""}.` +
+        (t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a tornado within 25 mi.` : ""));
+      // Timing: for picks that had an event within 50 mi, how far the predicted peak hour was from when it happened.
+      const timed = picks.map((p, i) => { const mi = dist(p), tt = anyTor ? p.hit.nearTorT : p.hit.nearSevT; if (mi == null || mi > 50 || !tt || !p.time) return null; const h = Math.abs(tt - Date.parse(p.time)) / 3600e3; p.timing = { hours: +h.toFixed(1), score: timeScore(h) }; return { p, w: W[i], h, mi }; }).filter(Boolean);
+      if (timed.length) { const lead = timed.find(x => x.p === top) || timed.reduce((a, x) => x.mi < a.mi ? x : a); // judged on #1 when it had an event nearby, otherwise on the pick that was closest
+        part("Timing", timeScore(lead.h), 20);
+        lines.push(`Timing (${pp()}): ${timed.map(x => `#${x.p.rank} peak was ${x.h < 0.25 ? "right on" : `${x.h.toFixed(1)} h off`} (${signed(timeScore(x.h))})`).join(", ")}. Within 1 hour is spot on, 2 hours fair, more than 3 hours counts against.`); }
+    } else lines.push("Targets: a quiet day everywhere, so destination and timing aren't graded.");
   }
+  // Storm timers made that day: arrival time accuracy. A storm that never arrived is a full miss.
+  const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => p.made >= start && p.made < end && !p.gapArrive && (p.actArrive || p.status === "noshow"));
+  if (td.length) { const sc = td.map(p => timerScore(p.actArrive ? Math.abs(p.actArrive - p.predArrive) / 60e3 : null)), on = sc.filter(x => x === 1).length, miss = sc.filter(x => x < 0).length;
+    part("Storm timers", sc.reduce((a, b) => a + b, 0) / sc.length, 20);
+    lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1.`); }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 33%)
   if (tracks.length) {
-    const bs = tracks.reduce((s, tr) => s + (tr.pmax - (tr.hit ? 1 : 0)) ** 2, 0) / tracks.length, hits = tracks.filter(tr => tr.hit).length;
-    const avg = tracks.reduce((s, tr) => s + tr.pmax, 0) / tracks.length;
-    parts.push({ name: "Couplet honesty", pts: Math.round(25 * Math.max(0, 1 - bs / 0.25)), max: 25 });
-    lines.push(`Couplets: flagged ${tracks.length}, average chance ${Math.round(avg * 100)}%, and ${hits} (${Math.round(hits / tracks.length * 100)}%) were followed by a tornado.`);
+    // A flag that verifies helps a lot (+1). A flag with no tornado costs more the surer the app sounded (a 90% call that busts costs the most).
+    const sc = tracks.map(tr => tr.hit ? 1 : -Math.min(1, tr.pmax * 1.2)), hits = tracks.filter(tr => tr.hit).length, avg = tracks.reduce((s2, tr) => s2 + tr.pmax, 0) / tracks.length;
+    part("Couplet flags", sc.reduce((a, b) => a + b, 0) / sc.length, 20);
+    lines.push(`Couplet flags (${pp()}): flagged ${tracks.length} at an average ${Math.round(avg * 100)}% chance; a tornado followed ${hits}. A hit scores +1; a bust costs more the higher the chance we gave.`);
   }
   const reps = day.torReps || [];
   if (reps.length && cp?.tracks) {
     const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(tr => tr.pmax > GRADE_MIN).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3, pos = [d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))];
       return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }))).length;
-    parts.push({ name: "Tornadoes caught", pts: Math.round(25 * caught / reps.length), max: 25 });
-    lines.push(`Tornadoes: ${reps.length} reported; ${caught} had a couplet flagged within 10 mi in the hour before.`);
+    part("Tornadoes caught", 2 * caught / reps.length - 1, 20);
+    lines.push(`Tornadoes caught (${pp()}): ${reps.length} reported; ${caught} had a couplet flagged within 10 mi in the hour before. Each one caught helps, each one missed hurts.`);
   }
-  if (!parts.length) return { grade: "–", score: null, parts, lines: lines.length ? lines : ["Nothing to grade: no targets were frozen and no couplets or tornadoes."] };
-  const score = Math.round(100 * parts.reduce((s, p) => s + p.pts, 0) / parts.reduce((s, p) => s + p.max, 0));
+  if (!parts.length) return { grade: "–", score: null, parts, lines: lines.length ? lines : ["Nothing to grade: no targets were frozen and no couplets, timers or tornadoes."] };
+  // Parts run from minus their maximum (everything missed) to plus their maximum (everything spot on); the day's score is the total, floored at 0.
+  const score = Math.max(0, Math.round(100 * parts.reduce((s2, p) => s2 + p.pts, 0) / parts.reduce((s2, p) => s2 + p.max, 0)));
   const grade = score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F";
+  const sum = parts.reduce((s2, q) => s2 + q.pts, 0), mx = parts.reduce((s2, q) => s2 + q.max, 0), helped = parts.filter(q => q.pts > 0).reduce((s2, q) => s2 + q.pts, 0), hurt = parts.filter(q => q.pts < 0).reduce((s2, q) => s2 + q.pts, 0);
+  lines.push(`Total: +${helped} earned${hurt ? `, −${Math.abs(hurt)} lost to misses` : ""} = ${sum} of ${mx} possible points, which is ${score} out of 100 (grade ${grade}).`);
   return { grade, score, parts, lines, top: top ? top.place : null };
 }
