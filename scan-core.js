@@ -147,6 +147,18 @@
     return res;
   }
 
+  // How sure the arrival time is, stated when the prediction is made and graded later (scripts/timers.mjs).
+  // p = the chance we expect it to land within 10 minutes. Close, strong, wide storms are easier to time than far, weak, narrow ones.
+  function confidence(res, now = Date.now()) {
+    const n = res && res.next; if (!n) return null;
+    const lead = ((res.raw && res.raw.arrive) || n.arrive) - now, min = lead / 60e3, why = []; let p = 0.8;
+    if (min > 45) { p -= 0.25; why.push("still far away"); } else if (min > 25) { p -= 0.12; why.push("a fair way out"); } else if (min < 12) { p += 0.05; why.push("close"); }
+    if (n.maxDbz < 45) { p -= 0.15; why.push("weak, could fall apart"); } else if (n.maxDbz >= 55) { p += 0.05; why.push("strong core"); }
+    if (!n.open && n.dur < 8 * 60e3) { p -= 0.15; why.push("narrow, could slip past"); }
+    if (res.kmh > 90) { p -= 0.05; why.push("moving very fast"); }
+    p = Math.max(0.3, Math.min(0.95, p));
+    return { p: +p.toFixed(2), level: p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low", why };
+  }
   // Biggest dangers of one storm, most serious first, as [rank, icon, text].
   // warn: the NWS warning for the spot (its parameters carry hail size, wind gust, tornado tag); ffw: flash flood warning.
   const HAILN = [[4, "softball"], [3, "teacup"], [2.75, "baseball"], [2.5, "tennis ball"], [2, "egg"], [1.75, "golf ball"], [1.5, "ping pong ball"], [1.25, "half dollar"], [1, "quarter"], [0.88, "nickel"], [0.75, "penny"]];
@@ -189,5 +201,5 @@
     if (/broadcast|media|social/.test(l)) return { label: s, kind: "media", confirmed: false };
     return { label: s ? (/public/.test(l) ? "Public report" : s) : "Report", kind: "public", confirmed: false };
   }
-  return { setLearn, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+  return { setLearn, confidence, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
 });

@@ -70,7 +70,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place;
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
     made++;
   }
 
@@ -79,9 +79,12 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
   const arr = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (p.actArrive - p.predArrive) / MIN);
   const pas = db.done.filter(p => p.actLeave && p.predLeave && !p.gapLeave).map(p => (p.actLeave - p.predLeave) / MIN);
   const graded = db.done.filter(p => p.status !== "timeout" || p.actArrive);
-  db.summary = { arrive: stats(arr), pass: stats(pas), noshow: graded.filter(p => p.status === "noshow").length, graded: graded.length };
+  // Confidence check: for each confidence level, how often the arrival time really landed within 10 minutes (a no-show counts as a miss).
+  const byConf = {}; for (const lv of ["high", "medium", "low"]) { const g = graded.filter(p => p.conf === lv && !p.gapArrive && (p.actArrive || p.status === "noshow"));
+    byConf[lv] = { n: g.length, within10: g.filter(p => p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * MIN).length, said: g.length ? +(g.reduce((s, p) => s + (p.confP || 0), 0) / g.length).toFixed(2) : null }; }
+  db.summary = { arrive: stats(arr), pass: stats(pas), noshow: graded.filter(p => p.status === "noshow").length, graded: graded.length, byConf };
   db.recent = db.done.slice(-12).reverse().map(p => ({ place: p.place, made: p.made, predArrive: p.predArrive, actArrive: p.actArrive || null,
-    predLeave: p.predLeave || null, actLeave: p.actLeave || null, status: p.status, mph: p.mph }));
+    predLeave: p.predLeave || null, actLeave: p.actLeave || null, status: p.status, mph: p.mph, conf: p.conf || null }));
   db.updated = new Date(now).toISOString(); db.radarAt = new Date(at).toISOString();
   writeFileSync(FILE, JSON.stringify(db));
   return { open: db.open.length, made, checked, graded: db.summary.graded };
