@@ -500,6 +500,8 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #cpFold .sum,#aoiFold .sum{min-width:0;overflow-wrap:anywhere}#aoiFold>summary{min-height:44px}
 .conf{margin-top:8px;font-size:13px;line-height:1.4;color:var(--mute)}.conf b{color:var(--ink)}.conf .cm{display:inline-flex;gap:3px;margin-right:7px;vertical-align:-1px}.conf .cm i{width:14px;height:8px;border-radius:2px;background:#ffffff1f}.conf .cm i.on{background:#5fd3c9}
 .leaflet-popup-content [data-circ]{min-height:36px;padding:4px 10px;border-radius:8px;border:1px solid #2f3f63;background:#121a2e;color:#eef3ff;font-weight:700;font-size:12.5px}
+#lockNote{margin:8px 0 2px;padding:9px 11px;border-radius:11px;background:#ffffff0a;border:1px solid var(--line);font-size:13px;line-height:1.4;color:var(--mute);display:none;overflow-wrap:anywhere}
+#lockNote.on{display:block}#lockNote b{color:var(--ink)}#lockNote button{display:block;margin-top:7px;min-height:40px;padding:4px 14px;border-radius:10px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:13.5px}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -528,7 +530,7 @@ header .sm{display:none}
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
   <button id="locBtn" type="button" class="pro-only">My location</button>
-  <button id="runBtn" type="button" class="pro-only">Re-rank</button>
+  <button id="runBtn" type="button" class="pro-only">Fresh rescan</button>
 </header>
 <div id="torBar" role="alert"></div>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
@@ -568,6 +570,7 @@ header .sm{display:none}
       <h2 id="dayTitle">Today's targets</h2>
       <div class="tops"><div id="daysTop"></div><div id="modesTop"></div></div>
       <div class="status" id="tStatus">Waiting for the SPC outlook…</div>
+      <div id="lockNote"></div>
       <div class="prog"><div id="tProg"></div></div>
       <div id="targets"></div>
     </div>
@@ -1388,7 +1391,7 @@ function showPre(){
   renderTargets(cands);
   // Refresh hodographs (older saved lists) and live radar here, then redraw.
   if(curDay === 1) liveRadar(cands); else if(cands.some(p => !p.hodo)) RankCore.addHodos(cands, getJSON).then(ok => { if(ok && lastCands === cands) renderTargets(cands, true); });
-  $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. ${curDay === 1 ? "Updates every 15 minutes" : "Updates hourly, HRRR then GFS"}; tap Re-rank for a fresh scan.`;
+  $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. ${curDay === 1 ? "Updates every 15 minutes" : "Updates hourly, HRRR then GFS"}; tap Fresh rescan for a new board.`;
 }
 function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank6-" + curDay) || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }
 async function rankTargets(force){
@@ -1399,7 +1402,7 @@ async function rankTargets(force){
     const c = loadCache();
     if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.cands.length){
       renderTargets(c.cands); if(curDay === 1) liveRadar(c.cands);
-      $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh scan.`;
+      $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Fresh rescan for a new board.`;
       return;
     }
   }
@@ -1534,12 +1537,22 @@ let lastCands = [];
 // Steadier rankings: targets already on the board get a 0.4-point edge, so a newcomer has to clearly beat one to take
 // its spot or pass it. Remembered per day and rank mode, across reloads.
 let incumbents = (() => { try { return JSON.parse(localStorage.getItem("tb-inc") || "{}"); } catch { return {}; } })();
+// The board is LOCKED once it is set for a day: the same targets in the same order, across reloads and background updates,
+// until you ask for a fresh rescan. Scores still update in place. If a fresh scan would rank things differently, a note says so.
+let boardFresh = false, boardNote = null;
 function stablePick(cands){
-  const k = curDay + "|" + rankMode + "|" + (cands[0]?.time ? new Date(cands[0].time).toDateString() : ""), prev = incumbents[k] || [];
-  const edge = p => prev.some(q => kmBetween([q[0], q[1]], [p.lat, p.lon]) < 60) ? 0.4 : 0, key = p => modeScore(p) + edge(p);
-  const out = [];
-  for(const s of [...cands].sort((a, b) => key(b) - key(a))){ if(out.length >= 5) break; if(out.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) out.push(s); }
-  incumbents = {[k]: out.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])};
+  const k = curDay + "|" + rankMode + "|" + (cands[0]?.time ? new Date(cands[0].time).toDateString() : "");
+  const fresh = []; for(const s of [...cands].sort((a, b) => modeScore(b) - modeScore(a))){ if(fresh.length >= 5) break; if(fresh.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) fresh.push(s); }
+  const sv = incumbents[k], lock = sv && !Array.isArray(sv) && !boardFresh ? sv : null;
+  let out = fresh, at = Date.now();
+  if(lock){ out = []; at = lock.at;
+    for(const q of lock.pts){ const m = cands.filter(p => !out.includes(p)).map(p => [p, kmBetween([q[0], q[1]], [p.lat, p.lon])]).filter(x => x[1] < 60).sort((a, b) => a[1] - b[1])[0]; if(m) out.push(m[0]); }
+    for(const p of fresh){ if(out.length >= 5) break; if(!out.includes(p) && out.every(o => kmBetween([o.lat, o.lon], [p.lat, p.lon]) > 120)) out.push(p); } // a locked spot left the risk area: fill the gap
+  }
+  boardFresh = false;
+  const same = (a, b) => a && b && kmBetween([a.lat, a.lon], [b.lat, b.lon]) < 60;
+  boardNote = {at, top: fresh[0] && out[0] && !same(fresh[0], out[0]) && modeScore(fresh[0]) >= modeScore(out[0]) + 0.3 ? fresh[0] : null, moved: fresh.filter((p, i) => !same(p, out[i])).length};
+  incumbents = {...Object.fromEntries(Object.entries(incumbents).filter(([key, v]) => !Array.isArray(v) && key.split("|")[2] === k.split("|")[2])), [k]: {at, pts: out.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])}};
   try { localStorage.setItem("tb-inc", JSON.stringify(incumbents)); } catch {}
   return out;
 }
@@ -1557,6 +1570,9 @@ function statGrid(t){
 function renderTargets(cands, keepView){
   lastCands = cands; applyGeo(cands); if(view === "photo") renderWild(cands);
   const list = stablePick(cands);
+  { const ln = $("lockNote"), n = boardNote; if(ln && n && list.length){ ln.classList.add("on");
+      ln.innerHTML = `<b>Board locked at ${esc(new Date(n.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> Your targets and their order stay put, even when the app reloads; only the scores update.${n.top ? ` A fresh scan would now put <b>${esc(n.top.place)}</b> at #1 (${modeScore(n.top).toFixed(1)} vs ${modeScore(list[0]).toFixed(1)}).` : n.moved ? ` A fresh scan would shuffle ${n.moved} of the lower spots.` : " A fresh scan would give the same board right now."}<button type="button">Fresh rescan</button>`;
+      ln.querySelector("button").addEventListener("click", () => { boardFresh = true; rankTargets(true); }); } else if(ln) ln.classList.remove("on"); }
   lyr.tgt.clearLayers();
   $("modesTop").innerHTML = modeBar(); bindModes($("modesTop")); $("daysTop").innerHTML = dayBar(); bindDays($("daysTop"));
   if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; if(V2){ ansPro = ""; showAnswer(); } return; }
@@ -3061,7 +3077,7 @@ setInterval(() => safe(loadTimers, "tscore"), 15*60*1000);
 setInterval(() => safe(loadLearn, "learn"), 30*60*1000);
 setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
-$("runBtn").addEventListener("click", () => rankTargets(true));
+$("runBtn").addEventListener("click", () => { boardFresh = true; rankTargets(true); });
 $("locBtn").addEventListener("click", () => {
   if(!navigator.geolocation){ $("locBtn").textContent = "No location"; return; }
   navigator.geolocation.getCurrentPosition(p => {
