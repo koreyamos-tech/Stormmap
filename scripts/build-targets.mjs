@@ -101,11 +101,13 @@ async function couplets() { try { await updateCouplets({ RankCore, getJSON, fetc
 
 // ---------- one full pass, then keep scanning couplets ----------
 const t0 = Date.now(), RUN = (+process.env.RUN_MINUTES || 0) * 60e3, EVERY = 4 * 60e3;
-await rankings(); await scorecard(); await couplets();
+await rankings(); await scorecard(); let lastScan = Date.now(); await couplets();
 publish("Update targets, scorecard and couplets");
 for (let k = 1; RUN && t0 + k * EVERY + 60e3 < t0 + RUN; k++) {
-  await sleep(Math.max(0, t0 + k * EVERY - Date.now()));
-  await couplets();
+  const next = Math.max(t0 + k * EVERY, lastScan + 3 * 60e3); // keep scans at least 3 min apart even if a pass ran long
+  if (next + 60e3 > t0 + RUN) break;
+  await sleep(Math.max(0, next - Date.now()));
+  lastScan = Date.now(); await couplets();
   await rankings(); // only rebuilds what's stale or failed
   await scorecard();
   publish("Update couplets and any stale rankings");
