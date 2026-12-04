@@ -1,0 +1,151 @@
+/* Storm timeline engine, shared by the app (browser), the alerts server (Cloudflare Worker) and the
+   background job (Node): reads the live NEXRAD mosaic along the storm-motion line through a spot and
+   works out what's overhead now, when it passes, when the next storm arrives and when it's all clear.
+
+   Radar: IEM's n0q mosaic tiles (web-mercator). Every color is an exact 0.5 dBZ step in IEM's palette,
+   so pixels map back to dBZ through a lookup table built from that palette. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.ScanCore = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+  const TILE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913";
+  const PALETTE = "https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png"; // first 4 KB hold the palette
+  const Z = 7;              // zoom 7: about 1 km per pixel, so a 200 km scan crosses only 1 to 2 tiles
+  const STORM = 40, END = 35; // dBZ: a thunderstorm core starts at 40; a storm has passed once it drops under 35
+
+  function chunks(b) {
+    const out = []; let o = 8;
+    while (o + 8 <= b.length) {
+      const len = ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+      out.push({ type: String.fromCharCode(b[o + 4], b[o + 5], b[o + 6], b[o + 7]), data: b.subarray(o + 8, o + 8 + len) });
+      o += 12 + len;
+    }
+    return out;
+  }
+  // Lookup from RGB color to IEM palette index (dBZ = index * 0.5 - 32), from the reference palette bytes.
+  function paletteLUT(bytes) {
+    const pl = chunks(bytes).find(c => c.type === "PLTE"); if (!pl) throw new Error("no radar palette");
+    const lut = new Map();
+    for (let i = 0; i < pl.data.length / 3; i++) { const k = (pl.data[i * 3] << 16) | (pl.data[i * 3 + 1] << 8) | pl.data[i * 3 + 2]; if (!lut.has(k)) lut.set(k, i); }
+    return lut;
+  }
+  // Decode one radar tile to dBZ (Float32Array, 0 = nothing). Lean path for palette PNGs (what IEM serves):
+  // unfilter the 1-byte indexes, then map the tile's own palette through the lookup once (256 entries, not 65,536 pixels).
+  async function decodeTile(bytes, inflate, lut) {
+    const ch = chunks(bytes), hd = ch.find(c => c.type === "IHDR").data;
+    const W = ((hd[0] << 24) | (hd[1] << 16) | (hd[2] << 8) | hd[3]) >>> 0, H = ((hd[4] << 24) | (hd[5] << 16) | (hd[6] << 8) | hd[7]) >>> 0;
+    const depth = hd[8], ctype = hd[9];
+    if (depth !== 8 || hd[12]) throw new Error("unsupported png");
+    const bpp = ctype === 6 ? 4 : ctype === 2 ? 3 : ctype === 4 ? 2 : 1;
+    const idat = ch.filter(c => c.type === "IDAT"), n = idat.reduce((s, c) => s + c.data.length, 0), z = new Uint8Array(n);
+    let o = 0; for (const c of idat) { z.set(c.data, o); o += c.data.length; }
+    const raw = await inflate(z), stride = W * bpp, px = new Uint8Array(W * H * bpp);
+    for (let y = 0; y < H; y++) {
+      const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride;
+      if (f === 0) { px.set(raw.subarray(src, src + stride), row); continue; }
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? px[row + x - bpp] : 0, up = y ? px[row - stride + x] : 0;
+        let v = raw[src + x];
+        if (f === 1) v += a; else if (f === 2) v += up; else if (f === 3) v += (a + up) >> 1;
+        else { const c = (x >= bpp && y) ? px[row - stride + x - bpp] : 0, pp = a + up - c, pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? up : c; }
+        px[row + x] = v & 255;
+      }
+    }
+    const out = new Float32Array(W * H), trns = ch.find(c => c.type === "tRNS")?.data;
+    const toDbz = (r, g, b) => { const i = lut.get((r << 16) | (g << 8) | b); if (i == null) return 0; const d = i * 0.5 - 32; return d >= 5 ? d : 0; };
+    if (ctype === 3) {
+      const pal = ch.find(c => c.type === "PLTE").data, map = new Float32Array(256);
+      for (let k = 0; k < pal.length / 3; k++) map[k] = trns && k < trns.length && trns[k] < 16 ? 0 : toDbz(pal[k * 3], pal[k * 3 + 1], pal[k * 3 + 2]);
+      for (let i = 0; i < W * H; i++) out[i] = map[px[i]];
+    } else if (ctype === 6 || ctype === 2) {
+      for (let i = 0; i < W * H; i++) { const p = i * bpp; if (ctype === 6 && px[p + 3] < 16) continue; out[i] = toDbz(px[p], px[p + 1], px[p + 2]); }
+    }
+    return { W, H, dbz: out };
+  }
+  // Web-mercator pixel position of a point at zoom z.
+  function pixelOf(lat, lon, z = Z) {
+    const n = 256 * 2 ** z, s = Math.sin(lat * Math.PI / 180);
+    return [(lon + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+  }
+  // A dBZ reader with its own tile cache. fetchBytes(url) -> Uint8Array; inflate(Uint8Array) -> Uint8Array (zlib "deflate").
+  function radarReader({ fetchBytes, inflate, lut, stamp = Math.floor(Date.now() / 300000), z = Z }) {
+    const cache = new Map();
+    const tile = (x, y) => { const k = x + "/" + y;
+      if (!cache.has(k)) cache.set(k, fetchBytes(`${TILE}/${z}/${x}/${y}.png?_=${stamp}`).then(b => decodeTile(b, inflate, lut)).catch(() => null));
+      return cache.get(k); };
+    return async (lat, lon) => {
+      const [px, py] = pixelOf(lat, lon, z), t = await tile(Math.floor(px / 256), Math.floor(py / 256));
+      if (!t) return null;
+      return t.dbz[(Math.floor(py) & 255) * t.W + (Math.floor(px) & 255)];
+    };
+  }
+
+  // Storm motion from the nearest tracked cells (NEXRAD storm attributes: drct = direction it comes FROM, sknt = knots).
+  function motionAt(lat, lon, cells) {
+    const k = Math.cos(lat * Math.PI / 180);
+    const near = cells.filter(c => c.sknt > 0).map(c => ({ c, d: Math.hypot((c.lon - lon) * 111.2 * k, (c.lat - lat) * 111.2) }))
+      .filter(o => o.d < 150).sort((a, b) => a.d - b.d).slice(0, 6);
+    if (!near.length) return null;
+    let ve = 0, vn = 0, ws = 0;
+    for (const { c, d } of near) { const w = 1 / (d + 15), a = ((c.drct + 180) % 360) * Math.PI / 180, sp = c.sknt * 1.852; ve += w * sp * Math.sin(a); vn += w * sp * Math.cos(a); ws += w; }
+    ve /= ws; vn /= ws;
+    return { ve, vn, kmh: Math.hypot(ve, vn) };
+  }
+
+  // Walk upstream from the spot along the storm motion, sampling an 8 km wide strip every km.
+  // Returns {kmh, from, horizon, over, next, clear} or null (no tracked storms within 150 km), or {slow: true}.
+  //   over:  {leave, open, maxDbz, core}   storm overhead now; open = it reaches past the scan
+  //   next:  {arrive, dur, open, maxDbz, core}
+  //   clear: {at, open}                    when the last storm in view has passed
+  async function scanLine({ lat, lon, cells, dbzAt, now = Date.now() }) {
+    const mv = motionAt(lat, lon, cells); if (!mv) return null;
+    const { ve, vn, kmh } = mv; if (kmh < 10) return { slow: true, kmh };
+    const k = Math.cos(lat * Math.PI / 180), ue = ve / kmh, un = vn / kmh, MAX = Math.min(200, Math.round(kmh * 3));
+    const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)];
+    const prof = [];
+    for (let s = 0; s <= MAX + 3; s++) { let m = 0;
+      for (const x of [-4, -2, 0, 2, 4]) { const v = await dbzAt(...pt(s, x)); if (v == null) return null; if (v > m) m = v; }
+      prof.push(m); }
+    const ms = km => km / kmh * 3600e3;
+    const gapFrom = i => { for (let j = i; j <= MAX; j++) if (prof[j] < END && prof[j + 1] < END && prof[j + 2] < END) return j; return null; };
+    const seg = (a, b) => { let mx = 0, at = a; for (let j = a; j < Math.max(b, a + 1); j++) if (prof[j] > mx) { mx = prof[j]; at = j; } return { maxDbz: mx, core: pt(at) }; };
+    const startFrom = i => { for (let j = i; j < MAX; j++) if (prof[j] >= STORM && prof[j + 1] >= STORM) return j; return -1; };
+    const res = { kmh, from: (Math.atan2(-ue, -un) * 180 / Math.PI + 360) % 360, horizon: ms(MAX), over: null, next: null, clear: null };
+    let i = 0, last = null;
+    if (Math.max(prof[0], prof[1]) >= STORM) { const e = gapFrom(0), end = e == null ? MAX : e; res.over = { leave: now + ms(end), open: e == null, ...seg(0, end) }; i = end; last = { end, open: e == null }; }
+    const st = startFrom(i);
+    if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
+      while (!last.open) { const s2 = startFrom(i); if (s2 < 0) break; const e2 = gapFrom(s2); last = { end: e2 == null ? MAX : e2, open: e2 == null }; i = last.end; } }
+    if (last) res.clear = { at: now + ms(last.end), open: last.open };
+    return res;
+  }
+
+  // Biggest dangers of one storm, most serious first, as [rank, icon, text].
+  // warn: the NWS warning for the spot (its parameters carry hail size, wind gust, tornado tag); ffw: flash flood warning.
+  const HAILN = [[4, "softball"], [3, "teacup"], [2.75, "baseball"], [2.5, "tennis ball"], [2, "egg"], [1.75, "golf ball"], [1.5, "ping pong ball"], [1.25, "half dollar"], [1, "quarter"], [0.88, "nickel"], [0.75, "penny"]];
+  const hailName = v => (HAILN.find(([h]) => v >= h - 0.01) || [0, "small"])[1];
+  function cellNear(ll, cells, km = 25) {
+    const k = Math.cos(ll[0] * Math.PI / 180); let best = null, bd = km;
+    for (const c of cells) { const d = Math.hypot((c.lon - ll[1]) * 111.2 * k, (c.lat - ll[0]) * 111.2); if (d < bd) { bd = d; best = c; } }
+    return best;
+  }
+  function dangers(sg, kmh, cells, warn = null, ffw = false) {
+    const c = cellNear(sg.core, cells), P = (warn && warn.parameters) || {}, out = [];
+    if (warn && warn.event === "Tornado Warning") out.push([100, "tornado", /OBSERVED/i.test((P.tornadoDetection || [])[0] || "") ? "Tornado confirmed" : "Tornado possible"]);
+    else if (c && c.tvs && c.tvs !== "NONE") out.push([90, "tornado", "Strong rotation: tornado possible"]);
+    else if (c && (parseInt(c.meso) || 0) >= 5) out.push([65, "tornado", "Rotating storm"]);
+    const hail = Math.max(parseFloat((P.maxHailSize || [])[0]) || 0, c ? +c.max_size || 0 : 0);
+    if (hail >= 0.75) out.push([hail >= 1.75 ? 86 : hail >= 1 ? 76 : 55, "hail", `Hail up to ${hail}" (${hailName(hail)})`]);
+    else if (c && c.posh >= 30) out.push([50, "hail", "Hail possible"]);
+    const gust = parseInt((P.maxWindGust || [])[0]) || 0;
+    if (gust) out.push([gust >= 70 ? 88 : 74, "wind", `Wind gusts to ${gust} mph`]);
+    else if (kmh >= 65 || sg.maxDbz >= 58) out.push([45, "wind", "Strong gusts"]);
+    if (ffw) out.push([80, "flood", "Flash flooding"]);
+    else if (sg.maxDbz >= 50) out.push([40, "rain", "Heavy rain"]);
+    out.push([35, "thunder", "Lightning"]);
+    return out.sort((a, b) => b[0] - a[0]);
+  }
+
+  return { TILE, PALETTE, Z, STORM, END, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+});
