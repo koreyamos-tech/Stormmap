@@ -591,7 +591,7 @@ header .sm{display:none}
     <details class="sec fold pro-only"><summary><h2>Alerts</h2><span class="sum" id="sum-alerts"></span></summary><div id="proAlerts"></div></details>
     <details class="note fold pro-only"><summary><h2>About the data</h2></summary>
       Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. Live NEXRAD reflectivity around each target (discrete cores vs. clustered or linear rain) feeds the chase score, counting for more as the peak hour gets closer. Tornado odds are my own estimate: SPC's tornado probability adjusted by the HRRR significant tornado parameter and live radar, with the EF-scale split scaled to STP. NWS warnings always come first.
-      Overall rank blends 65% chase score and 35% photo score. Photo scores and supercell photo ratings also weigh the ground within about 6 miles: tree cover, cropland, rangeland, towns and water from Esri's Sentinel-2 10 m land-cover map (made from satellite imagery), and hills from the Copernicus elevation model. Supercells: NEXRAD storm tracking (mesocyclone strength 5+ in a 50+ dBZ core, or a TVS, within 140 mi of the radar); when each one formed is traced back through storm-tracking snapshots from the last hour. Storm reports are NWS Local Storm Reports; ✓ marks reports from trained spotters, chasers, emergency managers, police, NWS staff and weather stations. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
+      Advanced ranks targets by chase score (weather only), and the scorecard grades the morning top 5 by that same score. Photo scores live on the Photo page and play no part in grading. Photo scores and supercell photo ratings also weigh the ground within about 6 miles: tree cover, cropland, rangeland, towns and water from Esri's Sentinel-2 10 m land-cover map (made from satellite imagery), and hills from the Copernicus elevation model. Supercells: NEXRAD storm tracking (mesocyclone strength 5+ in a 50+ dBZ core, or a TVS, within 140 mi of the radar); when each one formed is traced back through storm-tracking snapshots from the last hour. Storm reports are NWS Local Storm Reports; ✓ marks reports from trained spotters, chasers, emergency managers, police, NWS staff and weather stations. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
     </details>
     <button type="button" class="modeSw pro-only" data-go="home">Switch to Beginner mode<small>Plain-language storm info for your home</small></button>
   </aside>
@@ -599,7 +599,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204p"></script>
+<script src="rank-core.js?v=20261204q"></script>
 <script src="scan-core.js?v=20261204f"></script>
 <script>
 {

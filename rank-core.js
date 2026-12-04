@@ -573,7 +573,7 @@
 
   // Top 5 for a mode ("overall" | "chase" | "photo"), at least 120 km apart.
   function pickBy(cands, mode) {
-    const key = p => mode === "photo" ? (p.photo ? p.photo.score : -1) : mode === "chase" ? p.chase : mode === "real" ? (p.real ? p.real.overall : p.overall) : p.overall;
+    const key = p => mode === "photo" ? (p.photo ? p.photo.score : -1) : mode === "chase" ? p.chase : mode === "real" ? (p.real ? p.real.overall : p.overall) : mode === "realChase" ? (p.real ? p.real.chase : p.chase) : p.overall;
     const out = [];
     for (const s of [...cands].sort((a, b) => key(b) - key(a))) { if (out.length >= 5) break; if (out.every(p => kmBetween([p.lat, p.lon], [s.lat, s.lon]) > 120)) out.push(s); }
     return out;

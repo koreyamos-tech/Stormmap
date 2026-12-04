@@ -20,9 +20,10 @@ const dateOf = iso => iso.slice(0, 10); // convective day = UTC date of its 12Z 
 function picksFrom(t, RankCore, now) {
   const cands = (t.cands || []).map(p => RankCore.finalize({ ...p }, now));
   const slim = (p, rank) => ({ rank, place: p.place, county: p.county, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2),
-    time: p.time, overall: +p.overall.toFixed(1), real: p.real ? p.real.overall : null, tor: p.tor ? p.tor.any : null, ef2: p.tor ? p.tor.sig2 : null, src: p.src || "hrrr" });
-  const top = RankCore.pickBy(cands, "overall").map((p, i) => slim(p, i + 1));
-  const realTop = RankCore.pickBy(cands, "real")[0];
+    time: p.time, overall: +p.chase.toFixed(1), real: p.real ? p.real.chase : null, by: "chase", tor: p.tor ? p.tor.any : null, ef2: p.tor ? p.tor.sig2 : null, src: p.src || "hrrr" });
+  // Graded on weather alone: the top 5 by chase score (what Advanced shows). Photo scores play no part.
+  const top = RankCore.pickBy(cands, "chase").map((p, i) => slim(p, i + 1));
+  const realTop = RankCore.pickBy(cands, "realChase")[0];
   // Everything the ranking saw for its 12 candidates, kept so the app can learn from how the day really went.
   const feat = cands.map(p => ({ lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2), tor: p.tor ? p.tor.any : null, mul: p.tor?.mul ?? 1, chase: +p.chase.toFixed(2), base: +(p.base ?? p.score).toFixed(2), mode: p.radar?.mode || null }));
   return { issue: t.issue, frozenAt: new Date(now).toISOString(), window: t.window, top, real1: realTop ? slim(realTop, 1) : null, grid: t.grid || [], feat, gridF: t.gridF || [] };
