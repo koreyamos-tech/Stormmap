@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Target Board</title>
+<title>Stormline</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0a0f1c">
-<link rel="icon" type="image/png" href="icons/favicon-32.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/favicon-32.png?v=2">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Target Board">
+<meta name="apple-mobile-web-app-title" content="Stormline">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -647,8 +647,8 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 </head>
 <body>
 <header>
-  <img class="logo v2-inline" src="icons/favicon-32.png" alt="" width="26" height="26">
-  <h1>TARGET BOARD</h1>
+  <img class="logo v2-inline" src="icons/icon-192.png?v=2" alt="" width="26" height="26">
+  <h1>STORMLINE</h1>
   <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Beginner</button><button type="button" data-view="pro">Advanced</button><button type="button" data-view="photo">Photo</button><button type="button" data-view="about">About</button></div>
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
@@ -662,7 +662,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <details id="cpFold" class="fold pro-only" hidden><summary><h3>Flagged storms</h3><span class="sum" id="cpSum"></span></summary><div id="cpFlag"></div></details>
 
 <section id="aboutPage" aria-label="About this app">
-  <h2>What Target Board is</h2>
+  <h2>What Stormline is</h2>
   <p class="lead">A severe-weather app that answers three questions for one exact spot: is a storm coming here, when does it get here, and what should I do. It also gives storm chasers and photographers the tools to pick a target and stay safe doing it.</p>
   <div class="ab pg" style="--c:#4fb3ff"><div class="k">Page 1</div><h3>Beginner: for anyone at home</h3>
     <p>Plain words, no weather jargon. The top card always holds the one thing that matters right now. Three timers count down to when a storm arrives, when it passes and when you're all clear. Below that: what to expect today, the next thing to watch, the radar, and reports near you.</p>
@@ -1251,7 +1251,7 @@ function coupletSnap(o){
     pane(rc, 14, "REFLECTIVITY"); pane(vel, W - 14 - N, "VELOCITY");
     g.fillStyle = "#eef3ff"; g.font = "600 26px Barlow, sans-serif";
     g.fillText(o.foot || `Rotation ~${o.vrot} kt${o.ft ? ` · beam ~${Math.round(o.ft / 100) * 100} ft up` : ""} · ${o.warn === "TO" ? "inside a tornado warning" : o.warn === "SV" ? "inside a severe t-storm warning" : "no warning covers it"}`, 32, Y + N + 50);
-    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("TARGET BOARD", W - 32, Y + N + 50); g.textAlign = "left";
+    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("STORMLINE", W - 32, Y + N + 50); g.textAlign = "left";
     return c.toDataURL("image/jpeg", 0.86);
   })();
   snapCache.set(key, job); job.catch(() => snapCache.delete(key));
@@ -2373,7 +2373,7 @@ function pastSnap(o){
       g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Barlow, sans-serif"; g.fillText(label, x + 25, Y + 38); g.restore(); };
     pane(rc, 14, tB ? "REFLECTIVITY" : "REFLECTIVITY: NOT ARCHIVED"); pane(vel, W - 14 - N, tS ? "VELOCITY" : "VELOCITY: NOT ARCHIVED");
     g.fillStyle = "#eef3ff"; g.font = "600 26px Barlow, sans-serif"; g.fillText(o.foot, 32, Y + N + 50);
-    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("TARGET BOARD", W - 32, Y + N + 50); g.textAlign = "left";
+    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("STORMLINE", W - 32, Y + N + 50); g.textAlign = "left";
     return c.toDataURL("image/jpeg", 0.86);
   })();
   pastSnapCache.set(key, job); job.catch(() => pastSnapCache.delete(key)); return job;
@@ -2413,7 +2413,7 @@ async function loadYday(){
 }
 $("yday").addEventListener("click", async e => {
   const r = ydayData; if(!r) return; const b = e.target.closest("button"); if(!b) return;
-  if(b.dataset.a === "share"){ const text = `Target Board storm report, ${new Date(r.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` (grade ${r.card.grade})` : ""}: ${r.summary} ${location.origin + location.pathname}`;
+  if(b.dataset.a === "share"){ const text = `Stormline storm report, ${new Date(r.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` (grade ${r.card.grade})` : ""}: ${r.summary} ${location.origin + location.pathname}`;
     try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } } catch {} return; }
   if(b.dataset.ph){ const box = b.closest(".yr").querySelector(".phw"); if(box.dataset.done) return; box.dataset.done = "1"; b.disabled = true;
     const safeUrl = u => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
@@ -2504,7 +2504,7 @@ async function shareReceipt(r, A){
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   g.fillStyle = "#0b1020"; g.fillRect(0, 0, 1080, 1080);
   g.fillStyle = "#141e34"; g.beginPath(); g.roundRect(60, 60, 960, 960, 40); g.fill();
-  g.fillStyle = "#7aa2ff"; g.font = "700 40px 'Barlow Condensed', sans-serif"; g.fillText("TARGET BOARD · STORM TIMER RECEIPT", 120, 170);
+  g.fillStyle = "#7aa2ff"; g.font = "700 40px 'Barlow Condensed', sans-serif"; g.fillText("STORMLINE · STORM TIMER RECEIPT", 120, 170);
   g.fillStyle = "#eef3ff"; g.font = "700 104px 'Barlow Condensed', sans-serif"; g.fillText(`We said ${t(r.predArrive)}.`, 120, 380);
   g.fillStyle = "#5fd3c9"; g.fillText(`It arrived ${t(r.actArrive)}.`, 120, 510);
   const m = Math.round((r.actArrive - r.predArrive) / 60e3);
@@ -2842,7 +2842,7 @@ async function renderRecap(lat, lon){
   for(const c of calls){ const m = Math.round((c.got - c.said) / 60e3); lines.push(`The app said a storm would arrive about ${tm(c.said)}. It arrived about ${tm(c.got)} (${m === 0 ? "on time" : `${Math.abs(m)} min ${m > 0 ? "late" : "early"}`}).`); }
   for(const n of noshow) lines.push(`The app said a storm would arrive about ${tm(n.a)}, and this phone never saw it arrive. That one counts as a miss (or the app was closed).`);
   const quiet = !d.warns.length && !d.reps.length && !calls.length && !noshow.length, head = quiet ? "Last night was quiet at your spot" : "How last night went at your spot";
-  const text = `${head} (${$("hmPlace")?.textContent || ""}, ${start.toLocaleDateString([], {month: "short", day: "numeric"})} overnight):\n` + lines.map(l => "• " + l).join("\n") + "\nTarget Board · " + location.origin + location.pathname;
+  const text = `${head} (${$("hmPlace")?.textContent || ""}, ${start.toLocaleDateString([], {month: "short", day: "numeric"})} overnight):\n` + lines.map(l => "• " + l).join("\n") + "\nStormline · " + location.origin + location.pathname;
   el.innerHTML = `<div class="hm-card recap"><h4>${head}</h4>${quiet ? `<p class="w" style="margin:0;font-size:14px;color:var(--mute)">${esc(lines.join(" "))}</p>` : `<ul>${lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul><button type="button">Share this recap</button>`}</div>`;
   el.querySelector("button")?.addEventListener("click", async e => { try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); e.currentTarget.textContent = "Copied"; } } catch {} });
 }
@@ -3331,7 +3331,7 @@ function installHint(){
   let seen = false; try { seen = localStorage.getItem("tb-install-x") === "1"; } catch {}
   if(STANDALONE || seen) return;
   if(IOS){ $("installTxt").innerHTML = "Install the app: tap <b>Share</b> then <b>Add to Home Screen</b>. Alerts need it on iPhone."; $("install").classList.add("show"); }
-  else if(installEvt){ $("installTxt").textContent = "Install Target Board as an app for one-tap access and alerts."; $("installGo").hidden = false; $("install").classList.add("show"); }
+  else if(installEvt){ $("installTxt").textContent = "Install Stormline as an app for one-tap access and alerts."; $("installGo").hidden = false; $("install").classList.add("show"); }
 }
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; installHint(); if(V2 && view === "home") renderHome(); });
 $("installGo").addEventListener("click", async () => { if(!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("install").classList.remove("show"); });
@@ -3416,7 +3416,7 @@ async function renderAlerts(busy){
     if(st === "install") return head + `<div class="al"><p>To get alerts on iPhone, add the app to your Home Screen first: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from the new icon and turn alerts on here.</p></div>`;
     if(st === "unsupported") return head + `<div class="al"><p>This browser can't receive alerts. Try Safari on iPhone (installed to the Home Screen) or Chrome on Android or a computer.</p></div>`;
     if(st === "notready") return head + `<div class="al"><p>Alerts are almost ready: the alerts server is still being set up.</p></div>`;
-    if(st === "blocked") return head + `<div class="al"><p>Notifications are blocked for this app. Turn them on in your phone's Settings (Notifications → Target Board), then come back.</p></div>`;
+    if(st === "blocked") return head + `<div class="al"><p>Notifications are blocked for this app. Turn them on in your phone's Settings (Notifications → Stormline), then come back.</p></div>`;
     const where = spot ? `for <b>${esc(spot)}</b>` : "once you set your spot";
     const stale = st === "on" && serverAge != null && serverAge > 15 ? `<p class="w warn">The alerts server last checked for warnings ${serverAge} minutes ago, so alerts may be late. Keep a second way to get warnings (weather radio or TV).</p>` : "";
     return head + `<div class="al">${st === "on" ? `<p>Alerts are on. Choose where and what below.</p>` : `<p>Get a notification ${where} when it matters, even with the app closed.</p>`}${stale}
@@ -3472,7 +3472,7 @@ $("fbBtn").addEventListener("click", () => {
     <p style="margin:12px 0 0;text-align:center"><a href="#" data-a="mail" style="color:#8fd0ff">Or email it instead</a></p></div>`;
   document.body.appendChild(el); const ta = el.querySelector("textarea"), msg = el.querySelector(".msg"), go = el.querySelector(".go"); ta.focus();
   el.addEventListener("click", async e => { const a = e.target.dataset?.a; if(a === "x" || e.target === el) return el.remove();
-    if(a === "mail"){ e.preventDefault(); location.href = "mailto:amoskorey8@gmail.com?subject=" + encodeURIComponent("Target Board feedback") + "&body=" + encodeURIComponent(ta.value.trim()); return; }
+    if(a === "mail"){ e.preventDefault(); location.href = "mailto:amoskorey8@gmail.com?subject=" + encodeURIComponent("Stormline feedback") + "&body=" + encodeURIComponent(ta.value.trim()); return; }
     if(a !== "send") return;
     const text = ta.value.trim(); if(text.length < 3){ msg.textContent = "Type a few words first."; return; }
     go.disabled = true; go.textContent = "Sending…"; msg.textContent = "";

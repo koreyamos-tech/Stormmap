@@ -2,7 +2,7 @@
 // Caching rules: the page itself is network-first (always the newest version when online, the saved copy when not);
 // app files and map libraries are served from cache and refreshed in the background. Weather data, radar and
 // map tiles are never cached here: they always come live.
-const VERSION = "tb-20261205s";
+const VERSION = "tb-20261205t";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "data/towns.json?v=1",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"];
@@ -52,8 +52,8 @@ self.addEventListener("fetch", e => {
 
 // ---------- alerts ----------
 self.addEventListener("push", e => {
-  let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Target Board", body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Target Board", {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Stormline", body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Stormline", {
     body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "icons/icon-192.png", badge: "icons/icon-192.png",
     requireInteraction: !!d.urgent, vibrate: d.urgent ? [300, 120, 300, 120, 600] : [200], data: { url: d.url || "./" }, timestamp: Date.now()
   }));

@@ -1,4 +1,4 @@
-# StormApp: Target Board (prototype)
+# Stormline (prototype)
 
 A one-page web app that ranks today's chase targets.
 
