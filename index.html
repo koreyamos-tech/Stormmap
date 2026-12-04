@@ -98,6 +98,7 @@ header .sm{display:none}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="rank-core.js"></script>
 <script>
 {
 // ---------- config ----------
@@ -343,138 +344,49 @@ async function loadMDs(){
     · <a href="${esc(m.spcurl)}" target="_blank" rel="noopener">Read</a></div>`).join("") : "No active discussions.";
 }
 
-// ---------- environment from HRRR ----------
-const HRLY = ["cape","convective_inhibition","dew_point_2m","wind_speed_10m","wind_direction_10m","wind_speed_850hPa","wind_direction_850hPa","wind_speed_500hPa","wind_direction_500hPa"];
-async function fetchEnv(points, onProg){
-  const out = [], size = 80;
-  let done = 0;
-  const chunks = [];
-  for(let i=0;i<points.length;i+=size) chunks.push(points.slice(i, i+size));
-  for(let i=0;i<chunks.length;i+=3){
-    const batch = await Promise.all(chunks.slice(i, i+3).map(async ch => {
-      const q = new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","),
-        hourly: HRLY.join(","), models:"gfs_hrrr", forecast_hours:"15", wind_speed_unit:"kn", timezone:"GMT"});
-      let js;
-      for(let a=0;;a++){ try { js = await getJSON(SRC.meteo + "?" + q); break; }
-        catch(e){ if(e.status !== 429 || a >= 3) throw e; $("tStatus").textContent = "Model server is busy. Retrying in 30 seconds…"; await sleep(30000); } }
-      if(!Array.isArray(js)) js = [js];
-      done += ch.length; onProg(done / points.length);
-      return js;
-    }));
-    batch.forEach(b => out.push(...b));
-  }
-  return out;
-}
-function evalHour(h, i){
-  const cape = h.cape[i], cin = Math.abs(h.convective_inhibition[i] ?? 0), td = h.dew_point_2m[i];
-  if([cape, td, h.wind_speed_10m[i], h.wind_speed_850hPa[i], h.wind_speed_500hPa[i]].some(v => v == null)) return null;
-  const s = uv(h.wind_speed_10m[i], h.wind_direction_10m[i]), m = uv(h.wind_speed_850hPa[i], h.wind_direction_850hPa[i]), u = uv(h.wind_speed_500hPa[i], h.wind_direction_500hPa[i]);
-  const dsh = Math.hypot(u[0]-s[0], u[1]-s[1]), lsh = Math.hypot(m[0]-s[0], m[1]-s[1]);
-  const tdF = td * 9/5 + 32;
-  const capeT = clamp(cape/1500, 0, 2), dshT = dsh < 20 ? 0 : clamp((dsh-10)/30, 0, 1.5), lshT = clamp(lsh/25, 0, 1.5);
-  const moistT = clamp((tdF-55)/10, 0, 1), cinT = cin > 200 ? 0.1 : cin > 100 ? 0.5 : cin > 50 ? 0.8 : 1;
-  const comp = capeT * dshT * (0.5 + 0.5*lshT) * moistT * cinT;
-  // Bunkers-style right mover: mean of sfc/850/500 wind + 15 kt right of the shear vector
-  const mean = [(s[0]+m[0]+u[0])/3, (s[1]+m[1]+u[1])/3], sv = [u[0]-s[0], u[1]-s[1]], sl = Math.hypot(...sv) || 1;
-  const rm = [mean[0] + 15*sv[1]/sl, mean[1] - 15*sv[0]/sl];
-  return {cape, cin, tdF, dsh, lsh, comp, env: 10*(1-Math.exp(-comp)), rmSpd: Math.hypot(...rm), rmDir: toward(rm[0], rm[1])};
-}
-
 // ---------- ranking ----------
-let running = false;
-// ---------- photography value ----------
-// Light (peak time vs sunset), structure visibility (cloud base / LCL), low cloud, haze, and how fast storms move.
-async function addPhoto(picks){
-  const q = new URLSearchParams({latitude: picks.map(p => p.lat.toFixed(2)).join(","), longitude: picks.map(p => p.lon.toFixed(2)).join(","),
-    hourly:"temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily:"sunset", models:"gfs_hrrr", past_days:"1", forecast_days:"2", timezone:"GMT"});
-  let js = await getJSON(SRC.meteo + "?" + q); if(!Array.isArray(js)) js = [js];
-  picks.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch(e){ console.error("photo", e); } });
+// Rankings are precomputed every 15 minutes by a GitHub Actions job (scripts/build-targets.mjs) and saved to data/targets.json.
+// The page shows those instantly and only scans the HRRR itself when they're stale or you tap Re-rank.
+const PRE_URL = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/main/data/targets.json";
+let running = false, pre = null, preReady = null;
+function refreshPre(){ preReady = getJSON(PRE_URL + "?t=" + Date.now()).then(j => pre = j).catch(() => pre = null); return preReady; }
+refreshPre();
+const hydrate = picks => picks.map(p => ({...p, time: new Date(p.time)}));
+const preFresh = () => pre && pre.picks && Date.now() - new Date(pre.generated).getTime() < 40*60*1000;
+function showNone(){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; }
+function showPre(){
+  if(pre.none) return showNone();
+  renderTargets(hydrate(pre.picks));
+  $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. Updates every 15 minutes; tap Re-rank for a fresh scan.`;
 }
-function photoScore(p, d){
-  const h = d.hourly, peak = p.time.getTime();
-  const k = h.time.findIndex(t => new Date(t + "Z").getTime() === peak); if(k < 0) return null;
-  const T = h.temperature_2m[k], Td = h.dew_point_2m[k], low = h.cloud_cover_low[k] ?? 0, vis = h.visibility[k];
-  const sunsets = (d.daily?.sunset || []).map(x => new Date(x + "Z"));
-  const ss = sunsets.sort((a, b) => Math.abs(a - peak) - Math.abs(b - peak))[0];
-  const mins = ss ? (ss - peak) / 60000 : 300;
-  const notes = []; let light, mode = "day";
-  if(mins >= 0 && mins <= 90){ light = 10; mode = "golden"; notes.push(`Golden-hour light: storms peak about ${Math.round(mins)} min before sunset (${fmtTime(ss)})`); }
-  else if(mins > 90 && mins <= 180){ light = 8; notes.push(`Late-day light, sunset at ${fmtTime(ss)}`); }
-  else if(mins > 180){ light = 6.5; notes.push("Midday light: flat and harsh, so go for structure over color"); }
-  else if(mins >= -45){ light = 8; mode = "blue"; notes.push(`Blue hour: just after sunset (${fmtTime(ss)}), so bring a tripod`); }
-  else { mode = "night"; light = clamp(p.cape / 400, 2, 9); notes.push(p.cape >= 1500 ? "After dark: strong instability means good lightning shots" : "After dark: expect limited lightning, so shoot only from a safe spot"); }
-  const lcl = 125 * (T - Td);
-  let struct;
-  if(lcl < 500){ struct = 3; notes.push(`Very low bases (~${Math.round(lcl)} m): rain-wrapped, hard to see`); }
-  else if(lcl < 900){ struct = 5.5; notes.push(`Low bases (~${Math.round(lcl)} m): good for tornadoes, but structure gets murky`); }
-  else if(lcl <= 1800){ struct = 9; notes.push(`Bases near ${Math.round(lcl)} m: structure should be visible and photogenic`); }
-  else if(lcl <= 2500){ struct = 7.5; notes.push(`High bases (~${Math.round(lcl)} m): stacked-plate structure likely, fewer tornadoes`); }
-  else { struct = 5; notes.push(`Very high bases (~${Math.round(lcl)} m): dusty outflow, not much to frame`); }
-  const clouds = clamp(10 - low / 11, 2, 10);
-  if(low >= 60) notes.push(`${Math.round(low)}% low cloud: scud and stratus may hide the storm`);
-  else if(low <= 20) notes.push("Clear low levels: open view to the storm");
-  const speed = p.rmSpd <= 20 ? 10 : p.rmSpd <= 30 ? 8 : p.rmSpd <= 40 ? 6 : 4;
-  if(p.rmSpd > 35) notes.push(`Fast storms (${Math.round(p.rmSpd)} kt): little time to set up a shot`);
-  const haze = vis != null && vis < 5000 ? 1.5 : 0;
-  if(haze) notes.push(`Hazy (${(vis/1609).toFixed(1)} mi visibility)`);
-  const w = mode === "night" ? [0.55, 0.15, 0.15, 0.15] : [0.35, 0.3, 0.2, 0.15];
-  const score = clamp(w[0]*light + w[1]*struct + w[2]*clouds + w[3]*speed - haze, 0, 10);
-  const tag = mode === "golden" ? "golden hour" : mode === "blue" ? "blue hour" : mode === "night" ? "lightning" : lcl >= 900 && lcl <= 2500 ? "structure" : "daylight";
-  return {score, notes, tag};
-}
-function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank3") || "null"); if(!c) return null; c.picks.forEach(p => p.time = new Date(p.time)); return c; } catch { return null; } }
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank4") || "null"); if(!c) return null; c.picks = hydrate(c.picks); return c; } catch { return null; } }
 async function rankTargets(force){
   if(running || !cat) return;
-  const c = !force && loadCache();
-  if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.picks.length){
-    renderTargets(c.picks);
-    $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh run.`;
-    return;
+  if(!force){
+    await preReady;
+    if(preFresh() && (!pre.issue || new Date(pre.issue).getTime() === lastIssue)) return showPre();
+    const c = loadCache();
+    if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.picks.length){
+      renderTargets(c.picks);
+      $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh scan.`;
+      return;
+    }
   }
   running = true; $("runBtn").disabled = true;
   const prog = $("tProg"); prog.style.width = "0";
   try {
-    let pool = cat.features.filter(f => f.properties.DN >= 4);
-    if(!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
-    if(!pool.length){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; return; }
-    const b = bbox(pool);
-    let step = 0.5, pts = [];
-    do { pts = [];
-      for(let lat=b[1]; lat<=b[3]; lat+=step) for(let lon=b[0]; lon<=b[2]; lon+=step){ const s = spcAt(lon, lat); if(s.dn >= 3) pts.push({lat, lon, ...s}); }
-      step += 0.25;
-    } while(pts.length > 320);
-    $("tStatus").textContent = `Scanning ${pts.length} grid points with the HRRR…`;
-    const env = await fetchEnv(pts, f => prog.style.width = (f*85) + "%");
-    const watchTor = watches.filter(w => w.properties.type === "TOR");
-    const scored = pts.map((p, i) => {
-      const h = env[i]?.hourly; if(!h) return null;
-      let best = null;
-      const hourStart = Date.now() - (Date.now() % 3600000);
-      h.time.forEach((t, k) => { if(new Date(t + "Z").getTime() < hourStart) return; const e = evalHour(h, k); if(e && (!best || e.comp > best.comp)) best = {...e, time: new Date(t + "Z")}; });
-      if(!best) return null;
-      const torBonus = p.tp >= 15 ? 3 : p.tp >= 10 ? 2 : p.tp >= 5 ? 1 : p.tp >= 2 ? 0.5 : 0;
-      const spc = Math.min(10, (CAT_SCORE[p.dn] || 0) + torBonus + (p.sig ? 1 : 0));
-      const inTorWatch = watchTor.some(w => inGeom(p.lon, p.lat, w.geometry));
-      const score = clamp(0.5*spc + 0.5*best.env + (inTorWatch ? 0.5 : 0), 0, 10);
-      return {...p, ...best, spc, inTorWatch, score};
-    }).filter(Boolean).sort((a, b) => b.score - a.score);
-    // pick top 5, at least 120 km apart
-    const picks = [];
-    for(const s of scored){ if(picks.length >= 5) break; if(picks.every(p => kmBetween([p.lat,p.lon],[s.lat,s.lon]) > 120)) picks.push(s); }
-    await Promise.all(picks.map(async p => {
-      try { const g = await getJSON(`${SRC.geo}?latitude=${p.lat.toFixed(3)}&longitude=${p.lon.toFixed(3)}&localityLanguage=en`);
-        p.place = `${g.city || g.locality || "Near " + p.lat.toFixed(1) + ", " + p.lon.toFixed(1)}, ${(g.principalSubdivisionCode || "").replace("US-", "")}`; }
-      catch { p.place = `${p.lat.toFixed(2)}, ${p.lon.toFixed(2)}`; }
-    }));
-    try { await addPhoto(picks); } catch(e){ console.error("photo", e); }
+    const res = await RankCore.computeTargets({cat, torn, watches, getJSON, onStatus: t => $("tStatus").textContent = t, onProg: f => prog.style.width = (f*85) + "%"});
     prog.style.width = "100%";
+    if(res.none) return showNone();
+    const picks = hydrate(res.picks);
     renderTargets(picks);
-    try { localStorage.setItem("tb-rank3", JSON.stringify({issue:lastIssue, at:Date.now(), picks})); } catch {}
-    $("tStatus").textContent = `Ranked ${scored.length} points at ${fmtTime(new Date())}. Peak hours from the next 15 hours of HRRR.`;
+    try { localStorage.setItem("tb-rank4", JSON.stringify({issue:lastIssue, at:Date.now(), picks:res.picks})); } catch {}
+    $("tStatus").textContent = `Ranked ${res.scanned} points at ${fmtTime(new Date())}. Peak hours from the next ${RankCore.HOURS} hours of HRRR.`;
   } catch(e){
     $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
   } finally { running = false; $("runBtn").disabled = false; }
 }
+const fmtNote = t => t.replace(/\{t:([^}]+)\}/g, (_, iso) => fmtTime(new Date(iso)));
 function color(s){ return s >= 7.5 ? "#ff4fa3" : s >= 5.5 ? "#a98bff" : s >= 3.5 ? "#4fb3ff" : "#5fd3c9"; }
 function reasons(t){
   const r = [], w = [];
@@ -500,7 +412,7 @@ function renderTargets(list){
       <div class="score" style="background:${color(t.score)}22;color:${color(t.score)}">${t.score.toFixed(1)}<small>#${i+1}</small></div>
       <div><h3>${esc(t.place)}</h3><div class="meta">${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}${dist}</div>
       <ul>${r.map(x => `<li>${esc(x)}</li>`).join("")}${w.map(x => `<li class="warn">${esc(x)}</li>`).join("")}</ul>
-      ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+      ${t.photo ? `<h4>Photography ${t.photo.score.toFixed(1)} / 10 · ${esc(t.photo.tag)}</h4><ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>` : ""}
       <div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div></div></div>`; }).join("");
   list.forEach((t, i) => {
     L.marker([t.lat, t.lon], {icon: L.divIcon({className:"", html:`<div class="pin" style="background:${color(t.score)};box-shadow:0 0 0 2px ${color(t.score)}">${i+1}</div>`, iconSize:[28,28], iconAnchor:[14,14]})})
@@ -516,7 +428,7 @@ function renderTargets(list){
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
       document.querySelectorAll(".tgt").forEach((x, k) => x.classList.toggle("on", k === i));
-      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${reasons(t).r.slice(1).map(esc).join("<br>")}${t.photo ? `<br><b style="color:#8fd0ff">Photo ${t.photo.score.toFixed(1)}</b>: ${esc(t.photo.notes[0])}` : ""}`).openOn(map); };
+      map.flyTo([t.lat, t.lon], 8); L.popup().setLatLng([t.lat, t.lon]).setContent(`<b>#${i+1} ${esc(t.place)}</b><br>${reasons(t).r.slice(1).map(esc).join("<br>")}${t.photo ? `<br><b style="color:#8fd0ff">Photo ${t.photo.score.toFixed(1)}</b>: ${esc(fmtNote(t.photo.notes[0]))}` : ""}`).openOn(map); };
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
 }
 let lastPicks = [];
@@ -528,18 +440,19 @@ async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "
 let lastIssue = null;
 async function boot(){
   refreshRadar();
-  const o = await safe(loadOutlook, "tStatus");
-  await Promise.all([slow(), fast()]);
+  preReady.then(() => { if(preFresh() && !lastPicks.length) showPre(); });
+  const [o] = await Promise.all([safe(loadOutlook, "tStatus"), safe(loadWatches, "watches")]);
   if(o){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${o.issued ? fmtTime(o.issued) : "?"} · top risk: ${CAT[o.top]?.n || "none"}`; }
   rankTargets();
+  fast(); safe(loadMDs, "mds");
 }
 boot();
 setPlay(true);
 setInterval(fast, 2*60*1000);
 setInterval(refreshRadar, 5*60*1000);
 setInterval(slow, 10*60*1000);
-setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(true); } }, 15*60*1000);
-setInterval(() => rankTargets(true), 60*60*1000);
+setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(); } }, 15*60*1000);
+setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));
 $("locBtn").addEventListener("click", () => {
   if(!navigator.geolocation){ $("locBtn").textContent = "No location"; return; }
