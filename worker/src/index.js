@@ -3,7 +3,7 @@
 // Phones sign up from the app with their spot and the alerts they want. Every 2 minutes this checks each spot for:
 //   - NWS warnings and watches (tornado, severe thunderstorm, flash flood)                      [Beginner, on by default]
 //   - a strong storm heading for the spot (NEXRAD storm tracking), with an arrival time           [Beginner, on by default]
-//   - high-chance couplets (30%+) or a TVS within 60 miles (from the app's own couplet log)       [Advanced, opt-in]
+//   - high-chance couplets (3/10+) or a TVS within 60 miles (from the app's own couplet log)       [Advanced, opt-in]
 // and every 15 minutes for SPC upgrades at the spot (today, tomorrow, day 3)                      [Advanced, opt-in]
 // Each alert goes out once per phone. Phones that uninstall or block notifications are dropped automatically.
 //
@@ -82,14 +82,14 @@ export function approachAlerts(cells, sub, now = Date.now()) {
   return out.slice(0, 1);
 }
 
-// Advanced: couplets the app logged with a 30%+ tornado chance (last seen within 12 min), or a TVS, within 60 miles.
+// Advanced: couplets the app logged with a 3/10+ tornado chance (last seen within 12 min), or a TVS, within 60 miles.
 export function coupletAlerts(couplets, cells, sub, now = Date.now()) {
   if (!(sub.prefs || {}).couplets) return [];
   const out = [];
   for (const tr of couplets?.recent || []) {
     if (tr.pmax < 0.3 || now - Date.parse(tr.last) > 12 * 60e3) continue;
     const d = km(sub.spot, [tr.lat, tr.lon]); if (d > 97) continue;
-    out.push({ key: `c:${tr.id}`, urgent: false, ttl: 1200, title: `Couplet: ~${Math.round(tr.pmax * 100)}% tornado chance`,
+    out.push({ key: `c:${tr.id}`, urgent: false, ttl: 1200, title: `Couplet: ~${Math.round(tr.pmax * 100) / 10}/10 tornado chance`,
       body: `Near ${tr.place}, ${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [tr.lat, tr.lon]))} of your spot. ${tr.vrotMax} kt rotation.` });
   }
   for (const c of cells) {

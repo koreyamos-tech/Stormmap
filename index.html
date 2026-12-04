@@ -450,6 +450,8 @@ function kmBetween(a, b){
 // wind speed/dir(from) → u,v (kt)
 const uv = (s, d) => [-s*Math.sin(d*Math.PI/180), -s*Math.cos(d*Math.PI/180)];
 const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+// Odds shown out of 10, like the scores: 5% -> "0.5/10", 30% -> "3/10", under 0.5% -> "<0.1/10".
+const o10 = pct => { const x = Math.round(+pct || 0) / 10; return (x < 0.1 ? "<0.1" : String(x)) + "/10"; };
 const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)%360/22.5)%16];
 
 // ---------- map ----------
@@ -717,9 +719,9 @@ async function scanVelocity(site, ts){
       const tight = f.dist <= 3.3, mi = Math.max(1, Math.round(f.dist * 0.621));
       const pc = Math.round(f.p * 100);
       title = pc >= 50 ? "High tornado chance" : pc >= 30 ? "Tornado possible" : pc >= 15 ? "Rotation, low tornado chance" : "Rotation, tornado unlikely";
-      f.pill = `~${pc}%`;
+      f.pill = `~${o10(pc)}`;
       why = `Cyclonic couplet: ${vBin(-f.inV)} inbound next to ${vBin(f.outV)} outbound, about ${mi} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity (${tight ? "tight" : "broad"}). ` +
-        `In SPC's records of thousands of similar radar circulations, roughly ${Math.max(1, Math.round(f.p * 10))} in 10 like this produced a tornado. ` + beam + warnTxt + ctx +
+        `In SPC's records of thousands of similar radar circulations, roughly ${o10(pc).replace("/10", "")} out of every 10 like this produced a tornado. ` + beam + warnTxt + ctx +
         (f.lop ? " Low confidence: one side is much stronger than the other, which can be a data error. Check that it holds for a few scans." : "");
       if(f.lop) title = "Possible " + title.toLowerCase();
     } else if(f.kind === "anticyclonic"){
@@ -792,7 +794,7 @@ L.control.layers(null, {
 }, {collapsed:true}).addTo(map);
 const legend = L.control({position:"topright"});
 legend.onAdd = () => { const d = L.DomUtil.create("details","legend"); L.DomEvent.disableClickPropagation(d);
-  d.innerHTML = '<summary>Key</summary>' + '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i><span class="lgT">SPC tornado risk (darker = higher %)</span><br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch<br><i style="background:#ffb020;border-radius:50%"></i>Meso &nbsp;<i style="background:#ff2d55"></i>TVS &nbsp;<i style="background:#fff;border-radius:50%"></i>Strong cell (tap to intercept)';
+  d.innerHTML = '<summary>Key</summary>' + '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i><span class="lgT">SPC tornado risk (darker = higher odds)</span><br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch<br><i style="background:#ffb020;border-radius:50%"></i>Meso &nbsp;<i style="background:#ff2d55"></i>TVS &nbsp;<i style="background:#fff;border-radius:50%"></i>Strong cell (tap to intercept)';
   return d; };
 legend.addTo(map);
 
@@ -836,7 +838,7 @@ async function loadOutlook(){
   lyr.cat.clearLayers().addData(cat);
   lyr.torn.clearLayers().addData(torn || prob);
   lyr.cat.bringToBack();
-  const lg = document.querySelector(".legend .lgT"); if(lg) lg.textContent = torn ? "SPC tornado risk (darker = higher %)" : "SPC Day 3 any-severe risk (no tornado lines)";
+  const lg = document.querySelector(".legend .lgT"); if(lg) lg.textContent = torn ? "SPC tornado risk (darker = higher odds)" : "SPC Day 3 any-severe risk (no tornado lines)";
   drawDays();
   return o;
 }
@@ -984,8 +986,8 @@ function color(s){ return s >= 7.5 ? "#ff4fa3" : s >= 5.5 ? "#a98bff" : s >= 3.5
 function reasons(t){
   const r = [], w = [];
   const catN = CAT[t.dn]?.n || "no";
-  if(t.tpEst) r.push(`SPC Day 3 ${catN} risk, ${t.sevP || 0}% chance of any severe weather${t.sig ? " (hatched, significant severe possible)" : ""}`);
-  else r.push(`SPC ${catN} risk` + (t.tp ? `, ${t.tp}% tornado odds${t.sig ? " (hatched, strong tornadoes possible)" : ""}` : ", no tornado probabilities here"));
+  if(t.tpEst) r.push(`SPC Day 3 ${catN} risk, ${o10(t.sevP || 0)} chance of any severe weather${t.sig ? " (hatched, significant severe possible)" : ""}`);
+  else r.push(`SPC ${catN} risk` + (t.tp ? `, ${o10(t.tp)} tornado odds${t.sig ? " (hatched, strong tornadoes possible)" : ""}` : ", no tornado probabilities here"));
   const h = t.hodo;
   const M = t.src === "gfs" ? "GFS" : "HRRR";
   r.push(h ? `${M} peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${h.shr6} kt 0–6 km shear, ${h.srh1} m²/s² 0–1 km SRH, ${Math.round(t.tdF)}°F dewpoints`
@@ -1060,11 +1062,11 @@ function torBlock(t){
   const bar = [["Weak EF0–1", o.weak, "#4fb3ff"], ["Strong EF2–3", o.strong, "#a98bff"], ["Violent EF4–5", o.violent, "#ff4fa3"]];
   const most = o.weak >= 60 ? "Most likely weak and short-lived (EF0–1), usually narrow" : o.weak >= 45 ? "Weak is still most likely, but a strong tornado is a real chance" : "Strong tornadoes are about as likely as weak ones here";
   return `<h4>Tornado odds (my estimate)</h4><div class="tor">
-    <div class="torTop"><div><b>${o.any < 1 ? "<1" : Math.round(o.any)}%</b><span>any tornado within 25 mi</span></div><div><b>${o.sig2 < 1 ? "<1" : Math.round(o.sig2)}%</b><span>EF2+ within 25 mi</span></div><div><b>${o.stp.toFixed(1)}</b><span>STP at peak</span></div></div>
+    <div class="torTop"><div><b>${o10(o.any)}</b><span>any tornado within 25 mi</span></div><div><b>${o10(o.sig2)}</b><span>EF2+ within 25 mi</span></div><div><b>${o.stp.toFixed(1)}</b><span>STP at peak</span></div></div>
     <p class="torQ">If one touches down, how strong:</p>
     <div class="torBar">${bar.map(([n, v, c]) => `<i style="width:${Math.max(v, 1.5)}%;background:${c}"></i>`).join("")}</div>
-    <div class="torKey">${bar.map(([n, v, c]) => `<span><i style="background:${c}"></i>${n} <b>${v < 1 ? "<1" : Math.round(v)}%</b></span>`).join("")}</div>
-    <p class="torNote">${esc(most)}. Built from ${t.tpEst ? `SPC's Day 3 ${t.sevP}% any-severe area (Day 3 has no tornado lines, so I start from about a fifth of it, ~${t.tp || "under 1"}%)` : `SPC's ${t.tp || "under 2"}% tornado odds`}${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : curDay === 1 ? "no radar yet" : "no radar (future day)"}. My estimate, not an official forecast.</p></div>`;
+    <div class="torKey">${bar.map(([n, v, c]) => `<span><i style="background:${c}"></i>${n} <b>${o10(v)}</b></span>`).join("")}</div>
+    <p class="torNote">${esc(most)}. Built from ${t.tpEst ? `SPC's Day 3 ${o10(t.sevP)} any-severe area (Day 3 has no tornado lines, so I start from about a fifth of it, ~${t.tp ? o10(t.tp) : "under " + o10(1)})` : `SPC's ${t.tp ? o10(t.tp) : "under " + o10(2)} tornado odds`}${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : curDay === 1 ? "no radar yet" : "no radar (future day)"}. My estimate, not an official forecast.</p></div>`;
 }
 // Rank mode: overall (65% chase + 35% photo), chase only, or photo only.
 let rankMode = (() => { try { return localStorage.getItem("tb-mode") || "overall"; } catch { return "overall"; } })();
@@ -1104,7 +1106,7 @@ function stablePick(cands){
 }
 // Collapsible card section: tap the row to open; the row shows the headline number.
 const sx = (id, title, value, inner) => inner ? `<details class="sx" data-s="${id}"><summary>${title}<b>${value}</b></summary>${inner.replace(/^\s*<h4>[\s\S]*?<\/h4>/, "")}</details>` : "";
-const pctTxt = v => v < 1 ? "<1%" : Math.round(v) + "%";
+const pctTxt = v => o10(v);
 let fittedDay = null;
 function renderTargets(cands, keepView){
   lastCands = cands;
@@ -1197,7 +1199,7 @@ function drawCells(){
     if(!detail && !major) continue;
     if(c.sknt > 0 && (detail || c.tvs)){ const d = toDir(c) * Math.PI / 180, km = c.sknt * 1.852 * 0.5; // 30 minutes ahead
       L.polyline([[c.lat, c.lon], offsetKm(c.lat, c.lon, km * Math.cos(d), km * Math.sin(d))], {color: c.tvs ? "#ff2d55" : c.meso ? "#ffb020" : "#e6eeff", weight: 2, opacity: .85, dashArray: "4 4", interactive: false}).addTo(cellLyr); }
-    const tags = [c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${c.mesoN})</span>` : "", c.max_size > 0 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${c.posh}%</span>` : ""].join("");
+    const tags = [c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${c.mesoN})</span>` : "", c.max_size > 0 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${o10(c.posh)}</span>` : ""].join("");
     L.marker([c.lat, c.lon], {icon: cellIcon(c), zIndexOffset: c.tvs ? 900 : c.meso ? 600 : 0})
       .bindPopup(`<div class="cellPop"><b>Storm ${esc(c.storm_id)} · K${esc(c.nexrad)}</b><br>${c.max_dbz} dBZ · tops ${Math.round(c.top)}k ft${c.sknt ? ` · moving ${dirName(toDir(c))} at ${c.sknt} kt` : " · nearly stationary"}<div class="tags">${tags}</div>
         <small>Scan ${fmtTime(new Date(c.valid))}</small><button type="button" data-cell="${esc(c.nexrad + c.storm_id)}">Plan intercept</button></div>`).addTo(cellLyr);
@@ -1318,12 +1320,13 @@ async function loadCouplets(){
     html += `<p>When the app gave a couplet a tornado chance in each range, here's how often a tornado actually followed. The shaded band is the range we gave; the pink mark is what happened. Marks inside their bands mean the chances are honest.</p><div class="cal">` +
       S.buckets.map(b => { const [lo, hi] = b.label.replace("%+", "–100%").replace("%", "").split("–").map(Number);
         const rate = b.n ? b.hits / b.n : null;
-        return `<div class="row"><span>${b.label}</span><span class="bar"><i style="left:${lo}%;width:${(hi || 100) - lo}%"></i>${rate != null ? `<b style="left:${Math.min(99, Math.max(1, rate * 100))}%"></b>` : ""}</span><span class="n">${b.n ? `${b.hits} of ${b.n} (${Math.round(rate * 100)}%)` : "no data yet"}</span></div>`; }).join("") +
+        const lab = b.label.replace(/(\d+)/g, m => String(+m / 10)).replace("%+", "/10+").replace("%", "/10");
+        return `<div class="row"><span>${lab}</span><span class="bar"><i style="left:${lo}%;width:${(hi || 100) - lo}%"></i>${rate != null ? `<b style="left:${Math.min(99, Math.max(1, rate * 100))}%"></b>` : ""}</span><span class="n">${b.n ? `${b.hits} of ${b.n} (${o10(rate * 100)})` : "no data yet"}</span></div>`; }).join("") +
       `</div><p>${S.checked} couplet${S.checked === 1 ? "" : "s"} checked since ${started}, ${S.hits} with a tornado. Small samples swing a lot, so give it a few storm days.</p>`;
   }
   const res = t => !t.checked ? '<span class="r wait">waiting</span>' : t.hit ? '<span class="r tor">Tornado</span>' : `<span class="r miss">No tornado${t.nearTorMi != null ? ` · nearest ${t.nearTorMi} mi` : ""}</span>`;
   for(const t of (sc.recent || []).slice(0, 8))
-    html += `<div class="sc-row"><span class="d">${new Date(t.first).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span><span class="p">~${Math.round(t.pmax * 100)}% · ${esc(t.place)}<br><small>${t.vrotMax} kt Vrot · ${t.sightings} scan${t.sightings === 1 ? "" : "s"}</small></span>${res(t)}</div>`;
+    html += `<div class="sc-row"><span class="d">${new Date(t.first).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span><span class="p">~${o10(t.pmax * 100)} · ${esc(t.place)}<br><small>${t.vrotMax} kt Vrot · ${t.sightings} scan${t.sightings === 1 ? "" : "s"}</small></span>${res(t)}</div>`;
   el.className = ""; el.innerHTML = html;
   setSum("cscore", S.checked ? `${S.hits} of ${S.checked} hit` : `${S.tracks || 0} logged`);
 }
@@ -1449,8 +1452,8 @@ async function renderHome(moved){
     const name = d === 1 ? (new Date().getHours() >= 17 ? "Tonight" : "Today") : d === 2 ? "Tomorrow" : new Date(o.valid.getTime() + 6*3600e3).toLocaleDateString([], {weekday: "long"});
     const ch = [];
     if(d < 3){ const t = probAt(o.torn, lat, lon), h = probAt(ex.hail, lat, lon), w = probAt(ex.wind, lat, lon);
-      if(lv >= 3) ch.push(`Tornado ${t.v ? t.v + "%" : "under 2%"}`, `Large hail ${h.v ? h.v + "%" : "under 5%"}`, `Damaging wind ${w.v ? w.v + "%" : "under 5%"}`); }
-    else { const sv = probAt(o.prob, lat, lon); if(lv >= 3) ch.push(`Any severe storm ${sv.v ? sv.v + "%" : "under 5%"}`); }
+      if(lv >= 3) ch.push(`Tornado ${t.v ? o10(t.v) : "under " + o10(2)}`, `Large hail ${h.v ? o10(h.v) : "under " + o10(5)}`, `Damaging wind ${w.v ? o10(w.v) : "under " + o10(5)}`); }
+    else { const sv = probAt(o.prob, lat, lon); if(lv >= 3) ch.push(`Any severe storm ${sv.v ? o10(sv.v) : "under " + o10(5)}`); }
     const w0 = o.valid.getTime(), w1 = w0 + 24*3600e3, hrs = hours.filter(([t]) => t >= w0 && t < w1).map(([t]) => t);
     const when = hrs.length ? `Thunderstorms most likely ${hourTxt(hrs[0])}${hrs.length > 1 ? `–${hourTxt(hrs[hrs.length - 1] + 3600e3)}` : ""}.` : lv >= 2 ? "Timing isn't clear yet." : "";
     dayRows.push(`<details class="hm-day"${d === 1 ? " open" : ""}><summary><span class="lv" style="background:${L0[1]}">${esc(L0[0].split(" · ")[0])}</span><span><span class="d">${esc(name)}</span><br><span class="w">${esc(L0[0].includes("·") ? L0[0].split(" · ")[1] + " risk" : L0[0] === "None" ? "Nothing expected" : "Storms, not severe")}</span></span></summary>
@@ -1621,8 +1624,8 @@ async function renderHomeV2(moved){
     const name = d === 1 ? (tonight === "tonight" ? "Tonight" : "Today") : d === 2 ? "Tomorrow" : new Date(o.valid.getTime() + 6*3600e3).toLocaleDateString([], {weekday: "long"});
     const chips = [];
     if(d < 3 && lv >= 3){ const t = probAt(o.torn, lat, lon), h = probAt(ex.hail, lat, lon), w = probAt(ex.wind, lat, lon);
-      chips.push(`${ico("tornado")}Tornado ${t.v ? t.v + "%" : "<2%"}`, `${ico("hail")}Hail ${h.v ? h.v + "%" : "<5%"}`, `${ico("wind")}Wind ${w.v ? w.v + "%" : "<5%"}`); }
-    else if(lv >= 3){ const sv = probAt(o.prob, lat, lon); chips.push(`${ico("alert")}Any severe ${sv.v ? sv.v + "%" : "<5%"}`); }
+      chips.push(`${ico("tornado")}Tornado ${t.v ? o10(t.v) : "<" + o10(2)}`, `${ico("hail")}Hail ${h.v ? o10(h.v) : "<" + o10(5)}`, `${ico("wind")}Wind ${w.v ? o10(w.v) : "<" + o10(5)}`); }
+    else if(lv >= 3){ const sv = probAt(o.prob, lat, lon); chips.push(`${ico("alert")}Any severe ${sv.v ? o10(sv.v) : "<" + o10(5)}`); }
     const w0 = o.valid.getTime(), w1 = w0 + 24*3600e3, hr = hours.filter(([t]) => t >= w0 && t < w1).map(([t]) => t);
     const when = hr.length ? `Storms most likely ${hourTxt(hr[0])}${hr.length > 1 ? `–${hourTxt(hr[hr.length - 1] + 3600e3)}` : ""}` : "";
     cards.push(`<div class="dcard" style="--c:${col}"><div class="top"><span class="nm">${esc(name)}</span><span class="lvb">${n ? `${n} of 5 · ${esc(LEVELS[lv][0].split(" · ")[1])}` : lv === 2 ? "Storms" : "Quiet"}</span></div>
@@ -1689,7 +1692,7 @@ const ALERT_TYPES = [["warnings", "Warnings for your spot", "Tornado, severe thu
   ["watches", "Watches for your spot", "Tornado and severe thunderstorm watches.", true, false],
   ["approach", "Storm headed your way", "A strong storm will reach your spot within about 45 minutes.", true, false],
   ["upgrades", "SPC upgrades", "Today, tomorrow or day 3 raised to Slight risk or higher at your spot.", false, true],
-  ["couplets", "Couplets and TVS nearby", "A 30%+ tornado-chance couplet or a TVS within 60 miles.", false, true]];
+  ["couplets", "Couplets and TVS nearby", "A couplet with a 3/10 or higher tornado chance, or a TVS, within 60 miles.", false, true]];
 let alertPrefs = (() => { try { return JSON.parse(localStorage.getItem("tb-alert-prefs") || "null"); } catch { return null; } })() || Object.fromEntries(ALERT_TYPES.map(t => [t[0], t[3]]));
 let alertWorker; // undefined = not looked up yet, null = server not set up yet
 const alertsReady = getJSON(PRE_BASE + "data/alerts.json?t=" + Date.now()).then(j => alertWorker = j.worker || null).catch(() => alertWorker = null);
