@@ -237,6 +237,13 @@ body.v2 .tops{position:sticky;top:0;z-index:5;background:var(--panel);padding:6p
 .rcpt{padding:10px 0;border-top:1px solid var(--line)} .rcpt:first-of-type{border-top:0;padding-top:2px}
 .rcpt .q{font:700 18px/1.25 "Barlow Condensed",sans-serif;color:var(--ink)} .rcpt .q em{font-style:normal;color:#5fd3c9}
 .rcpt small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.hm-done{background:var(--card,#1b2330);border:1px solid var(--line);border-radius:16px;margin:12px 0;padding:0 16px}
+.hm-done>summary{list-style:none;cursor:pointer;padding:14px 0;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.hm-done>summary::-webkit-details-marker{display:none}.hm-done>summary::after{content:"▸";color:var(--mute)}.hm-done[open]>summary::after{content:"▾"}
+.hm-done .k{font:600 12px Barlow,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.hm-done .v{font-size:14.5px;line-height:1.4}.hm-done .v b{color:#5fd3c9}
+body .hm-done #hmReceipts .hm-card{background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0;margin:0 0 6px}
+.hm-done .grp{margin:6px 0 0;padding-left:0}body .hm-done>.sec{margin-left:0;margin-right:0}.hm-done>.sec:last-child{margin-bottom:14px}
 .racc{display:flex;align-items:center;gap:10px;margin:4px 0 8px} .racc b{font:700 34px/1 "Barlow Condensed",sans-serif;color:#5fd3c9} .racc span{font-size:13px;color:var(--mute);line-height:1.35}
 .rshare{min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px;margin-top:6px}
 .pathtip{background:#0f1729;border:1px solid #2f3f63;color:#eef3ff;font-weight:700;font-size:12px;box-shadow:none} .pathtip::before{display:none}
@@ -626,14 +633,17 @@ header .sm{display:none}
       <div id="hmRecap" class="v2-only"></div>
       <div id="hmOther" class="v2-only"></div>
       <div id="hmStorm"></div>
-      <div id="hmReceipts" class="v2-only"></div>
-      <div id="trHome"></div>
       <div class="hm-card" id="hmAlerts"></div>
       <div id="hmNow" class="v2-only"></div>
       <div id="hmHours" class="v2-only"></div>
       <div id="hmDays"></div>
       <div id="hmReports" class="v2-only"></div>
       <div id="hmReady" class="v2-only"></div>
+      <details id="hmDone" class="hm-done">
+        <summary><div><div class="k">How has the app done?</div><div class="v" id="hmDoneSum">Every prediction gets checked against what really happened. Tap for the receipts and grades.</div></div></summary>
+        <div id="hmReceipts" class="v2-only"></div>
+        <div id="trHome"></div>
+      </details>
       <div id="hmLearn"></div>
       <button type="button" class="fbGo" style="display:block;width:100%;margin:14px 0 6px;min-height:52px;border-radius:14px;border:1px solid #4fb3ff88;background:#4fb3ff1a;color:var(--ink);font-weight:700;font-size:15px;padding:8px 14px" onclick="document.getElementById('fbBtn').click()">Send feedback<small style="display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px">Tell me what's broken, confusing or missing. Please help me make this better.</small></button>
       <button type="button" class="modeSw" data-go="pro">Switch to Advanced mode<small>Targets, radar tools and couplets for chasers and photographers</small></button>
@@ -2395,12 +2405,11 @@ function renderReceipts(){
   if(!rows.length){ el.innerHTML = tj ? `<div class="hm-card"><h4>Receipts</h4><p class="w" style="margin:0;font-size:13px;color:var(--mute)">The app checks its own storm timers against the radar. The first results show up here after the next storms are graded.</p></div>` : ""; return; }
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
-  const rc = r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. ${r.actArrive ? `<em>It arrived ${esc(t(r.actArrive))}.</em>` : `<em style="color:#ff8a1f">It never arrived.</em>`}</div><small>${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}. "Arrived" = the first radar picture showing the storm (40+ dBZ) over that exact point.</small></div>`;
+  const rc = r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. ${r.actArrive ? `<em>It arrived ${esc(t(r.actArrive))}.</em>` : `<em style="color:#ff8a1f">It never arrived.</em>`}</div><small>${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${A.n ? `<div class="racc"><b>${Math.round(A.within10 / A.n * 100)}%</b><span>of storm arrival times landed within 10 minutes<br>(${A.within10} of ${A.n} graded, last 30 days)</span></div>` : ""}${bw}
     ${rows.slice(0, 3).map(rc).join("")}
     ${rows.length > 3 ? `<details class="hm-sx"><summary>Show all ${rows.length} receipts</summary><div>${rows.slice(3).map(rc).join("")}</div></details>` : ""}
-    <button type="button" class="spset" style="display:block;width:100%;margin:8px 0" onclick="const g=document.getElementById('trGrp');g.scrollIntoView({behavior:'smooth',block:'start'})">Jump to every grade: report cards, targets, couplets and timers</button>
     <details class="hm-sx"><summary>How these are graded</summary><div><ul>
       <li><b>Where:</b> one exact point, about 20 minutes ahead of a strong storm (50+ dBZ core, moving 15+ kt). The storm has to cross that point, not just pass nearby: the check looks at a strip about 5 miles wide along the storm's path.</li>
       <li><b>The prediction:</b> the arrival time the app's timer showed for that point at the moment it was made. It is saved then and never changed.</li>
@@ -2473,7 +2482,14 @@ function renderDaily(sc){
     ${r.lines.map(l => `<p>${esc(l)}</p>`).join("")}</details>`).join("") + how;
   setSum("daily", `${days[0].grade} on ${new Date(days[0].date + "T18:00:00Z").toLocaleDateString([], {weekday:"short"})}`);
 }
-const setSum = (id, txt) => { const e = $("sum-" + id); if(e) e.textContent = txt; };
+const setSum = (id, txt) => { const e = $("sum-" + id); if(e) e.textContent = txt; if(id === "yday" || id === "tscore" || id === "daily") updDone(); };
+// Beginner: one folded card holds the receipts and every grade, with the headline numbers on its cover.
+function updDone(){ const e = $("hmDoneSum"); if(!e) return; const A = timerStats?.arrive, g = (($("sum-yday")?.textContent || "").match(/grade ([A-F])/) || [])[1], parts = [];
+  if(A?.n) parts.push(`<b>${Math.round(A.within10 / A.n * 100)}%</b> of storm arrival times landed within 10 minutes`);
+  if(g) parts.push(`${parts.length ? "the" : "The"} latest storm day was graded <b>${g}</b>`);
+  e.innerHTML = parts.length ? `${parts.join(", and ")}. Tap for every receipt and grade.` : "Every prediction gets checked against what really happened. Tap for the receipts and grades."; }
+try { if(localStorage.getItem("tb-done") === "1") $("hmDone").open = true; } catch {}
+$("hmDone").addEventListener("toggle", e => { try { localStorage.setItem("tb-done", e.target.open ? "1" : "0"); } catch {} });
 const pct = x => Math.round(x * 100) + "%";
 
 // ---------- Beginner page ----------
