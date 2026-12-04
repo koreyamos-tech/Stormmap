@@ -759,7 +759,7 @@ async function loadCells(){
     // The same storm is often seen by two radars: keep the closer radar's view.
     const k = Math.round(lat * 20) + "," + Math.round(lon * 20), old = seen.get(k);
     if(old && old.range <= p.range) continue;
-    seen.set(k, {...p, lat, lon, meso, tvs}); }
+    seen.set(k, {...p, lat, lon, meso, mesoN: mN, tvs}); }
   cells = [...seen.values()];
   drawCells();
 }
@@ -775,7 +775,7 @@ function drawCells(){
   for(const c of cells){
     if(c.sknt > 0){ const d = toDir(c) * Math.PI / 180, km = c.sknt * 1.852 * 0.5; // 30 minutes ahead
       L.polyline([[c.lat, c.lon], offsetKm(c.lat, c.lon, km * Math.cos(d), km * Math.sin(d))], {color: c.tvs ? "#ff2d55" : c.meso ? "#ffb020" : "#e6eeff", weight: 2, opacity: .85, dashArray: "4 4", interactive: false}).addTo(cellLyr); }
-    const tags = [c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${esc(c.meso)})</span>` : "", c.max_size > 0 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${c.posh}%</span>` : ""].join("");
+    const tags = [c.tvs ? `<span class="t">TVS</span>` : "", c.meso ? `<span class="m">Meso (strength ${c.mesoN})</span>` : "", c.max_size > 0 ? `<span>Hail to ${c.max_size}"</span>` : "", c.posh ? `<span>Severe hail ${c.posh}%</span>` : ""].join("");
     L.marker([c.lat, c.lon], {icon: cellIcon(c), zIndexOffset: c.tvs ? 900 : c.meso ? 600 : 0})
       .bindPopup(`<div class="cellPop"><b>Storm ${esc(c.storm_id)} · K${esc(c.nexrad)}</b><br>${c.max_dbz} dBZ · tops ${Math.round(c.top)}k ft${c.sknt ? ` · moving ${dirName(toDir(c))} at ${c.sknt} kt` : " · nearly stationary"}<div class="tags">${tags}</div>
         <small>Scan ${fmtTime(new Date(c.valid))}</small><button type="button" data-cell="${esc(c.nexrad + c.storm_id)}">Plan intercept</button></div>`).addTo(cellLyr);
