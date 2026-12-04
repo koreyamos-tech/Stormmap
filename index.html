@@ -146,7 +146,7 @@ body.v2 .strip .s{max-width:290px;align-items:flex-start}body.v2 .strip b,body.v
 .cal .bar b{position:absolute;top:2px;bottom:2px;width:4px;margin-left:-2px;border-radius:2px;background:#ff4fa3}
 .cal .n{text-align:right;color:var(--mute);font-size:12px}
 /* --- page modes --- */
-body.view-home .pro-only, body.view-pro .home-only, body.view-photo .home-only, body:not(.view-photo) .photo-only{display:none!important}
+body.view-home .pro-only:not(.tr-sec), body.view-pro .home-only, body.view-photo .home-only, body:not(.view-photo) .photo-only{display:none!important}
 body.view-photo #cpFold, body.view-photo #vpanel, body.view-photo aside details.sec.fold:not(.photo-only), body.view-photo aside .grp:not(.photo-only), body.view-photo aside details.note, body.view-photo #modesTop, body.view-photo .modes, body.view-photo #locBtn + #runBtn{display:none!important}
 body.view-pro details.sx[data-s="photo"], body.view-pro .strip span.ph{display:none!important}
 @media(max-width:520px){body.v2 .views button{padding:6px 9px;font-size:13.5px}}
@@ -657,13 +657,13 @@ header .sm{display:none}
     <details class="sec fold pro-only"><summary><h2>Storm reports, last 6 hours</h2><span class="sum" id="sum-lsrs"></span></summary><div id="lsrs" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
-    <div class="grp pro-only">Track record</div>
-    <details class="sec fold pro-only"><summary><h2>Yesterday's storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only"><summary><h2>Timer track record</h2><span class="sum" id="sum-tscore"></span></summary><div id="tsMiss"></div><div id="tscore" class="empty">Loading…</div></details>
+    <div class="grp pro-only tr-sec" id="trGrp">Track record: every grade</div>
+    <details class="sec fold pro-only tr-sec"><summary><h2>Yesterday's storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>Timer track record</h2><span class="sum" id="sum-tscore"></span></summary><div id="tsMiss"></div><div id="tscore" class="empty">Loading…</div></details>
     <div class="grp pro-only">Settings</div>
     <details class="sec fold pro-only"><summary><h2>Alerts</h2><span class="sum" id="sum-alerts"></span></summary><div id="proAlerts"></div></details>
     <details class="note fold pro-only"><summary><h2>About the data</h2></summary>
@@ -2368,8 +2368,10 @@ async function loadTimers(){
   html += `<p class="scHow" style="margin-top:8px">What gets graded: up to 6 new storms per check and 24 at a time, picked strongest first (50+ dBZ cores moving 15+ kt), at a spot about 20 minutes ahead of each. Storms that never arrive count as misses.</p>`;
   const t = ms => ms ? new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "–";
   const diff = (a, b) => a && b ? ` (${a >= b ? "+" : "−"}${Math.round(Math.abs(a - b) / 60e3)} min)` : "";
-  for(const r of (tj.recent || []).slice(0, 8))
-    html += `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.status === "ok" ? '<span class="r tor">Graded</span>' : r.status === "noshow" ? '<span class="r miss">Fell apart</span>' : '<span class="r wait">Partial</span>'}</div>`;
+  // Every graded timer is listed (newest first): the first 8 up front, the rest behind one tap.
+  const recT = tj.recent || [], allT = [...recT, ...(tj.done || []).slice(0, Math.max(0, (tj.done || []).length - recT.length)).reverse()].filter(r => r.actArrive || r.status === "noshow"), rowT = r => `<div class="sc-row"><span class="d">${new Date(r.made).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</span><span class="p">${esc(r.place)}<br><small>Arrive: said ${t(r.predArrive)}, ${r.actArrive ? `came ${t(r.actArrive)}${diff(r.actArrive, r.predArrive)}` : "never came"}${r.predLeave ? ` · Pass: said ${t(r.predLeave)}${r.actLeave ? `, went ${t(r.actLeave)}${diff(r.actLeave, r.predLeave)}` : ""}` : ""}</small></span>${r.status === "ok" ? '<span class="r tor">Graded</span>' : r.status === "noshow" ? '<span class="r miss">Fell apart</span>' : '<span class="r wait">Partial</span>'}</div>`;
+  html += allT.slice(0, 8).map(rowT).join("");
+  if(allT.length > 8) html += `<details class="hm-sx"><summary>Show all ${allT.length} graded timers</summary><div>${allT.slice(8).map(rowT).join("")}</div></details>`;
   el.className = ""; el.innerHTML = html;
   setSum("tscore", A.n ? `${pc(A.within10, A.n)} of arrivals within 10 min` : `${(tj.open || []).length} storms being watched`);
 }
@@ -2394,6 +2396,7 @@ function renderReceipts(){
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${A.n ? `<div class="racc"><b>${Math.round(A.within10 / A.n * 100)}%</b><span>of storm arrival times landed within 10 minutes<br>(${A.within10} of ${A.n} graded, last 30 days)</span></div>` : ""}${bw}
     ${rows.map(r => `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em>It arrived ${esc(t(r.actArrive))}.</em></div><small>${esc(off(r))} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}. "Arrived" = the first radar picture showing the storm (40+ dBZ) over that exact point.</small></div>`).join("")}
+    <button type="button" class="spset" style="display:block;width:100%;margin:8px 0" onclick="const g=document.getElementById('trGrp');g.scrollIntoView({behavior:'smooth',block:'start'})">See every grade: daily report cards, targets, couplets and all timers</button>
     <details class="hm-sx"><summary>How these are graded</summary><div><ul>
       <li><b>Where:</b> one exact point, about 20 minutes ahead of a strong storm (50+ dBZ core, moving 15+ kt). The storm has to cross that point, not just pass nearby: the check looks at a strip about 5 miles wide along the storm's path.</li>
       <li><b>The prediction:</b> the arrival time the app's timer showed for that point at the moment it was made. It is saved then and never changed.</li>
@@ -2440,7 +2443,7 @@ async function loadCouplets(){
       `</div><p>${S.checked} couplet${S.checked === 1 ? "" : "s"} checked since ${started}, ${S.hits} with a tornado. Small samples swing a lot, so give it a few storm days.</p>`;
   }
   const res = t => !t.checked ? '<span class="r wait">waiting</span>' : t.hit ? '<span class="r tor">Tornado</span>' : `<span class="r miss">No tornado${t.nearTorMi != null ? ` · nearest ${t.nearTorMi} mi` : ""}</span>`;
-  for(const t of (sc.recent || []).filter(t => t.pmax > (S.gradeMin ?? 0.5)).slice(0, 8))
+  for(const t of (sc.recent || []).filter(t => t.pmax > (S.gradeMin ?? 0.5)))
     html += `<div class="sc-row"><span class="d">${new Date(t.first).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span><span class="p">~${o10(t.pmax * 100)} · ${esc(t.place)}<br><small>${t.vrotMax} kt Vrot · ${t.sightings} scan${t.sightings === 1 ? "" : "s"}</small></span>${res(t)}</div>`;
   el.className = ""; el.innerHTML = html;
   setSum("cscore", S.checked ? `${S.checked} checked · ${S.hits} with a tornado` : `${S.tracks || 0} logged`);
