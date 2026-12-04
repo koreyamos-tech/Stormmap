@@ -80,7 +80,9 @@ export function fitCouplet(cp) {
   return { n: tr.length, hits: tr.filter(t => t.hit).length, need: 40, map, bins: bins.map(b => ({ label: `${Math.round(b.lo * 100)}–${Math.round(b.hi * 100)}%`, n: b.n, hits: b.hits, said: +b.avg.toFixed(3), now: +b.cal.toFixed(3) })),
     active: tr.length >= 40 && bins.some(b => Math.abs(b.cal - b.avg) >= 0.02) };
 }
-export function fitTimer(tm) {
+// was: the timer section of the last saved learn.json, so a correction that is already on only switches off when it stops
+// winning outright, and one that is off needs a clear margin to switch on. Otherwise a result near the line would flicker.
+export function fitTimer(tm, was = null) {
   const done = tm?.done || [], med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 1; };
   const one = (ratios, need) => { const r = ratios.filter(x => isFinite(x) && x > 0.3 && x < 3), n = r.length, f = clamp(1 + (med(r) - 1) * n / (n + 6), 0.6, 2.2); // misses were large on the first night, so corrections may be large too
     return { n, f: +f.toFixed(3), need, active: n >= need && Math.abs(f - 1) >= 0.02 }; };
@@ -88,15 +90,31 @@ export function fitTimer(tm) {
   const pas = done.filter(p => p.actLeave && p.actArrive && (p.rawLeave ?? p.predLeave) && !p.gapLeave).map(p => { const d = (p.rawLeave ?? p.predLeave) - p.actArrive; return d > 3 * 60e3 ? (p.actLeave - p.actArrive) / d : NaN; });
   // arrive: for predictions made from storm-tracking motion alone (the alerts server); arrive2: for predictions that measured the closing speed (the app)
   const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
-  out.arrive2.bySpeed = fitBySpeed(done);
-  out.conf = fitConf(done);
+  out.arrive2.bySpeed = fitBySpeed(done, 0.9, !!was?.arrive2?.bySpeed?.active);
+  out.conf = fitConf(done, !!was?.conf?.active);
+  out.window = fitWindow(done, out.conf);
+  return out;
+}
+// Arrival windows for calls that aren't high confidence. For each level, how early and how late storms really came compared
+// with the countdown, as a share of the time that was left (the middle 70% of graded timers). The app shows that span as a
+// window, such as "4:15 to 4:40", in place of a single minute. Few graded timers at a level pull the window toward a default.
+export function fitWindow(done, conf) {
+  const DEF = { medium: [0.6, 1.3], low: [0.4, 1.4] }, m = conf && conf.active ? conf.map : null;
+  const cal = x => { if (!m || !m.length) return x; if (x <= m[0][0]) return m[0][1]; for (let i = 1; i < m.length; i++) if (x <= m[i][0]) { const a = m[i - 1], b = m[i]; return b[0] > a[0] ? a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) : b[1]; } return m[m.length - 1][1]; };
+  const lvl = q => q >= 0.72 ? "high" : q >= 0.55 ? "medium" : "low", out = {};
+  for (const L of ["medium", "low"]) {
+    const r = done.filter(p => p.actArrive && !p.gapArrive && (p.confRaw ?? p.confP) != null && p.predArrive - p.made > 4 * 60e3 && lvl(cal(p.confRaw ?? p.confP)) === L)
+      .map(p => (p.actArrive - p.made) / (p.predArrive - p.made)).sort((a, b) => a - b), n = r.length, w = n / (n + 10), q = f => r[Math.min(n - 1, Math.floor(f * n))];
+    const lo = n ? DEF[L][0] + (q(0.15) - DEF[L][0]) * w : DEF[L][0], hi = n ? DEF[L][1] + (q(0.85) - DEF[L][1]) * w : DEF[L][1];
+    out[L] = { n, r: [+clamp(lo, 0.2, 0.95).toFixed(2), +clamp(hi, 1.05, 2).toFixed(2)], active: n >= 12 };
+  }
   return out;
 }
 // Is the stated confidence honest? Each timer says how likely it is to land within 10 minutes. This compares what was said
 // with what happened (a storm that never arrived counts as a miss) and builds a map from the stated chance to the real one.
 // A higher stated chance never maps to a lower real one. The map only switches on if it scores better (Brier score) on
 // timers held back from the fit.
-export function fitConf(done) {
+export function fitConf(done, wasOn = false) {
   const rows = done.filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow") && (p.confRaw ?? p.confP) != null)
     .map(p => ({ made: p.made, x: p.confRaw ?? p.confP, y: p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3 ? 1 : 0 })).sort((a, b) => a.made - b.made);
   const EDG = [0, 0.62, 0.72, 0.76, 0.82, 0.88, 0.93, 1.01], M = 4;
@@ -112,14 +130,14 @@ export function fitConf(done) {
   if (rows.length < res.need) return res;
   let raw = 0, cal = 0; for (let k = 0; k < 4; k++) { const m = toMap(build(rows.filter((_, i) => i % 4 !== k))); for (const r of rows.filter((_, i) => i % 4 === k)) { raw += (r.x - r.y) ** 2; cal += (at(m, r.x) - r.y) ** 2; } }
   res.cv = { raw: +(raw / rows.length).toFixed(4), cal: +(cal / rows.length).toFixed(4) };
-  res.active = res.cv.cal <= res.cv.raw - 0.003 && res.bins.some(b => Math.abs(b.now - b.said) >= 0.05);
+  res.active = res.cv.cal <= res.cv.raw - (wasOn ? 0 : 0.003) && res.bins.some(b => Math.abs(b.now - b.said) >= 0.05);
   return res;
 }
 // A second-level correction for measured-speed timers. When the leading edge was measured closing slower than the storm's
 // tracked speed (ratio under 0.9), storms have been beating the countdown by much more than when the two speeds agree. So the
 // correction is split in two at that line. It only switches on if, on timers held back from the fit (4 rotating folds), the
 // split puts at least 2 points more timers within 5 minutes than the single correction does.
-export function fitBySpeed(done, CUT = 0.9) {
+export function fitBySpeed(done, CUT = 0.9, wasOn = false) {
   const med = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   const rows = done.filter(p => (p.m || 1) === 2 && p.actArrive && !p.gapArrive && p.obsKmh && p.mph).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made;
     return { made: p.made, lead, act: p.actArrive - p.made, r: (p.actArrive - p.made) / lead, oc: p.obsKmh / (p.mph * 1.609) }; }).filter(x => x.lead > 5 * 60e3 && x.r > 0.3 && x.r < 3).sort((a, b) => a.made - b.made);
@@ -130,12 +148,12 @@ export function fitBySpeed(done, CUT = 0.9) {
   let hitFlat = 0, hitSplit = 0; const in5 = (x, f) => Math.abs(x.act - x.lead * f) <= 5 * 60e3 ? 1 : 0;
   for (let k = 0; k < 4; k++) { const f = fit(rows.filter((_, i) => i % 4 !== k)); for (const x of rows.filter((_, i) => i % 4 === k)) { hitFlat += in5(x, f.flat); hitSplit += in5(x, x.oc < CUT ? f.slow : f.fast); } }
   res.cv = { flat: +(hitFlat / rows.length).toFixed(3), split: +(hitSplit / rows.length).toFixed(3) };
-  res.active = res.cv.split >= res.cv.flat + 0.02;
+  res.active = res.cv.split >= res.cv.flat + (wasOn ? 0 : 0.02);
   return res;
 }
 const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
-  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json")) };
+  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer) };
   const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive2.n >= out.timer.arrive2.need ? out.timer.arrive2 : out.timer.arrive, p = out.timer.pass;
   if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
     N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
@@ -155,6 +173,9 @@ export function updateLearn({ now = Date.now() } = {}) {
   if (cf) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`
     : cf.cv ? `Timer confidence: the stated confidence levels were checked against ${cf.n} graded timers and re-fitting them didn't score better on held-back timers, so they are unchanged.`
     : `Timer confidence: collecting (${cf.n} of ${cf.need} graded timers).`);
+  const wn = out.timer.window, wl = wn && ["low", "medium"].filter(L => wn[L].active);
+  if (wn) N.push(wl.length ? `Arrival windows: calls that aren't high confidence are shown as a window, not a single minute. From ${wl.map(L => `${wn[L].n} graded ${L}-confidence timers`).join(" and ")}, ${wl.map(L => `a ${L}-confidence storm has come anywhere from ${Math.round(wn[L].r[0] * 100)}% to ${Math.round(wn[L].r[1] * 100)}% of the countdown`).join("; ")}.`
+    : `Arrival windows: calls that aren't high confidence are shown as a window. Its width is a starting guess until enough of those timers are graded (${wn.low.n} low and ${wn.medium.n} medium so far, 12 needed).`);
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
   out.notes = N;

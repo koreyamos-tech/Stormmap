@@ -191,7 +191,13 @@
     if (C && C.active && C.map && C.map.length) { const m = C.map; let q = m[m.length - 1][1];
       if (p <= m[0][0]) q = m[0][1]; else for (let i = 1; i < m.length; i++) if (p <= m[i][0]) { const a = m[i - 1], b = m[i]; q = b[0] > a[0] ? a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]) : b[1]; break; }
       if (q < p - 0.08) why.push("calls like this have missed more than expected"); p = q; }
-    return { p: +p.toFixed(2), raw, level: p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low", why };
+    const level = p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low";
+    // Not high confidence: give a window, earliest to latest likely arrival, learned from how far off calls like this have been.
+    let window = null;
+    if (level !== "high" && !n.stalled && n.arrive > now) { const W = LEARN && LEARN.timer && LEARN.timer.window, fr = W && W[level] && W[level].r ? W[level].r : level === "medium" ? [0.6, 1.3] : [0.4, 1.4], left = n.arrive - now;
+      let a = now + left * fr[0], b = now + left * fr[1]; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
+      window = [Math.round(Math.max(now, a)), Math.round(b)]; }
+    return { p: +p.toFixed(2), raw, level, why, window };
   }
   // Biggest dangers of one storm, most serious first, as [rank, icon, text].
   // warn: the NWS warning for the spot (its parameters carry hail size, wind gust, tornado tag); ffw: flash flood warning.
