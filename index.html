@@ -228,6 +228,19 @@ body.v2 .tops{position:sticky;top:0;z-index:5;background:var(--panel);padding:6p
 .rshare{min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px;margin-top:6px}
 .pathtip{background:#0f1729;border:1px solid #2f3f63;color:#eef3ff;font-weight:700;font-size:12px;box-shadow:none} .pathtip::before{display:none}
 body.v2.view-home .install{display:none!important}
+.itip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:6px 6px 6px 12px;border:1px solid #2f3f63;border-radius:12px;background:#101a30;font-size:14px;color:var(--ink)}
+.itip .ico{width:18px;height:18px;color:#7aa2ff;flex:none} .itip span{flex:1;min-width:0}
+.itip button{min-height:40px;padding:4px 14px;border-radius:10px;border:1px solid var(--line);background:#16213a;color:var(--ink);font-weight:700;font-size:14px}
+.itip .itip-go{background:#7aa2ff;color:#081022;border:0} .itip .itip-x{padding:4px 12px;background:transparent;color:var(--mute)}
+.itip-steps{flex-basis:100%;font-size:13.5px;line-height:1.4;color:var(--mute);padding:2px 4px 4px 2px}
+#cpFlag:empty{display:none}
+.cflag{margin:8px 12px 0;background:var(--card);border:1px solid #ff8a1f88;border-left:5px solid var(--cc,#ff8a1f);border-radius:14px;overflow:hidden}
+.cflag img, .aoiItem .snapw img{display:block;width:100%;height:auto} .aoiItem .snapw img{border-radius:10px;margin:8px 0}
+.cft{padding:10px 12px 12px} .cft b{font-size:15px} .cft small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.cft .pt{display:inline-block;margin-right:6px;padding:1px 8px;border-radius:8px;background:#ff8a1f33;color:#ffb36b;font-weight:700;font-size:13px}
+.cft p{font-size:13.5px;line-height:1.42;margin:7px 0 8px;color:var(--ink)} .cft .row{display:flex;gap:8px}
+.cft button, .snapw button{min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px}
+.snapload{padding:34px 12px;text-align:center;color:var(--mute);font-size:13px;background:#0f1729}
 .modeSw small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:3px}
 #home .modeSw{width:100%;margin:16px 0 6px}
 body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
@@ -429,6 +442,7 @@ header .sm{display:none}
   <button id="runBtn" type="button" class="pro-only">Re-rank</button>
 </header>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
+<div id="cpFlag" class="pro-only"></div>
 
 <div class="install" id="install"><span id="installTxt"></span><span class="sp"></span><button type="button" id="installGo" hidden>Install</button><button type="button" id="installX" aria-label="Dismiss">✕</button></div>
 <div class="wrap">
@@ -821,7 +835,7 @@ async function scanVelocity(site, ts){
   if(vSite !== site.id) return;
   const towns = await townsReady;
   aoiMain.clearLayers(); aoiV.clearLayers();
-  if(!keep.length){ $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.<button type="button" class="vshow">Show velocity map</button>`;
+  if(!keep.length){ liveFlags = []; renderFlags(); $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.<button type="button" class="vshow">Show velocity map</button>`;
     $("vpanel").classList.add("calm"); $("aoiList").querySelector(".vshow").addEventListener("click", () => { $("vpanel").classList.add("show"); setTimeout(() => vmap.invalidateSize(), 60); }); setTimeout(() => vmap.invalidateSize(), 60); return; }
   if($("vpanel").classList.contains("calm")){ $("vpanel").classList.remove("calm"); setTimeout(() => vmap.invalidateSize(), 60); }
   const kmLL = (x, y) => [site.lat + y / 111.2, site.lon + x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
@@ -857,13 +871,96 @@ async function scanVelocity(site, ts){
     L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiV);
     if(f.kind === "cyclonic" && f.p >= 0.3) L.marker(ll, {icon: L.divIcon({className: "", html: `<div class="aoiMini"></div>`, iconSize: [20, 20], iconAnchor: [10, 10]}), zIndexOffset: 800})
       .bindPopup(`<b>${esc(title)}</b> (${f.pill} tornado)<br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiMain);
-    return {ll, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span>${f.pill ? `<span class="pt">${f.pill} tornado</span>` : ""}<b>${esc(title)}</b> · ${esc(pl.place)}<div class="why">${esc(why)}</div></div>`};
+    const snap = f.kind === "cyclonic" ? {site: site.id, lat: f.lat, lon: f.lon, pct: Math.round(f.p * 100), vrot: Math.round(f.vrot), ft, km: f.dist, place: pl.place, title, warn: w, when: fmtTime(new Date(ts)), why} : null;
+    return {ll, snap, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span>${f.pill ? `<span class="pt">${f.pill} tornado</span>` : ""}<b>${esc(title)}</b> · ${esc(pl.place)}${snap ? `<div class="snapw"></div>` : ""}<div class="why">${esc(why)}</div></div>`};
   });
   $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings.${coupletStats && coupletStats.checked >= 5 ? ` This app's own record so far: a tornado followed ${coupletStats.hits} of ${coupletStats.checked} couplets it flagged (see Couplet track record).` : ""} Confirm on the loop.</p>`;
-  $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", () => { const it = items[+el.dataset.n]; el.classList.toggle("open"); map.setView(it.ll, Math.max(map.getZoom(), 9)); }));
+  $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", e => { if(e.target.closest("button")) return; const it = items[+el.dataset.n]; el.classList.toggle("open");
+    if(el.classList.contains("open") && it.snap && V2) fillSnap(el.querySelector(".snapw"), it.snap); map.setView(it.ll, Math.max(map.getZoom(), 9)); }));
+  liveFlags = items.map(x => x.snap).filter(x => x && x.pct > 33);
+  if(V2){ const first = items.findIndex(x => x.snap && x.snap.pct > 33); if(first >= 0){ const el = $("aoiList").querySelector(`.aoiItem[data-n="${first}"]`); el.classList.add("open"); fillSnap(el.querySelector(".snapw"), items[first].snap); } }
+  renderFlags();
 }
 setInterval(() => updateVel(true), 2*60*1000);
 
+// ---------- couplet snapshots, RadarScope-style: reflectivity and velocity side by side, the couplet circled ----------
+// NOAA's super-res radar for a 20 x 20 mile box around the couplet, warning outlines, nearby towns, a 5 mi scale.
+const snapCache = new Map();
+const mercXY = (lat, lon) => [6378137 * lon * Math.PI / 180, 6378137 * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => rej(new Error("radar image")); i.src = src; });
+function coupletSnap(o){
+  const key = [o.site, o.lat.toFixed(3), o.lon.toFixed(3), Math.floor(Date.now() / 120e3)].join("|");
+  if(snapCache.has(key)) return snapCache.get(key);
+  const job = (async () => {
+    const og = "k" + o.site.toLowerCase(), N = 520, HALF_KM = 16, half = HALF_KM * 1000 / Math.cos(o.lat * Math.PI / 180), [cx, cy] = mercXY(o.lat, o.lon);
+    const bbox = [cx - half, cy - half, cx + half, cy + half].map(v => v.toFixed(1)).join(","), stamp = Math.floor(Date.now() / 120e3);
+    const url = layer => `https://opengeo.ncep.noaa.gov/geoserver/${og}/ows?service=WMS&version=1.1.1&request=GetMap&format=image/png&transparent=true&srs=EPSG:3857&width=${N}&height=${N}&layers=${og}_${layer}&styles=&bbox=${bbox}&_=${stamp}`;
+    const [ref, vel] = await Promise.all([loadImg(url("sr_bref")), loadImg(url("sr_bvel"))]);
+    const rc = document.createElement("canvas"); rc.width = rc.height = N; const rg = rc.getContext("2d", {willReadFrequently: true}); rg.drawImage(ref, 0, 0);
+    const id = rg.getImageData(0, 0, N, N), d = id.data; // reflectivity in the app's own colors
+    for(let i = 0; i < d.length; i += 4){ if(d[i + 3] < 16){ d[i + 3] = 0; continue; } const k = ogIndex(d[i], d[i + 1], d[i + 2]); if(k < 0){ d[i + 3] = 0; continue; } d[i] = PAL[k * 4]; d[i + 1] = PAL[k * 4 + 1]; d[i + 2] = PAL[k * 4 + 2]; d[i + 3] = PAL[k * 4 + 3]; }
+    rg.putImageData(id, 0, 0);
+    const towns = (await townsReady).towns || [], kLat = 111.2, kLon = 111.2 * Math.cos(o.lat * Math.PI / 180), picks = [];
+    for(const t of towns.filter(t => Math.abs(t[3] - o.lat) < 0.16 && Math.abs(t[4] - o.lon) < 0.2).map(t => [t, Math.hypot((t[3] - o.lat) * kLat, (t[4] - o.lon) * kLon)]).sort((a, b) => a[1] - b[1]))
+      if(picks.length < 6 && picks.every(q => Math.hypot((q[3] - t[0][3]) * kLat, (q[4] - t[0][4]) * kLon) > 6)) picks.push(t[0]);
+    const W = 1080, H = 740, Y = 128, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+    const col = o.pct >= 50 ? "#ff3b5c" : o.pct >= 34 ? "#ff8a1f" : "#ffd84d";
+    g.fillStyle = "#0b1020"; g.fillRect(0, 0, W, H); g.fillStyle = col; g.fillRect(0, 0, 12, 112);
+    g.fillStyle = "#eef3ff"; g.font = "700 48px 'Barlow Condensed', sans-serif"; g.fillText(`${o.title} · ~${o.pct}% tornado chance`, 32, 56);
+    g.fillStyle = "#94a3c4"; g.font = "500 27px Barlow, sans-serif"; g.fillText(`K${o.site} · ${o.when} · ${o.place}`, 32, 96);
+    const pane = (img, x, label) => {
+      const toPx = (la, lo) => { const [mx, my] = mercXY(la, lo); return [x + (mx - (cx - half)) / (2 * half) * N, Y + ((cy + half) - my) / (2 * half) * N]; };
+      g.save(); g.beginPath(); g.roundRect(x, Y, N, N, 16); g.clip(); g.fillStyle = "#121a2e"; g.fillRect(x, Y, N, N); g.drawImage(img, x, Y, N, N);
+      lyr.warn.eachLayer(l => { const f = l.feature; if(!f?.geometry) return; const rings = f.geometry.type === "Polygon" ? [f.geometry.coordinates[0]] : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates.map(q => q[0]) : [];
+        g.strokeStyle = f.properties.phenomena === "TO" ? "#ff3b5c" : "#ffd84d"; g.lineWidth = 4;
+        for(const r of rings){ g.beginPath(); r.forEach(([lo, la], j) => { const [px, py] = toPx(la, lo); j ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath(); g.stroke(); } });
+      g.font = "600 21px Barlow, sans-serif"; g.lineJoin = "round";
+      for(const t of picks){ const [px, py] = toPx(t[3], t[4]); g.fillStyle = "#eef3ff"; g.beginPath(); g.arc(px, py, 4.5, 0, 7); g.fill();
+        g.lineWidth = 5; g.strokeStyle = "#0b1020d0"; g.strokeText(t[0], px + 8, py - 7); g.fillText(t[0], px + 8, py - 7); }
+      const ppk = N / (2 * HALF_KM), r = Math.max(16, (o.km || 3) / 2 * ppk + 12);
+      g.strokeStyle = "#fff"; g.lineWidth = 3; g.setLineDash([9, 6]); g.beginPath(); g.arc(x + N / 2, Y + N / 2, r, 0, 7); g.stroke(); g.setLineDash([]);
+      const sb = 5 * 1.609 * ppk; g.fillStyle = "#eef3ff"; g.fillRect(x + 18, Y + N - 24, sb, 5); g.font = "700 19px Barlow, sans-serif"; g.fillText("5 mi", x + 18, Y + N - 34);
+      g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Barlow, sans-serif"; g.fillText(label, x + 25, Y + 38);
+      g.restore();
+    };
+    pane(rc, 14, "REFLECTIVITY"); pane(vel, W - 14 - N, "VELOCITY");
+    g.fillStyle = "#eef3ff"; g.font = "600 26px Barlow, sans-serif";
+    g.fillText(`Rotation ~${o.vrot} kt${o.ft ? ` · beam ~${Math.round(o.ft / 100) * 100} ft up` : ""} · ${o.warn === "TO" ? "inside a tornado warning" : o.warn === "SV" ? "inside a severe t-storm warning" : "no warning covers it"}`, 32, Y + N + 50);
+    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("TARGET BOARD", W - 32, Y + N + 50); g.textAlign = "left";
+    return c.toDataURL("image/jpeg", 0.86);
+  })();
+  snapCache.set(key, job); job.catch(() => snapCache.delete(key));
+  return job;
+}
+async function shareSnap(url, text){
+  const blob = await (await fetch(url)).blob(), file = new File([blob], "couplet.jpg", {type: "image/jpeg"});
+  if(navigator.canShare?.({files: [file]})) return navigator.share({files: [file], text});
+  const a = document.createElement("a"); a.href = url; a.download = "couplet.jpg"; a.click();
+}
+// Fill a .snapw box with a snapshot (or a short note if NOAA's radar can't be reached).
+function fillSnap(box, o){
+  if(box.dataset.done) return; box.dataset.done = "1"; box.innerHTML = `<div class="snapload">Loading radar snapshot…</div>`;
+  coupletSnap(o).then(url => { box.innerHTML = `<img src="${url}" alt="Radar snapshot: reflectivity and velocity around the couplet near ${esc(o.place)}">`; })
+    .catch(() => { box.innerHTML = `<div class="snapload">Radar snapshot isn't available right now.</div>`; delete box.dataset.done; });
+}
+// Flagged couplets (over 33% tornado chance) at the top of Advanced: from this radar's live scan and the background job's log.
+let liveFlags = [];
+function renderFlags(){
+  const el = $("cpFlag"); if(!el || !V2) return;
+  const recent = (lastCouplets?.recent || []).filter(tr => tr.pmax > 0.33 && tr.now?.site && Date.now() - Date.parse(tr.last) < 15*60e3).map(tr => {
+    const pct = Math.round((tr.now.p || tr.pmax) * 100);
+    return {site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, pct, vrot: tr.now.vrot || tr.vrotMax, ft: tr.now.ft, km: tr.now.km, place: tr.place,
+      title: pct >= 50 ? "High tornado chance" : "Tornado possible", warn: warnAt([tr.now.lat, tr.now.lon]), when: fmtTime(new Date(tr.last)),
+      why: `Cyclonic couplet seen on ${tr.sightings} radar scan${tr.sightings === 1 ? "" : "s"} since ${fmtTime(new Date(tr.first))}, with up to ${tr.vrotMax} kt of rotation. In SPC's records of thousands of similar radar circulations, about ${Math.round(tr.pmax * 100)}% produced a tornado.`}; });
+  const pick = []; for(const c of [...liveFlags, ...recent].sort((a, b) => b.pct - a.pct)) if(pick.length < 2 && pick.every(q => kmBetween([q.lat, q.lon], [c.lat, c.lon]) > 10)) pick.push(c);
+  if(!pick.length){ el.innerHTML = ""; return; }
+  el.innerHTML = pick.map((c, i) => `<div class="cflag" data-i="${i}" style="--cc:${c.pct >= 50 ? "#ff3b5c" : "#ff8a1f"}"><div class="snapw"></div><div class="cft"><span class="pt">~${c.pct}% tornado</span><b>${esc(c.title)}</b> · ${esc(c.place)}
+    <small>K${esc(c.site)} · ${esc(c.when)}${c.warn === "TO" ? " · inside a tornado warning" : c.warn === "SV" ? " · inside a severe t-storm warning" : " · no warning covers it"}</small><p>${esc(c.why)}</p>
+    <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="share">Share</button></div></div></div>`).join("");
+  el.querySelectorAll(".cflag").forEach(card => { const c = pick[+card.dataset.i]; fillSnap(card.querySelector(".snapw"), c);
+    card.querySelector('[data-a="map"]').addEventListener("click", () => { map.setView([c.lat, c.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+    card.querySelector('[data-a="share"]').addEventListener("click", () => coupletSnap(c).then(u => shareSnap(u, `${c.title}: ~${c.pct}% tornado chance near ${c.place} (K${c.site}, ${c.when})`)).catch(() => {})); });
+}
 // ---------- county / parish and state outlines ----------
 map.createPane("bounds"); map.getPane("bounds").style.zIndex = 350; map.getPane("bounds").style.pointerEvents = "none";
 const bounds = L.layerGroup().addTo(map);
@@ -1434,16 +1531,16 @@ async function loadScore(){
     html += `<div class="sc-tiles">
       <div><b>${pct(t.tor)}</b><span>of days our #1 had a tornado within 25 mi. A random spot in the same SPC risk: ${pct(t.baseTor)}</span></div>
       <div><b>${pct(t.sev)}</b><span>had any severe report within 25 mi. Random spot: ${pct(t.baseSev)}</span></div>
-      ${S.d1top3 ? `<div><b>${pct(S.d1top3.tor)}</b><span>of days at least one of our top 3 got a tornado</span></div>` : ""}
-      ${S.d2top ? `<div><b>${pct(S.d2top.sev)}</b><span>severe hits for the pick made a day early (${S.d2top.n} days)</span></div>` : ""}
-    </div><p>${t.n} day${t.n === 1 ? "" : "s"} checked since ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Picks are frozen around midday, before storms fire, and checked against NWS storm reports.</p>`;
+      ${S.d1top5 ? `<div><b>${pct(S.d1top5.tor)}</b><span>of days at least one of our morning top 5 got a tornado</span></div>` : ""}
+      ${S.d1picks ? `<div><b>${pct(S.d1picks.tor)}</b><span>of all ${S.d1picks.n} graded picks had a tornado within 25 mi</span></div>` : ""}
+    </div><p>${t.n} day${t.n === 1 ? "" : "s"} checked since ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each morning the board's top 5 are frozen from SPC's 7 AM outlook, before storms fire, then checked against NWS storm reports.</p>`;
   } else {
-    html += `<p>Tracking started ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each day's top targets are frozen around midday (and a day early for Tomorrow), then checked the next morning against NWS storm reports within 25 mi. First results land the morning after the first frozen day.</p>`;
+    html += `<p>Tracking started ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each morning the board's top 5 targets are frozen from SPC's 7 AM outlook, then checked the next morning against NWS storm reports within 25 mi. First results land the morning after the first frozen day.</p>`;
   }
   for(const r of sc.recent || []){
-    const p1 = r.d1?.top?.[0], p2 = r.d2?.top1;
-    if(p1) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">#1 ${esc(p1.place)}${r.d1.real1 && r.d1.real1.place !== p1.place ? `<br><small>Realistic #1 ${esc(r.d1.real1.place)} ${res(r.d1.real1.hit)}</small>` : ""}</span>${res(p1.hit)}</div>`;
-    if(p2) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">Day-early pick ${esc(p2.place)}</span>${res(p2.hit)}</div>`;
+    const p1 = r.d1?.top?.[0], five = (r.d1?.top || []).slice(0, 5);
+    const fiveTxt = five.length && five[0].hit ? `<br><small>Top 5: ${five.filter(p => p.hit?.tor).length} of ${five.length} near a tornado, ${five.filter(p => p.hit?.sev).length} near severe weather</small>` : five.length > 1 ? `<br><small>Top 5 frozen: ${five.map(p => esc(p.place.replace(/^\d+ mi [NSEW]+ of /, ""))).join(", ")}</small>` : "";
+    if(p1) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">#1 ${esc(p1.place)}${fiveTxt}</span>${res(p1.hit)}</div>`;
   }
   el.className = ""; el.innerHTML = html;
   setSum("score", t ? `#1 tornado ${pct(t.tor)} of ${t.n} days` : "tracking started");
@@ -1506,15 +1603,15 @@ async function shareReceipt(r, A){
 }
 async function loadCouplets(){
   const el = $("cscore");
-  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; }
+  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; renderFlags(); }
   catch { el.className = "empty"; el.textContent = "Couplet logging starts with the next background update."; return; }
   const S = sc.summary || {}, started = new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"});
   coupletStats = S;
   let html = "";
   if(!S.checked){
-    html += `<p>Logging started ${started}: ${S.tracks || 0} couplet${S.tracks === 1 ? "" : "s"} logged so far. Every couplet this app flags is saved with the tornado chance it got, then checked about 2 hours after it ends against NWS tornado reports within 10 mi of the storm's path. Results build up here.</p>`;
+    html += `<p>Logging started ${started}: ${S.tracks || 0} couplet${S.tracks === 1 ? "" : "s"} logged so far. Every couplet the app gives more than a 33% tornado chance is saved with that chance, then checked about 2 hours after it ends against NWS tornado reports within 10 mi of the storm's path. Results build up here.</p>`;
   } else {
-    html += `<p>When the app gave a couplet a tornado chance in each range, here's how often a tornado actually followed. The shaded band is the range we gave; the pink mark is what happened. Marks inside their bands mean the chances are honest.</p><div class="cal">` +
+    html += `<p>Only couplets the app gave more than a 33% tornado chance are graded. For each range, here's how often a tornado actually followed. The shaded band is the range we gave; the pink mark is what happened. Marks inside their bands mean the chances are honest.</p><div class="cal">` +
       S.buckets.map(b => { const [lo, hi] = b.label.replace("%+", "–100%").replace("%", "").split("–").map(Number);
         const rate = b.n ? b.hits / b.n : null;
         const lab = b.label;
@@ -1522,7 +1619,7 @@ async function loadCouplets(){
       `</div><p>${S.checked} couplet${S.checked === 1 ? "" : "s"} checked since ${started}, ${S.hits} with a tornado. Small samples swing a lot, so give it a few storm days.</p>`;
   }
   const res = t => !t.checked ? '<span class="r wait">waiting</span>' : t.hit ? '<span class="r tor">Tornado</span>' : `<span class="r miss">No tornado${t.nearTorMi != null ? ` · nearest ${t.nearTorMi} mi` : ""}</span>`;
-  for(const t of (sc.recent || []).slice(0, 8))
+  for(const t of (sc.recent || []).filter(t => t.pmax > (S.gradeMin ?? 0.33)).slice(0, 8))
     html += `<div class="sc-row"><span class="d">${new Date(t.first).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span><span class="p">~${o10(t.pmax * 100)} · ${esc(t.place)}<br><small>${t.vrotMax} kt Vrot · ${t.sightings} scan${t.sightings === 1 ? "" : "s"}</small></span>${res(t)}</div>`;
   el.className = ""; el.innerHTML = html;
   setSum("cscore", S.checked ? `${S.checked} checked · ${S.hits} with a tornado` : `${S.tracks || 0} logged`);
@@ -1929,7 +2026,7 @@ async function renderHomeV2(moved){
   const timers = scan?.slow || !cellsReady || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
     : `<div class="tmrs">${tmr("Storm passes", scan?.over?.leave, scan?.over?.open, "none overhead", "passing now", lvCol(dOver))}${tmr("Next storm", scan?.next?.arrive, false, "none lined up", "arriving now", lvCol(dNext))}${tmr("All clear", scan?.clear?.at, scan?.clear?.open, "clear now", "clearing now", LVL.clear)}</div>`;
   ansHome = top;
-  const ansMain = ansHome + timers; ansHome = ansMain + (sinceHTML.home || "");
+  const ansMain = ansHome + timers + installTip(); ansHome = ansMain + (sinceHTML.home || "");
   showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
@@ -1992,6 +2089,13 @@ function renderLearn(level){
 }
 
 // ---------- page mode: Beginner / Advanced ----------
+// ---- One-line install tip on Beginner: only until the app is added to the Home Screen (or the tip is dismissed) ----
+function installTip(){
+  if(STANDALONE) return ""; let gone = false; try { gone = localStorage.getItem("tb-tip-x") === "1"; } catch {}
+  if(gone || !(IOS || installEvt)) return "";
+  return `<div class="itip">${ico("shield")}<span>Add to your Home Screen for storm alerts</span>${installEvt && !IOS ? `<button type="button" class="itip-go">Install</button>` : `<button type="button" class="itip-how">How</button>`}<button type="button" class="itip-x" aria-label="Dismiss">✕</button>
+    <div class="itip-steps" hidden>Tap <b>Share</b> (the square with the up arrow), then <b>Add to Home Screen</b>. Open the app from the new icon and turn on alerts.</div></div>`;
+}
 // ---- Since you last looked: what changed while the app was in the background or closed ----
 let snapBase = (() => { try { return JSON.parse(localStorage.getItem("tb-snap") || "null"); } catch { return null; } })();
 const snapNow = {}; let sinceHTML = {home: null, pro: null}, sinceGone = {home: false, pro: false};
@@ -2049,6 +2153,13 @@ $("answer").addEventListener("click", e => {
   const sx = e.target.closest(".since-x");
   if(sx){ const box = sx.closest(".since"); sinceGone[box.dataset.k] = true; sinceHTML[box.dataset.k] = ""; box.remove(); return; }
   if(e.target.closest(".since")) return;
+  const tip = e.target.closest(".itip");
+  if(tip){
+    if(e.target.closest(".itip-x")){ try { localStorage.setItem("tb-tip-x", "1"); } catch {} tip.remove(); ansHome = ansHome.replace(/<div class="itip">[\s\S]*?<\/div><\/div>/, ""); }
+    else if(e.target.closest(".itip-how")){ const st = tip.querySelector(".itip-steps"); st.hidden = !st.hidden; }
+    else if(e.target.closest(".itip-go") && installEvt){ installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; renderHome(); }); }
+    return;
+  }
   const el = view === "pro" ? document.querySelector("#targets .tgt") : $("hmBanner");
   if(el) el.scrollIntoView({behavior: "smooth", block: "start"});
 });
@@ -2097,7 +2208,7 @@ function installHint(){
   if(IOS){ $("installTxt").innerHTML = "Install the app: tap <b>Share</b> then <b>Add to Home Screen</b>. Alerts need it on iPhone."; $("install").classList.add("show"); }
   else if(installEvt){ $("installTxt").textContent = "Install Target Board as an app for one-tap access and alerts."; $("installGo").hidden = false; $("install").classList.add("show"); }
 }
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; installHint(); });
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; installHint(); if(V2 && view === "home") renderHome(); });
 $("installGo").addEventListener("click", async () => { if(!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => {}); installEvt = null; $("install").classList.remove("show"); });
 $("installX").addEventListener("click", () => { $("install").classList.remove("show"); try { localStorage.setItem("tb-install-x", "1"); } catch {} });
 installHint();
@@ -2225,7 +2336,7 @@ setInterval(async () => { await safe(loadCells); if(view === "home") renderHome(
 setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 setInterval(slow, 10*60*1000);
 setInterval(() => safe(loadScore, "score"), 30*60*1000);
-setInterval(() => safe(loadCouplets, "cscore"), 15*60*1000);
+setInterval(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
 setInterval(() => safe(loadTimers, "tscore"), 15*60*1000);
 setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);

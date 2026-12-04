@@ -1,7 +1,8 @@
 // Scorecard: an honest track record for the target board.
 //
-// 1) Freeze: the Day 1 list is frozen once around midday (first run between 16Z and 20Z, about 10 AM–2 PM Central),
-//    and the Day 2 list is frozen the first time it exists before its day starts. Frozen picks never change.
+// 1) Freeze: the Day 1 board is frozen once each morning, from the first ranking built on SPC's 1300Z outlook (about
+//    7 AM Central), between 13Z and 17Z. Only those beginning-of-the-day picks are graded: the board's top 5 (its best
+//    picks, spread at least 75 mi apart) plus the realistic #1. Frozen picks never change. (Day 2 picks are no longer graded.)
 // 2) Verify: after the convective day ends (12Z next morning) plus 6 hours, count NWS storm reports within 25 mi
 //    of each frozen pick. Checked again at +30 hours to catch late reports, then marked final.
 // 3) Baseline: the same check on every grid point in the risk area the board scanned, so a hit rate can be
@@ -10,6 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const FILE = "data/scorecard.json";
 const RADIUS_KM = 40.2; // 25 miles
+const GRADE_MIN = 0.33; // couplets are graded only when the app gave them more than a 33% tornado chance
 const H = 3600e3;
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
@@ -37,17 +39,12 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   const sc = read(FILE) || { started: new Date(now).toISOString(), radiusMi: 25, days: {} };
   const d1 = read("data/targets.json"), d2 = read("data/targets-day2.json");
 
-  // Freeze Day 1 around midday.
+  // Freeze Day 1 at the beginning of the day: the first board built on the 1300Z (or later) outlook, 13Z-17Z.
   if (d1 && !d1.none && d1.window?.[0]) {
     const start = new Date(d1.window[0]).getTime(), key = dateOf(d1.window[0]), hr = new Date(now).getUTCHours();
+    const morning = !d1.issue || Date.parse(d1.issue) >= start + 50 * 60e3; // built on the 13Z outlook, not the overnight one
     const day = sc.days[key] ||= {};
-    if (!day.d1 && now > start && now < start + 12 * H && hr >= 16 && hr < 20) { day.d1 = picksFrom(d1, RankCore, now); console.log(`[scorecard] froze Day 1 for ${key}`); }
-  }
-  // Freeze Day 2 before its day starts.
-  if (d2 && !d2.none && d2.window?.[0]) {
-    const start = new Date(d2.window[0]).getTime(), key = dateOf(d2.window[0]);
-    const day = sc.days[key] ||= {};
-    if (!day.d2 && now < start) { day.d2 = picksFrom(d2, RankCore, now); console.log(`[scorecard] froze Day 2 for ${key}`); }
+    if (!day.d1 && now > start && now < start + 6 * H && hr >= 13 && hr < 17 && morning) { day.d1 = picksFrom(d1, RankCore, now); console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
   }
 
   // Verify finished days.
@@ -93,12 +90,14 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   };
   sc.summary = {
     updated: new Date(now).toISOString(),
-    d1top: tally(s => s.top[0]), d1top3: (() => { // any of the top 3
-      const rows = done.map(([, d]) => d.d1).filter(s => s && s.top.length); const n = rows.length; if (!n) return null;
-      return { n, tor: +(rows.filter(s => s.top.slice(0, 3).some(p => p.hit.tor)).length / n).toFixed(3), sev: +(rows.filter(s => s.top.slice(0, 3).some(p => p.hit.sev)).length / n).toFixed(3) }; })(),
-    d1real: tally(s => s.real1),
-    d2top: (() => { const rows = done.map(([, d]) => d.d2).filter(s => s && s.top[0]); const n = rows.length; if (!n) return null;
-      return { n, tor: +(rows.filter(s => s.top[0].hit.tor).length / n).toFixed(3), sev: +(rows.filter(s => s.top[0].hit.sev).length / n).toFixed(3) }; })()
+    d1top: tally(s => s.top[0]), d1top5: (() => { // any of the morning top 5
+      const rows = done.map(([, d]) => d.d1).filter(s => s && s.top.length && s.top[0].hit); const n = rows.length; if (!n) return null;
+      const five = s => s.top.slice(0, 5);
+      return { n, tor: +(rows.filter(s => five(s).some(p => p.hit?.tor)).length / n).toFixed(3), sev: +(rows.filter(s => five(s).some(p => p.hit?.sev)).length / n).toFixed(3) }; })(),
+    d1picks: (() => { // every graded pick on its own: share of the top-5 picks with a tornado within 25 mi
+      const picks = done.map(([, d]) => d.d1).filter(s => s && s.top.length && s.top[0].hit).flatMap(s => s.top.slice(0, 5)); if (!picks.length) return null;
+      return { n: picks.length, tor: +(picks.filter(p => p.hit?.tor).length / picks.length).toFixed(3), sev: +(picks.filter(p => p.hit?.sev).length / picks.length).toFixed(3) }; })(),
+    d1real: tally(s => s.real1)
   };
   // Daily report card: one grade per finished day from targets, couplet honesty and tornadoes caught.
   const cp = read("data/couplets.json");
@@ -106,13 +105,13 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   sc.daily = Object.entries(sc.days).filter(([, d]) => d.report).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 21).map(([date, d]) => ({ date, final: !!d.final, ...d.report }));
   sc.recent = Object.entries(sc.days).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 14).map(([date, d]) => ({
     date, final: !!d.final, verified: !!d.verifiedAt, reports: d.reports || null,
-    d1: d.d1 ? { top: d.d1.top.slice(0, 3).map(({ grid, ...p }) => p), real1: d.d1.real1, baseline: d.d1.baseline || null } : null,
+    d1: d.d1 ? { top: d.d1.top.slice(0, 5).map(({ grid, ...p }) => p), real1: d.d1.real1, baseline: d.d1.baseline || null, frozenAt: d.d1.frozenAt } : null,
     d2: d.d2 ? { top1: d.d2.top[0] || null, baseline: d.d2.baseline || null } : null }));
   writeFileSync(FILE, JSON.stringify(sc));
 }
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
-//  - Targets (50): did a tornado (or at least severe weather) happen within 25 mi of the midday #1 / top 3?
+//  - Targets (50): did a tornado (or at least severe weather) happen within 25 mi of the morning #1 / top 5?
 //  - Couplet honesty (25): Brier score of that day's couplet chances vs. what happened (0.25 = no better than a coin flip).
 //  - Tornadoes caught (25): share of the day's reported tornadoes that had a flagged couplet within 10 mi in the hour before.
 // A 85+, B 70+, C 55+, D 40+, F below.
@@ -123,15 +122,15 @@ function reportCard(key, day, cp, RankCore) {
     const anyTor = (day.reports?.tornado || 0) > 0, anySev = (day.reports?.severe || 0) > 0;
     let pts = null, why;
     if (top.hit.tor) { pts = 50; why = `#1 ${top.place} had a tornado within 25 mi`; }
-    else if (t.top.slice(0, 3).some(p => p.hit?.tor)) { pts = 40; why = `a top-3 target had a tornado within 25 mi (#1 ${top.place} didn't)`; }
+    else if (t.top.slice(0, 5).some(p => p.hit?.tor)) { pts = 40; why = `a top-5 target had a tornado within 25 mi (#1 ${top.place} didn't)`; }
     else if (top.hit.sev) { pts = anyTor ? 25 : 35; why = `#1 ${top.place} had ${top.hit.sev} severe report${top.hit.sev > 1 ? "s" : ""} nearby but no tornado`; }
-    else if (t.top.slice(0, 3).some(p => p.hit?.sev)) { pts = 15; why = "only a lower-ranked target saw severe weather"; }
-    else if (anySev) { pts = 0; why = `no severe weather near the top 3, though ${day.reports.severe} reports came in elsewhere`; }
+    else if (t.top.slice(0, 5).some(p => p.hit?.sev)) { pts = 15; why = "only a lower-ranked target saw severe weather"; }
+    else if (anySev) { pts = 0; why = `no severe weather near the top 5, though ${day.reports.severe} reports came in elsewhere`; }
     else why = "a quiet day everywhere, so the targets aren't graded";
     if (pts != null) parts.push({ name: "Targets", pts, max: 50 });
     lines.push(`Targets: ${why}.` + (t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a nearby tornado.` : ""));
   }
-  const tracks = (cp?.tracks || []).filter(tr => tr.checked && Date.parse(tr.first) >= start && Date.parse(tr.first) < end);
+  const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 33%)
   if (tracks.length) {
     const bs = tracks.reduce((s, tr) => s + (tr.pmax - (tr.hit ? 1 : 0)) ** 2, 0) / tracks.length, hits = tracks.filter(tr => tr.hit).length;
     const avg = tracks.reduce((s, tr) => s + tr.pmax, 0) / tracks.length;
@@ -140,7 +139,7 @@ function reportCard(key, day, cp, RankCore) {
   }
   const reps = day.torReps || [];
   if (reps.length && cp?.tracks) {
-    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
+    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(tr => tr.pmax > GRADE_MIN).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3, pos = [d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))];
       return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }))).length;
     parts.push({ name: "Tornadoes caught", pts: Math.round(25 * caught / reps.length), max: 25 });

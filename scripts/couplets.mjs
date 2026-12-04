@@ -13,7 +13,9 @@ const FILE = "data/couplets.json";
 const H = 3600e3, MIN = 60e3;
 const HIT_KM = 16.1;      // 10 miles
 const MAX_RADARS = 8;
-const BUCKETS = [[0.08, 0.15, "8–14%"], [0.15, 0.30, "15–29%"], [0.30, 0.50, "30–49%"], [0.50, 1.01, "50%+"]];
+// Only couplets the app gave MORE than a 33% tornado chance are graded (weaker ones are still logged for alerts and tracking).
+const GRADE_MIN = 0.33;
+const BUCKETS = [[GRADE_MIN, 0.50, "34–49%"], [0.50, 0.70, "50–69%"], [0.70, 1.01, "70%+"]];
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const iso = ms => new Date(ms).toISOString();
@@ -112,14 +114,15 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
   }
 
   // ---- 3) summary: how often a tornado followed, grouped by the chance we gave
-  const done = sc.tracks.filter(tr => tr.checked);
+  const graded = sc.tracks.filter(tr => tr.pmax > GRADE_MIN), done = graded.filter(tr => tr.checked);
   sc.summary = {
-    updated: iso(now), tracks: sc.tracks.length, checked: done.length, hits: done.filter(tr => tr.hit).length,
-    buckets: BUCKETS.map(([lo, hi, label]) => { const g = done.filter(tr => tr.pmax >= lo && tr.pmax < hi);
+    updated: iso(now), logged: sc.tracks.length, tracks: graded.length, gradeMin: GRADE_MIN, checked: done.length, hits: done.filter(tr => tr.hit).length,
+    buckets: BUCKETS.map(([lo, hi, label]) => { const g = done.filter(tr => tr.pmax > lo && tr.pmax < hi);
       return { label, n: g.length, hits: g.filter(tr => tr.hit).length, avgP: g.length ? +(g.reduce((s, tr) => s + tr.pmax, 0) / g.length).toFixed(3) : null }; })
   };
   // Keep the file small: drop path detail from final tracks older than 30 days.
   for (const tr of sc.tracks) if (tr.final && now - Date.parse(tr.last) > 30 * 24 * H && tr.path.length > 1) tr.path = [tr.path.reduce((a, b) => b.p > a.p ? b : a)];
-  sc.recent = sc.tracks.slice(-15).reverse().map(({ path, ...tr }) => ({ ...tr, lat: path[0].lat, lon: path[0].lon, sightings: path.length }));
+  sc.recent = sc.tracks.slice(-15).reverse().map(({ path, ...tr }) => ({ ...tr, lat: path[0].lat, lon: path[0].lon, sightings: path.length,
+    now: { lat: path[path.length - 1].lat, lon: path[path.length - 1].lon, ft: path[path.length - 1].ft ?? null, p: path[path.length - 1].p, vrot: path[path.length - 1].vrot, km: path[path.length - 1].km, site: path[path.length - 1].site, t: path[path.length - 1].t } })); // where it was last seen (for the app's snapshot)
   writeFileSync(FILE, JSON.stringify(sc));
 }
