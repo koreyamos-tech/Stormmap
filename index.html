@@ -379,7 +379,7 @@ header .sm{display:none}
   <button id="runBtn" type="button" class="pro-only">Re-rank<span class="lg"> targets</span></button>
 </header>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
-<div class="pv v2-flex" id="pv"><span>Preview of the new design</span><a href="?preview=0">Back to current</a></div>
+
 <div class="install" id="install"><span id="installTxt"></span><span class="sp"></span><button type="button" id="installGo" hidden>Install</button><button type="button" id="installX" aria-label="Dismiss">✕</button></div>
 <div class="wrap">
   <div class="maps">
@@ -516,10 +516,10 @@ const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)
 // ---------- map ----------
 // A link like …/Stormmap/#31.3,-92.5,10 opens straight to that spot and zoom (handy for sharing a storm).
 const HASH = (location.hash.match(/^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d{1,2})$/) || []).slice(1).map(Number);
-// Design preview: ?preview=1 turns on the new design (remembered on this device), ?preview=0 turns it off.
+// New design is the default. ?preview=0 switches this device back to the old look, ?preview=1 back to the new one.
 const V2 = (() => { const q = new URLSearchParams(location.search).get("preview");
-  try { if(q === "1") localStorage.setItem("tb-v2", "1"); if(q === "0") localStorage.removeItem("tb-v2"); return localStorage.getItem("tb-v2") === "1"; } catch { return q === "1"; } })();
-if(V2){ document.body.classList.add("v2"); const ml = document.querySelector('link[rel="manifest"]'); if(ml) ml.href = "manifest-preview.webmanifest"; }
+  try { if(q === "1") localStorage.setItem("tb-v2", "1"); if(q === "0") localStorage.setItem("tb-v2", "0"); return localStorage.getItem("tb-v2") !== "0"; } catch { return q !== "0"; } })();
+if(V2) document.body.classList.add("v2");
 // Page mode: "home" = Beginner (plain language, for people at home), "pro" = Advanced (chasers and photographers).
 let view = (() => { const q = new URLSearchParams(location.search).get("view"); if(q === "home" || q === "pro") return q; try { return localStorage.getItem("tb-view") || "home"; } catch { return "home"; } })();
 const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView(HASH.length ? [HASH[0], HASH[1]] : [35, -95], HASH.length ? HASH[2] : 5);
