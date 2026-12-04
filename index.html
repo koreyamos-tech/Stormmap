@@ -240,7 +240,9 @@ const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW",
 const toward = (u, v) => COMPASS[Math.round(((Math.atan2(u, v)*180/Math.PI)+360)%360/22.5)%16];
 
 // ---------- map ----------
-const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView([35, -95], 5);
+// A link like …/Stormmap/#31.3,-92.5,10 opens straight to that spot and zoom (handy for sharing a storm).
+const HASH = (location.hash.match(/^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d{1,2})$/) || []).slice(1).map(Number);
+const map = L.map("map", {zoomControl:true, preferCanvas:true, maxZoom:14}).setView(HASH.length ? [HASH[0], HASH[1]] : [35, -95], HASH.length ? HASH[2] : 5);
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
 L.tileLayer(ESRI + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, attribution:"Base map © Esri"}).addTo(map);
 // Second map under the main one: storm-relative velocity from the radar nearest the view, kept in sync with the top map.
@@ -939,7 +941,7 @@ function renderTargets(cands, keepView){
       document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
       map.flyTo([t.lat, t.lon], 8); if(innerWidth < 860) $("map").scrollIntoView({behavior:"smooth"}); };
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
-  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && g.getLayers().length){ map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
+  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && !HASH.length && g.getLayers().length){ map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
   lastPicks = list;
   strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div>` + list.map((t, i) => { const sc = modeScore(t);
     return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
