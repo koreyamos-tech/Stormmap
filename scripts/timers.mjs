@@ -57,7 +57,9 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
 
   // 2) New predictions just ahead of strong, moving storms
   const fresh = c => now - Date.parse(c.valid) < 20 * MIN;
-  const cand = cells.filter(c => c.max_dbz >= 50 && c.sknt >= 15 && fresh(c)).sort((a, b) => b.max_dbz - a.max_dbz);
+  const conus = c => c.lat > 24.5 && c.lat < 49.5 && c.lon > -125 && c.lon < -66.5; // the radar mosaic covers the lower 48
+  db.open = db.open.filter(conus);
+  const cand = cells.filter(c => conus(c) && c.max_dbz >= 50 && c.sknt >= 15 && fresh(c)).sort((a, b) => b.max_dbz - a.max_dbz);
   for (const c of cand) {
     if (db.open.length >= MAX_OPEN || made >= NEW_PER_RUN) break;
     const dir = ((c.drct + 180) % 360) * Math.PI / 180, d = c.sknt * 1.852 / 3; // about 20 minutes ahead of the cell
