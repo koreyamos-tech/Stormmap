@@ -58,7 +58,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .legend summary::-webkit-details-marker{display:none}
 .legend[open] summary{margin-bottom:4px}
 .rlay{transition:opacity .35s ease}
-.roads img{filter:grayscale(1) brightness(1.7) contrast(.9)}
+.roads img{filter:grayscale(1) brightness(1.25) contrast(.85)}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .pin{background:var(--warm);color:#111;font:700 15px/26px "Barlow Condensed",sans-serif;width:28px;height:28px;border-radius:50%;text-align:center;border:2px solid #111;box-shadow:0 0 0 2px var(--warm)}
 .leaflet-container{font:13px Barlow,sans-serif}
@@ -269,7 +269,7 @@ L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZ
 // Roads: Esri's transportation overlay, greyed to sit on the dark map above the radar and under the labels.
 const ROADS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}";
 vmap.createPane("vroads"); vmap.getPane("vroads").style.zIndex = 430; vmap.getPane("vroads").style.pointerEvents = "none";
-L.tileLayer(ROADS, {maxZoom:16, pane:"vroads", className:"roads", opacity:.55}).addTo(vmap);
+L.tileLayer(ROADS, {maxZoom:16, pane:"vroads", className:"roads", opacity:.4}).addTo(vmap);
 vmap.createPane("vbounds"); vmap.getPane("vbounds").style.zIndex = 440; vmap.getPane("vbounds").style.pointerEvents = "none";
 // ---------- animated, recolored radar ----------
 // IEM n0q tiles: each color is one 0.5 dBZ step. Read IEM's palette once, then repaint every pixel with our own scale.
@@ -431,7 +431,7 @@ async function updateHiRes(force){
 }
 map.on("moveend", () => updateHiRes());
 // Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
-map.on("zoomend", () => { const f = map.getZoom() >= 7 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.08 + pct/100, 0.35) * f}); } }); });
+map.on("zoomend", () => { const f = map.getZoom() >= 7 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.05 + pct/120, 0.22) * f}); } }); });
 setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 // ---------- velocity panel: loop + automatic couplet / area-of-interest scan ----------
 // IEM's storm-relative velocity (N0S) uses 13 fixed colors: 6 greens (toward the radar), 6 reds (away), purple = range folded.
@@ -645,11 +645,11 @@ L.DomEvent.disableClickPropagation(strip); L.DomEvent.disableScrollPropagation(s
 map.createPane("labels"); map.getPane("labels").style.zIndex = 450; map.getPane("labels").style.pointerEvents = "none";
 L.tileLayer(ESRI + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {maxZoom:16, pane:"labels"}).addTo(map);
 map.createPane("roads"); map.getPane("roads").style.zIndex = 420; map.getPane("roads").style.pointerEvents = "none";
-const roads = L.tileLayer(ROADS, {maxZoom:16, pane:"roads", className:"roads", opacity:.55}).addTo(map);
+const roads = L.tileLayer(ROADS, {maxZoom:16, pane:"roads", className:"roads", opacity:.45}).addTo(map);
 const lyr = {
   cat: L.geoJSON(null, {style: f => ({color:f.properties.stroke, fillColor:f.properties.fill, weight:1.2, opacity:.7, fillOpacity:0.07})}).addTo(map),
   torn: L.geoJSON(null, {style: f => { const sig = f.properties.LABEL === "SIGN", v = parseFloat(f.properties.LABEL) || 0, pct = v < 1 ? v*100 : v;
-    return sig ? {color:"#ff2fa0", weight:2, dashArray:"5 5", fill:false} : {color:"#ff6fb8", weight:1.8, fillColor:"#ff4fa3", fillOpacity: Math.min(0.08 + pct/100, 0.35)}; }}).addTo(map),
+    return sig ? {color:"#ff2fa0", weight:2, dashArray:"5 5", fill:false} : {color:"#ff6fb8", weight:1.8, fillColor:"#ff4fa3", fillOpacity: Math.min(0.05 + pct/120, 0.22)}; }}).addTo(map),
   watch: L.geoJSON(null, {style: f => ({color: f.properties.type === "TOR" ? "#ff3b30" : "#3fb6ff", weight:2.5, fill:false})}).addTo(map),
   warn: L.geoJSON(null, {style: f => ({color: f.properties.phenomena === "TO" ? "#ff2d55" : "#ffcc00", weight:2.5, fillOpacity:0.15})}).addTo(map),
   lsr: L.layerGroup().addTo(map),
