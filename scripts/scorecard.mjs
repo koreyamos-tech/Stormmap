@@ -48,7 +48,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     const morning = !d1.issue || Date.parse(d1.issue) >= start + 50 * 60e3; // built on the 13Z outlook, not the overnight one
     const day = sc.days[key] ||= {};
     if (!day.d1 && now > start && now < start + 6 * H && hr >= 13 && hr < 17 && morning) { day.d1 = picksFrom(d1, RankCore, now);
-      if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false }; lgDirty = true; } delete day.d1.gridF; // learning samples live in their own file console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
+      if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false }; lgDirty = true; } delete day.d1.gridF; /* learning samples live in their own file */ console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
   }
 
   // Verify finished days.
