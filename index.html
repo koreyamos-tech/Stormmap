@@ -60,9 +60,10 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
 .rctl .t{font:600 13px Barlow,sans-serif;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
 .rctl .bar{width:110px;height:8px;border-radius:4px}
-.rctl .ago{font-size:11px;color:var(--mute)}
+.rctl .ago{font-size:11px;color:var(--mute);white-space:nowrap}
+header .sm{display:none}
 @media(max-width:860px){.wrap{grid-template-columns:1fr;height:auto}#map{height:64vh}aside{border-left:0}}
-@media(max-width:520px){header{gap:8px;padding:8px 10px}header h1{font-size:20px}header .sub{order:9;width:100%;font-size:12px}header .lg{display:none}header button{min-height:36px;padding:6px 12px;font-size:13px}.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
+@media(max-width:520px){header{gap:8px;padding:8px 10px}header h1{font-size:20px}header .sub{order:9;width:100%;font-size:12px}header .lg{display:none}header .sm{display:inline}.legend{font-size:10.5px;line-height:1.45;padding:5px 7px}.legend i{width:9px;height:9px;margin-right:4px}header button{min-height:36px;padding:6px 12px;font-size:13px}.rctl .bar{width:64px}.leaflet-control-attribution{display:none}.strip{bottom:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -71,7 +72,7 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
   <h1>TARGET BOARD</h1>
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
-  <button id="locBtn" type="button"><span class="lg">Use my </span>location</button>
+  <button id="locBtn" type="button"><span class="lg">Use my location</span><span class="sm">Locate me</span></button>
   <button id="runBtn" type="button">Re-rank<span class="lg"> targets</span></button>
 </header>
 <div class="wrap">
@@ -484,7 +485,7 @@ setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.g
 setInterval(() => rankTargets(true), 60*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));
 $("locBtn").addEventListener("click", () => {
-  if(!navigator.geolocation){ $("locBtn").textContent = "Location unavailable"; return; }
+  if(!navigator.geolocation){ $("locBtn").textContent = "No location"; return; }
   navigator.geolocation.getCurrentPosition(p => {
     userLoc = [p.coords.latitude, p.coords.longitude];
     lyr.me.clearLayers(); L.circleMarker(userLoc, {radius:7, color:"#fff", weight:2, fillColor:"#3fb6ff", fillOpacity:1}).bindPopup("You").addTo(lyr.me);
