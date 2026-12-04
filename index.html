@@ -433,6 +433,8 @@ async function velTile(url){
   cv.width = cv.height = 0; cv = null;
   return out;
 }
+// Which NWS warning (if any) covers a point: "TO", "SV" or null.
+function warnAt(ll){ let w = null; lyr.warn.eachLayer(l => { const f = l.feature; if(f && inGeom(ll[1], ll[0], f.geometry)){ if(f.properties.phenomena === "TO") w = "TO"; else if(!w) w = "SV"; } }); return w; }
 // Beam height above the radar for the 0.5° scan (4/3 earth radius model), in feet.
 const beamFt = km => { const Re = 8494, th = 0.5 * Math.PI / 180; return Math.round((Math.sqrt(km*km + Re*Re + 2*km*Re*Math.sin(th)) - Re) * 3281); };
 async function scanVelocity(site, ts){
@@ -470,7 +472,8 @@ async function scanVelocity(site, ts){
   }
   // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
   for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
-  const rank = f => f.kind === "cyclonic" ? f.vrot + 10 : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
+  // Tight couplets (within ~2 mi) outrank broad ones: broad spin is a mesocyclone, tight spin is where tornadoes come from.
+  const rank = f => f.kind === "cyclonic" ? f.vrot + (f.dist <= 3.3 ? 12 : 0) : f.kind === "wind" ? 38 : f.kind === "divergence" ? f.dv / 2 : f.vrot - 5;
   found.sort((a, b) => rank(b) - rank(a));
   const keep = [];
   for(const f of found){
@@ -489,14 +492,18 @@ async function scanVelocity(site, ts){
     const ll = kmLL(f.x, f.y), pl = RankCore.describePlace(towns, ll[0], ll[1]), ft = beamFt(f.r), mi = Math.round(f.r * 0.621);
     const cell = (typeof cells !== "undefined" ? cells : []).map(c => ({c, d: kmBetween(ll, [c.lat, c.lon])})).filter(o => o.d < 12).sort((a, b) => a.d - b.d)[0]?.c;
     const ctx = cell ? ` Radar storm tracking agrees: ${cell.tvs ? "a TVS" : cell.meso ? `a mesocyclone (strength ${cell.mesoN})` : "a strong cell"} in a ${cell.max_dbz} dBZ core${cell.sknt ? `, moving ${dirName((cell.drct + 180) % 360)} at ${cell.sknt} kt` : ""}.` : "";
+    const w = warnAt(ll), warnTxt = w === "TO" ? " It's inside an NWS tornado warning." : w === "SV" ? " It's inside a severe thunderstorm warning (no tornado warning)." : f.kind === "cyclonic" && f.vrot >= 40 ? " No NWS warning covers it right now." : "";
     const beam = `The beam is ~${ft.toLocaleString()} ft up here (${mi} mi from K${site.id})` + (ft > 6000 ? ", so this is mid-level; what's near the ground could be stronger or missed." : ft < 3000 ? ", low enough to see near-ground rotation well." : ".");
     let title, why;
     if(f.kind === "cyclonic"){
-      title = f.vrot >= 50 ? "Very strong rotation" : f.vrot >= 40 ? "Strong rotation" : f.vrot >= 30 ? "Moderate rotation" : "Weak/broad rotation";
-      why = `Cyclonic couplet: ${vBin(-f.inV)} inbound right next to ${vBin(f.outV)} outbound, about ${Math.max(1, Math.round(f.dist * 0.621))} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity. ` +
-        (f.vrot >= 50 ? "That's tornadic-strength rotation: treat it as a likely tornado. " : f.vrot >= 40 ? "Tight, strong rotation: a tornado is possible, watch for a tightening couplet. " : f.vrot >= 30 ? "Organized mesocyclone worth tracking. " : "Broad spin, not tornadic yet. ") + beam + ctx;
+      const tight = f.dist <= 3.3, mi = Math.max(1, Math.round(f.dist * 0.621));
+      title = tight ? (f.vrot >= 50 ? "Very strong, tight rotation" : f.vrot >= 40 ? "Strong, tight rotation" : f.vrot >= 30 ? "Moderate tight rotation" : "Weak rotation")
+                    : (f.vrot >= 40 ? "Strong broad mesocyclone" : f.vrot >= 30 ? "Mesocyclone" : "Broad rotation");
+      why = `Cyclonic couplet: ${vBin(-f.inV)} inbound next to ${vBin(f.outV)} outbound, about ${mi} mi apart, so ~${Math.round(f.vrot)} kt rotational velocity. ` +
+        (tight ? (f.vrot >= 50 ? "Tornadic-strength spin in a tight area: check for a hook and a tornado warning. " : f.vrot >= 40 ? "Tight and strong: a tornado is possible if it tightens further or lowers. " : f.vrot >= 30 ? "Organized and tight, worth watching scan to scan. " : "Weak spin. ")
+               : (f.vrot >= 40 ? "Strong but spread over several miles: a healthy mesocyclone, not a tornado signature yet. Watch for it to tighten. " : "Broad spin across several miles, typical of a supercell's mesocyclone. ")) + beam + warnTxt + ctx;
     } else if(f.kind === "anticyclonic"){
-      title = "Anticyclonic rotation"; why = `Clockwise couplet (~${Math.round(f.vrot)} kt): usually a left-moving split or the north end of a bowing line. Rarely tornadic, but it marks an organized storm. ` + beam + ctx;
+      title = "Anticyclonic rotation"; why = `Clockwise couplet (~${Math.round(f.vrot)} kt): usually a left-moving split or the north end of a bowing line. Rarely tornadic, but it marks an organized storm. ` + beam + warnTxt + ctx;
     } else if(f.kind === "shear"){
       title = "Strong shear zone"; why = `${vBin(-f.inV)} inbound against ${vBin(f.outV)} outbound ~${Math.max(1, Math.round(f.dist * 0.621))} mi apart, at an angle to the beam: a sharp boundary or gust front, possibly with embedded spin. ` + beam + ctx;
     } else if(f.kind === "divergence"){
@@ -504,7 +511,7 @@ async function scanVelocity(site, ts){
     } else if(f.kind === "convergence"){
       title = "Strong convergence"; why = `Inbound and outbound winds slamming together along the beam (${vBin(-f.inV)} vs ${vBin(f.outV)}): a strong inflow notch, updraft base or boundary. ` + beam + ctx;
     } else {
-      title = "Damaging wind area"; why = `A patch of ${vBin(f.wind)} winds relative to the storm. Near the ground that means damaging gusts (RFD or bow echo). ` + beam + ctx;
+      title = "Damaging wind area"; why = `A patch of ${vBin(f.wind)} winds relative to the storm. Near the ground that means damaging gusts (RFD or bow echo). ` + beam + warnTxt + ctx;
     }
     const icon = L.divIcon({className: "", html: `<div class="aoiRing" style="width:34px;height:34px;border:3px solid ${COL[f.kind]};box-shadow:0 0 0 1px #000">${n + 1}</div>`, iconSize: [34, 34], iconAnchor: [17, 17]});
     for(const lyr of [aoiMain, aoiV]) L.marker(ll, {icon, zIndexOffset: 1000}).bindPopup(`<b>${n + 1}. ${esc(title)}</b><br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(lyr);
