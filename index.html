@@ -1366,7 +1366,7 @@ async function boot(){
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
-  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadCells);
+  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
   vSync(map, vmap, 7); updateVel();
 }
 boot();
