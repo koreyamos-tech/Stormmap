@@ -673,6 +673,10 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
   <div class="ab pg" style="--c:#c9a0ff"><div class="k">Page 3</div><h3>Photo: for storm and sky photographers</h3>
     <p>Targets ranked for the picture instead of the tornado odds: light, storm structure and open ground. A sunset color forecast with a map, a wildcard pick that's a gamble on purpose, and a finder that picks a place to stand ahead of a supercell.</p>
     <button type="button" data-open="photo">Open Photo</button></div>
+  <div class="ab"><div class="k">Trust</div><h3>It keeps score on itself</h3>
+    <p>Most weather apps never tell you when they were wrong. This one does. Every target, storm timer and tornado chance is saved when it's made and graded after the storm against National Weather Service reports and radar. The full record is in the app, misses included.</p>
+    <p>It also learns from that record. After every storm day it compares what it said with what happened, and once it has enough results to be sure, it adjusts. A correction has to prove itself on real storms before it's switched on, and the app lists which ones are active.</p>
+    <button type="button" data-open="home">See the record on Beginner</button></div>
   <div class="ab"><div class="k">Getting started</div><h3>Basic instructions</h3>
     <ol><li><b>Set your spot.</b> On Beginner, tap <b>Use my location</b>, or tap the map. Everything on that page is for that one spot. To move it later, tap <b>Pick a spot on the map</b>.</li>
       <li><b>Put it on your Home Screen.</b> On iPhone: tap Share, then <b>Add to Home Screen</b>, and open it from the new icon. On Android or a computer, use the Install button.</li>
@@ -3488,6 +3492,7 @@ $("fbBtn").addEventListener("click", () => {
   let seen = true; try { seen = localStorage.getItem("tb-intro") === "1"; } catch {}
   if(!V2 || seen || homeLoc || view !== "home") return;
   const steps = [["What this is", "Storm info for your exact spot", "In plain words: is severe weather coming to you, when does it arrive, and what should you do. The top card always holds the one thing that matters right now."],
+    ["Trust", "It grades itself", "Every prediction is saved the moment it's made, then checked against what really happened. You can see every hit and every miss. When the app keeps missing the same way, it corrects itself."],
     ["Your spot", "Tell it where you are", "Use your location, or tap the map. The app only uses it to check warnings and radar for that spot. You can move it any time."],
     ["Alerts", "Get warned with the app closed", "On iPhone, tap Share, then Add to Home Screen, open the app from the new icon and turn on alerts. Tornado and severe storm warnings always come through, even in quiet hours."]];
   const el = document.createElement("div"); el.id = "intro"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); document.body.appendChild(el);
