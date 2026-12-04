@@ -114,7 +114,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js"></script>
+<script src="rank-core.js?v=20261204a"></script>
 <script>
 {
 // ---------- config ----------
@@ -405,7 +405,7 @@ async function loadMDs(){
 // The page shows those instantly and only scans the HRRR itself when they're stale or you tap Re-rank.
 const PRE_URL = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/main/data/targets.json";
 let running = false, pre = null, preReady = null;
-const townsReady = getJSON("data/towns.json").catch(() => null);
+const townsReady = getJSON("data/towns.json?v=1").catch(() => null);
 function refreshPre(){ preReady = getJSON(PRE_URL + "?t=" + Date.now()).then(j => pre = j).catch(() => pre = null); return preReady; }
 refreshPre();
 const hydrate = picks => picks.map(p => ({...p, time: new Date(p.time)}));
@@ -416,7 +416,7 @@ function showPre(){
   const cands = hydrate(pre.cands);
   renderTargets(cands);
   // Older saved lists may lack hodographs: fetch them here, then redraw.
-  if(cands.some(p => !p.hodo)) RankCore.addHodos(cands, getJSON).then(ok => { if(ok && lastCands === cands) renderTargets(cands); });
+  if(cands.some(p => !p.hodo) && typeof RankCore.addHodos === "function") RankCore.addHodos(cands, getJSON).then(ok => { if(ok && lastCands === cands) renderTargets(cands); });
   $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. Updates every 15 minutes; tap Re-rank for a fresh scan.`;
 }
 function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank6") || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }
