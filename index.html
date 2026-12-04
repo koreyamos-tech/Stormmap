@@ -528,6 +528,13 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #yday .ph figcaption,#yday .ph .cr{padding:8px 10px;font-size:12.5px;line-height:1.4;color:var(--mute)}#yday .ph .cr b{color:var(--ink);font-size:13px}#yday .ph a{color:#8fd0ff}#yday figure{margin:0}
 #yday .ph .twitter-tweet{margin:0 auto!important}
 #yday .snapw img{display:block;width:100%;height:auto;border-radius:10px;margin-top:8px}#yday .rm{font-style:italic}
+#hmSpots{margin:10px 0 2px}.spseg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#0d1424;border:1px solid var(--line);border-radius:14px;padding:4px}
+.spseg button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;border:0;border-radius:10px;background:transparent;color:var(--mute);font-weight:700;font-size:14.5px}.spseg button.on{background:var(--accent,#4fb3ff);color:#08111f}.spseg .ico{width:18px;height:18px}
+.spset{display:block;width:100%;margin-top:8px;min-height:44px;border-radius:12px;border:1px dashed #4fb3ff99;background:#4fb3ff14;color:var(--ink);font-weight:700;font-size:14px}
+.spnote{font-size:12.5px;color:var(--mute);margin-top:7px;line-height:1.4}
+.sphome{margin-top:8px;padding:9px 11px;border-radius:11px;background:#ffffff0a;border-left:4px solid #5fd3c9;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}.sphome.or{border-left-color:#ff8a1f}.sphome.red{border-left-color:#ff3b5c;background:#ff3b5c1f}
+.sphome button{margin-left:4px;min-height:34px;padding:2px 10px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:12.5px}
+.awh{margin:8px 0 4px}.awh>b,.awt{display:block;font:700 11.5px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:10px 0 2px}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -599,7 +606,8 @@ header .sm{display:none}
   </div>
   <aside>
     <section id="home" class="home-only">
-      <div class="hm-loc"><div><div class="hm-k">Your spot</div><div class="hm-place" id="hmPlace">Not set yet</div></div><button type="button" id="hmLoc">Use my location</button></div>
+      <div class="hm-loc"><div><div class="hm-k" id="hmSpotK">Your spot</div><div class="hm-place" id="hmPlace">Not set yet</div></div><button type="button" id="hmLoc">Use my location</button></div>
+      <div id="hmSpots" class="v2-only"></div>
       <div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div>
       <div id="hmBanner"></div>
       <div id="hmRibbon" class="v2-only"></div>
@@ -2430,9 +2438,53 @@ async function homeOutlook(d){ // hail and wind odds for days 1-2 (day 3 has onl
 const probAt = (gj, lat, lon) => { let v = 0, sig = false; if(!gj) return {v, sig};
   for(const f of gj.features){ if(!inGeom(lon, lat, f.geometry)) continue; const L0 = f.properties.LABEL;
     if(L0 === "SIGN") sig = true; else { const x = parseFloat(L0); if(!isNaN(x)) v = Math.max(v, x < 1 ? x * 100 : x); } } return {v: Math.round(v), sig}; };
-function setHome(lat, lon){
-  homeLoc = [+lat.toFixed(4), +lon.toFixed(4)];
-  try { localStorage.setItem("tb-home", JSON.stringify(homeLoc)); } catch {}
+// Two spots: your saved HOME (alerts always go there) and the spot you're looking at, which can be home, your current
+// location, or anywhere you tap on the map.
+let house = (() => { try { return JSON.parse(localStorage.getItem("tb-house") || "null"); } catch { return null; } })();
+let spotMode = (() => { try { return localStorage.getItem("tb-spotmode") || "spot"; } catch { return "spot"; } })();
+const alertSpot = () => house || homeLoc, atHouse = () => !!(house && homeLoc && kmBetween(house, homeLoc) < 0.3);
+let hereLoc = (() => { try { return JSON.parse(localStorage.getItem("tb-here") || "null"); } catch { return null; } })(); // the last place the phone's GPS put you
+let houseWx = {at: 0, k: "", html: ""};
+function renderSpots(){
+  const el = $("hmSpots"); if(!el) return;
+  const mode = atHouse() ? "house" : spotMode === "here" ? "here" : "spot";
+  el.innerHTML = `<div class="spseg" role="group" aria-label="Which place to show"><button type="button" data-s="house" class="${mode === "house" ? "on" : ""}" aria-pressed="${mode === "house"}">${ico("home")}Home</button><button type="button" data-s="here" class="${mode === "here" ? "on" : ""}" aria-pressed="${mode === "here"}">${ico("eye")}Current location</button></div>
+    ${homeLoc && !atHouse() ? `<button type="button" class="spset" data-s="set">${house ? "Make this spot my home instead" : "Set this spot as my home"}</button>` : ""}
+    ${house ? `<div class="spnote">${atHouse() ? "Showing your home. Phone alerts are for this spot." : "Phone alerts stay on your home while you look at another place."}</div>` : homeLoc ? `<div class="spnote">Save a home so alerts keep watching your house wherever you are.</div>` : ""}
+    <div id="hmHouse"></div>`;
+  if(house && homeLoc && !atHouse()) houseStatus();
+}
+// While you're looking somewhere else: one line on what's happening at home right now (NWS warnings and watches for that spot).
+async function houseStatus(){
+  const k = house.join(","), box = () => $("hmHouse"); if(!box()) return;
+  if(houseWx.k === k && Date.now() - houseWx.at < 2*60e3){ box().innerHTML = houseWx.html; return; }
+  const towns = await townsReady, place = RankCore.describePlace(towns, house[0], house[1]).place; let html;
+  try { const al = (await getJSON(`https://api.weather.gov/alerts/active?point=${house[0].toFixed(4)},${house[1].toFixed(4)}`)).features.map(f => f.properties).filter(a => !/Test|Administrative/i.test(a.event));
+    const rank = a => a.event === "Tornado Warning" ? 0 : /Extreme Wind Warning|Severe Thunderstorm Warning|Flash Flood Warning/.test(a.event) ? 1 : /Warning$/.test(a.event) ? 2 : /Tornado Watch/.test(a.event) ? 3 : /Watch$/.test(a.event) ? 4 : 5, top = [...al].sort((a, b) => rank(a) - rank(b))[0];
+    const end = top && (top.ends || top.expires) ? ` until ${new Date(top.ends || top.expires).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}` : "";
+    html = top ? `<div class="sphome ${rank(top) === 0 ? "red" : rank(top) <= 2 ? "or" : ""}"><b>At home (${esc(place)}): ${esc(top.event)}${esc(end)}.</b>${al.length > 1 ? ` ${al.length - 1} more alert${al.length > 2 ? "s" : ""}.` : ""} <button type="button" data-s="house">See home</button></div>`
+      : `<div class="sphome"><b>At home (${esc(place)}):</b> no warnings or watches right now. <button type="button" data-s="house">See home</button></div>`;
+  } catch { html = `<div class="sphome"><b>At home (${esc(place)}):</b> couldn't check warnings just now. <button type="button" data-s="house">See home</button></div>`; }
+  houseWx = {at: Date.now(), k, html}; if(box()) box().innerHTML = houseWx.html;
+}
+function useHere(quiet){
+  if(!navigator.geolocation){ if(!quiet) $("hmTip").textContent = "This device can't share its location. Tap the map to pick a spot instead."; return; }
+  if(!quiet) $("hmTip").textContent = "Finding you…";
+  navigator.geolocation.getCurrentPosition(p => { const ll = [+p.coords.latitude.toFixed(4), +p.coords.longitude.toFixed(4)], moved = !hereLoc || kmBetween(hereLoc, ll) > 1;
+      hereLoc = ll; try { localStorage.setItem("tb-here", JSON.stringify(ll)); } catch {}
+      if(moved && alertPrefs.where?.here) syncAlerts().then(() => renderAlerts()).catch(() => {}); // alerts for "current location" follow you each time the app sees a new place
+      if(quiet && (spotMode !== "here" || (homeLoc && kmBetween(homeLoc, ll) < 1))) return;
+      setHome(ll[0], ll[1], "here"); },
+    () => { if(!quiet) $("hmTip").textContent = "Location is blocked. Allow it in your phone's settings, or tap the map to pick a spot."; }, {enableHighAccuracy: true, timeout: 10000});
+}
+document.addEventListener("click", e => { const b = e.target.closest("#hmSpots [data-s]"); if(!b) return; const a = b.dataset.s;
+  if(a === "here") return useHere();
+  if(a === "house"){ if(house) setHome(house[0], house[1], "house"); else $("hmTip").textContent = "No home saved yet. Show your home (use your location while you're there, or tap it on the map), then tap “Set this spot as my home”."; return; }
+  if(a === "set" && homeLoc){ house = [...homeLoc]; spotMode = "house"; try { localStorage.setItem("tb-house", JSON.stringify(house)); localStorage.setItem("tb-spotmode", spotMode); } catch {}
+    houseWx = {at: 0, k: "", html: ""}; renderSpots(); $("hmTip").textContent = "Saved as your home. Alerts will watch this spot."; syncAlerts().then(() => renderAlerts()).catch(() => {}); } });
+function setHome(lat, lon, mode){
+  homeLoc = [+lat.toFixed(4), +lon.toFixed(4)]; spotMode = mode || "spot";
+  try { localStorage.setItem("tb-home", JSON.stringify(homeLoc)); localStorage.setItem("tb-spotmode", spotMode); } catch {}
   renderHome(true);
   syncAlerts().then(() => renderAlerts()).catch(() => {});
 }
@@ -2440,13 +2492,13 @@ map.on("click", e => {
   if(view !== "home") return;
   const ll = e.latlng, first = !homeLoc; // ask every time, so a stray tap can't move (or set) your spot
   const pop = L.popup({className: "spotpop", autoPan: true}).setLatLng(ll)
-    .setContent(`<div class="spotq"><b>${first ? "Set your spot here?" : "Move your spot here?"}</b><span>${first ? "Storm timers and alerts will be for this place." : "Your alerts and timers will follow it."}</span><button type="button" class="spotgo">${first ? "Set my spot" : "Move here"}</button></div>`).openOn(map);
+    .setContent(`<div class="spotq"><b>${first ? "Set your spot here?" : "Move your spot here?"}</b><span>${house ? "Timers and warnings on this page will show this place. Phone alerts stay on your home." : first ? "Storm timers and alerts will be for this place." : "Your alerts and timers will follow it."}</span><button type="button" class="spotgo">${first ? "Set my spot" : "Move here"}</button></div>`).openOn(map);
   setTimeout(() => pop.getElement()?.querySelector(".spotgo")?.addEventListener("click", () => { map.closePopup(pop); setHome(ll.lat, ll.lng); }), 0);
 });
 $("hmLoc").addEventListener("click", () => {
   if(!navigator.geolocation){ $("hmTip").textContent = "Your browser can't share location. Tap the map instead."; return; }
   $("hmLoc").textContent = "Finding you…";
-  navigator.geolocation.getCurrentPosition(p => { $("hmLoc").textContent = "Update location"; setHome(p.coords.latitude, p.coords.longitude); },
+  navigator.geolocation.getCurrentPosition(p => { $("hmLoc").textContent = "Update location"; hereLoc = [+p.coords.latitude.toFixed(4), +p.coords.longitude.toFixed(4)]; try { localStorage.setItem("tb-here", JSON.stringify(hereLoc)); } catch {} setHome(p.coords.latitude, p.coords.longitude, "here"); },
     () => { $("hmLoc").textContent = "Use my location"; $("hmTip").textContent = "Location is blocked. Tap the map to pick your spot instead."; }, {enableHighAccuracy: true, timeout: 10000});
 });
 // Storm timing at your spot: hours with thunderstorms in the forecast (weather codes 95-99), from Open-Meteo.
@@ -2466,12 +2518,12 @@ async function renderHome(moved){
   if(V2) return renderHomeV2(moved);
   homeLyr.clearLayers();
   if(!homeLoc){
-    $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location";
+    $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location"; renderSpots();
     $("hmBanner").innerHTML = `<div class="banner blue"><h3>Where are you?</h3><p>Share your location or tap the map, and this page will tell you in plain words if storms are a threat where you are, when, and what to do.</p></div>`;
     $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); return;
   }
   const [lat, lon] = homeLoc, towns = await townsReady, pl = RankCore.describePlace(towns, lat, lon);
-  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`;
+  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`; renderSpots();
   L.circleMarker(homeLoc, {radius: 8, color: "#fff", weight: 3, fillColor: "#4fb3ff", fillOpacity: 1}).bindTooltip("Your spot").addTo(homeLyr);
   if(moved || !homeCentered){ homeCentered = true; map.setView(homeLoc, Math.max(map.getZoom(), 8), {animate: false}); }
   // 1) Active NWS alerts at your spot
@@ -2546,7 +2598,7 @@ const ICONS = {
   leaf: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14zM5 19l7-7"/>',
   alert: '<path d="M12 3.5l9.5 16.5h-19L12 3.5z"/><path d="M12 10v4.5M12 17.3h.01"/>',
   shield: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6L12 3z"/><path d="M8.6 12.2l2.3 2.3 4.6-4.6"/>',
-  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  home: '<path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/>', eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   heat: '<path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
   flood: '<path d="M3 16c2 0 2-1.5 4.5-1.5S9.5 16 12 16s2-1.5 4.5-1.5S19 16 21 16M3 20c2 0 2-1.5 4.5-1.5S9.5 20 12 20s2-1.5 4.5-1.5S19 20 21 20"/><path d="M6 12V8l6-4.5L18 8v4"/>',
   fire: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.3 2.4-5.3 3.7-7.8.4 2 1.6 3 2.6 3.5.1-2.6 1.2-5 3.4-7 .2 3.6 3.3 5.7 3.3 10.8 0 3.9-2.7 6.7-6.5 6.7z"/>',
@@ -2745,12 +2797,12 @@ async function renderHomeV2(moved){
   for(const id of ["hmOther", "hmNow", "hmHours", "hmReports", "hmRibbon"]) if(!homeLoc) $(id).innerHTML = "";
   if(!homeLoc){
     ansHome = ansHTML("info", "Start here", "Where are you?", "This page tells you in plain words if severe weather is coming to your spot, when, and what to do.", ico("eye"), "", "Tap Use my location below, or tap your spot on the map."); showAnswer();
-    $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location";
+    $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location"; renderSpots();
     $("hmBanner").innerHTML = "";
     $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); renderReady(false); return;
   }
   const [lat, lon] = homeLoc, towns = await townsReady, pl = RankCore.describePlace(towns, lat, lon);
-  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`;
+  $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = `${pl.county} · tap the map to move it`; renderSpots();
   $("clock").textContent = `${pl.place} · updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
   L.circleMarker(homeLoc, {radius: 8, color: "#fff", weight: 3, fillColor: "#4fb3ff", fillOpacity: 1}).bindTooltip("Your spot").addTo(homeLyr);
   if(moved || !homeCentered){ homeCentered = true; map.setView(homeLoc, Math.max(map.getZoom(), 8), {animate: false}); }
@@ -3107,8 +3159,8 @@ async function checkAlertServer(){
     await alertsReady; if(!alertWorker) return;
     const sub = await pushSub().catch(() => null); if(!sub) return;
     const r = await postJSON(alertWorker + "/status", {endpoint: sub.endpoint}); serverAge = r.warningsCheckedMin ?? null;
-    const moved = homeLoc && r.spot && kmBetween(homeLoc, r.spot) > 1, prefsOff = r.prefs && (ALERT_TYPES.some(([k]) => !!r.prefs[k] !== !!alertPrefs[k]) || JSON.stringify(r.prefs.quiet || null) !== JSON.stringify(alertPrefs.quiet || null));
-    if(homeLoc && (!r.on || moved || prefsOff)) await syncAlerts(sub);
+    const moved = alertSpot() && r.spot && kmBetween(alertSpot(), r.spot) > 1, prefsOff = r.prefs && (ALERT_TYPES.some(([k]) => !!r.prefs[k] !== !!alertPrefs[k]) || JSON.stringify(r.prefs.quiet || null) !== JSON.stringify(alertPrefs.quiet || null));
+    const wantHome = alertWhere().home; if(homeLoc && ((wantHome && (!r.on || moved || prefsOff)) || (!wantHome && r.on))) await syncAlerts(sub);
     renderAlerts();
   } catch {}
 }
@@ -3126,22 +3178,28 @@ async function alertsOn(){
   } catch(e){ alertMsg = "Couldn't turn on alerts: " + e.message; }
   renderAlerts();
 }
+// Alerts can watch two places, each switched on or off by itself: your home (or your one spot, if no home is saved) and your
+// current location (the last place the phone's GPS put you; a web app can't follow you while it's closed).
+const alertWhere = () => ({home: alertPrefs.where?.home !== false, here: !!alertPrefs.where?.here});
 async function syncAlerts(sub){
-  sub = sub || await pushSub().catch(() => null); if(!sub || !alertWorker || !homeLoc) return;
-  const towns = await townsReady, place = RankCore.describePlace(towns, homeLoc[0], homeLoc[1]).place;
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const r = await postJSON(alertWorker + "/subscribe", {subscription: sub.toJSON(), spot: homeLoc, prefs: alertPrefs, tz, place});
-  if(!r.ok) throw new Error(r.error || "server said no");
-  try { await (await caches.open("tb-meta")).put("/__alerts", new Response(JSON.stringify({worker: alertWorker, spot: homeLoc, prefs: alertPrefs, tz, place}))); } catch {}
+  const home = alertSpot(); sub = sub || await pushSub().catch(() => null); if(!sub || !alertWorker || !(home || hereLoc)) return;
+  const towns = await townsReady, tz = Intl.DateTimeFormat().resolvedOptions().timeZone, W = alertWhere(), nm = ll => RankCore.describePlace(towns, ll[0], ll[1]).place;
+  const hereOn = W.here && hereLoc && !(W.home && home && kmBetween(home, hereLoc) < 1); // same place as home: one set of alerts is enough
+  const {where, ...prefs} = alertPrefs;
+  const put = async (slot, spot, tag) => { const r = await postJSON(alertWorker + "/subscribe", {subscription: sub.toJSON(), slot, tag, spot, prefs, tz, place: nm(spot)}); if(!r.ok) throw new Error(r.error || "server said no"); };
+  const drop = slot => postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint, slot}).catch(() => {});
+  if(W.home && home) await put("", home, house ? "Home" : (hereOn ? "Your spot" : "")); else await drop("");
+  if(hereOn) await put("here", hereLoc, "Current location"); else await drop("here");
+  if(home) try { await (await caches.open("tb-meta")).put("/__alerts", new Response(JSON.stringify({worker: alertWorker, spot: home, prefs, tz, place: nm(home)}))); } catch {}
 }
 async function alertsOff(){
   const sub = await pushSub().catch(() => null);
-  if(sub){ await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint}).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+  if(sub){ await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint}).catch(() => {}); await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint, slot: "here"}).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
   alertMsg = "Alerts are off."; renderAlerts();
 }
 async function renderAlerts(busy){
   const st = busy ? "busy" : await alertState(), towns = await townsReady;
-  const spot = homeLoc ? RankCore.describePlace(towns, homeLoc[0], homeLoc[1]).place : null;
+  const spot = alertSpot() ? RankCore.describePlace(towns, alertSpot()[0], alertSpot()[1]).place + (house ? " (your home)" : "") : null;
   const types = adv => ALERT_TYPES.filter(t => adv || !t[4]).map(([k, n, d, , pro]) => `<label><input type="checkbox" data-k="${k}" ${alertPrefs[k] ? "checked" : ""} ${st !== "on" ? "disabled" : ""}><span>${n}${pro ? " (chasers)" : ""}<small>${d}</small></span></label>`).join("");
   const body = adv => {
     const head = `<h4>Storm alerts on this phone</h4>`;
@@ -3151,7 +3209,10 @@ async function renderAlerts(busy){
     if(st === "blocked") return head + `<div class="al"><p>Notifications are blocked for this app. Turn them on in your phone's Settings (Notifications → Target Board), then come back.</p></div>`;
     const where = spot ? `for <b>${esc(spot)}</b>` : "once you set your spot";
     const stale = st === "on" && serverAge != null && serverAge > 15 ? `<p class="w warn">The alerts server last checked for warnings ${serverAge} minutes ago, so alerts may be late. Keep a second way to get warnings (weather radio or TV).</p>` : "";
-    return head + `<div class="al">${st === "on" ? `<p>Alerts are on ${where}.</p>` : `<p>Get a notification ${where} when it matters, even with the app closed.</p>`}${stale}
+    return head + `<div class="al">${st === "on" ? `<p>Alerts are on. Choose where and what below.</p>` : `<p>Get a notification ${where} when it matters, even with the app closed.</p>`}${stale}
+      ${st === "on" ? (() => { const W = alertWhere(), hs = alertSpot(), hp = hs ? RankCore.describePlace(towns, hs[0], hs[1]).place : null, cp = hereLoc ? RankCore.describePlace(towns, hereLoc[0], hereLoc[1]).place : null;
+        return `<div class="awh"><b>Where</b><label><input type="checkbox" data-w="home" ${W.home ? "checked" : ""}><span>${house ? "At my home" : "At my spot"}<small>${hp ? esc(hp) : "Not set yet"}</small></span></label>
+          <label><input type="checkbox" data-w="here" ${W.here ? "checked" : ""}><span>At my current location<small>${cp ? `Last seen: ${esc(cp)}. ` : ""}A web app can't follow you while it's closed, so open it when you get somewhere new and it updates.</small></span></label></div><b class="awt">What</b>`; })() : ""}
       ${types(adv)}
       ${(() => { const q = alertPrefs.quiet, hrs = sel => [...Array(24).keys()].map(h => `<option value="${h}" ${h === sel ? "selected" : ""}>${h % 12 || 12} ${h < 12 ? "AM" : "PM"}</option>`).join(""), dis = st !== "on" ? "disabled" : "";
         return `<div class="qh"><label><input type="checkbox" data-q="on" ${q ? "checked" : ""} ${dis}> Quiet hours</label><select data-q="s" aria-label="Quiet hours start" ${dis}>${hrs(q ? q[0] : 22)}</select>to<select data-q="e" aria-label="Quiet hours end" ${dis}>${hrs(q ? q[1] : 6)}</select>
@@ -3171,6 +3232,12 @@ async function renderAlerts(busy){
       if(a === "test"){ const sub = await pushSub(); const t = sub ? await postJSON(alertWorker + "/test", {endpoint: sub.endpoint}).catch(() => ({})) : {}; alertMsg = t.ok ? "Test sent." : "Test didn't go through."; renderAlerts(); }
       if(a === "spot") navigator.geolocation?.getCurrentPosition(p => setHome(p.coords.latitude, p.coords.longitude), () => { alertMsg = "Location is blocked."; renderAlerts(); });
     }));
+    root.querySelectorAll("input[data-w]").forEach(i => i.addEventListener("change", async () => {
+      alertPrefs.where = {...alertWhere(), [i.dataset.w]: i.checked}; try { localStorage.setItem("tb-alert-prefs", JSON.stringify(alertPrefs)); } catch {}
+      if(i.dataset.w === "here" && i.checked && !hereLoc){ alertMsg = "Finding you… allow location if your phone asks."; renderAlerts(); useHere(true);
+        navigator.geolocation?.getCurrentPosition(() => { alertMsg = "Saved. Current-location alerts are on."; renderAlerts(); }, () => { alertMsg = "Location is blocked, so current-location alerts can't start. Allow it in your phone's settings."; renderAlerts(); }); return; }
+      const W = alertWhere(); try { await syncAlerts(); alertMsg = !W.home && !W.here ? "Saved. No place is switched on, so no alerts will come." : "Saved."; } catch(e){ alertMsg = "Couldn't save: " + e.message; } renderAlerts();
+    }));
     root.querySelectorAll("[data-q]").forEach(i => i.addEventListener("change", async () => {
       const g = k => root.querySelector(`[data-q="${k}"]`); alertPrefs.quiet = g("on").checked ? [+g("s").value, +g("e").value] : null;
       try { localStorage.setItem("tb-alert-prefs", JSON.stringify(alertPrefs)); } catch {}
@@ -3183,6 +3250,7 @@ async function renderAlerts(busy){
   }
 }
 alertsReady.then(() => renderAlerts());
+if((spotMode === "here" || alertPrefs.where?.here) && navigator.permissions?.query) navigator.permissions.query({name: "geolocation"}).then(p => { if(p.state === "granted") useHere(true); }).catch(() => {});
 $("aboutPage").addEventListener("click", e => { const o = e.target.closest("[data-open]")?.dataset.open; if(!o) return; if(o === "fb") $("fbBtn").click(); else { setView(o); scrollTo(0, 0); } });
 // Send feedback: a short note saved on the alerts server for the app's owner to read. No location is sent.
 $("fbBtn").addEventListener("click", () => {

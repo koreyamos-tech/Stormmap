@@ -266,7 +266,7 @@ async function sendAll(run, queue, sent, vapid, now) {
     }
     if (run.n + 1 > BUDGET) { deferred++; continue; }
     run.n++;
-    const st = await sendPush(s.sub, { title: m.title, body: m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
+    const st = await sendPush(s.sub, { title: m.title, body: (s.tag ? `${s.tag}${s.place ? ` (${s.place})` : ""}: ` : "") + m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
       { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0);
     changed = true;
     if (st === 404 || st === 410) { gone.add(s.id); continue; }
@@ -440,7 +440,9 @@ async function handle(req, env, ctx) {
   const sub = b.subscription, endpoint = sub?.endpoint || b.endpoint;
   let host = ""; try { host = new URL(endpoint).hostname; } catch { }
   if (!endpoint || !/^https:\/\//.test(endpoint) || !PUSH_HOSTS.test(host)) return json({ error: "missing or unsupported subscription" }, 400, origin);
-  const id = await idOf(endpoint);
+  // One phone can hold two alert records: its home (the default slot) and its current location (slot "here"), each switched on or off on its own.
+  const slot = b.slot === "here" ? "here" : "";
+  const id = await idOf(endpoint + (slot ? "|" + slot : ""));
   if (url.pathname === "/status") { // does the server still have this phone, and for which spot/settings?
     const s = await env.ALERTS.get("sub:" + id, "json"), hb = (await env.ALERTS.get("hb", "json")) || {};
     return json(s ? { on: true, spot: s.spot, prefs: s.prefs, warningsCheckedMin: ageMin(hb.fast) } : { on: false, warningsCheckedMin: ageMin(hb.fast) }, 200, origin);
@@ -455,7 +457,7 @@ async function handle(req, env, ctx) {
     for (const k of ["timers", "hazards", "reports"]) prefs[k] = bp[k] !== false;
     prefs.quiet = Array.isArray(bp.quiet) && bp.quiet.length === 2 && bp.quiet.every(h => Number.isInteger(h) && h >= 0 && h < 24) ? bp.quiet : null;
     const z = old?.zones && km(old.spot, spot) < 1 ? { zones: old.zones, state: old.state } : await zonesOf(getJSON, spot);
-    const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), updated: Date.now(), created: old?.created || Date.now() };
+    const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), tag: String(b.tag || "").replace(/[^A-Za-z ]/g, "").slice(0, 24), updated: Date.now(), created: old?.created || Date.now() };
     await env.ALERTS.put("sub:" + id, JSON.stringify(rec));
     const fresh = (await env.ALERTS.get("subs", "json")) || {}; fresh[id] = rec; await env.ALERTS.put("subs", JSON.stringify(fresh));
     return json({ ok: true, id, zones: !!z.zones }, 200, origin);
@@ -463,7 +465,7 @@ async function handle(req, env, ctx) {
   if (url.pathname === "/unsubscribe") { const fresh = (await env.ALERTS.get("subs", "json")) || {}; if (fresh[id]) { delete fresh[id]; await env.ALERTS.put("subs", JSON.stringify(fresh)); } await env.ALERTS.delete("sub:" + id); return json({ ok: true }, 200, origin); }
   if (url.pathname === "/test") {
     const s = subs[id] || (await env.ALERTS.get("sub:" + id, "json")); if (!s) return json({ error: "not signed up" }, 404, origin);
-    const st = await sendPush(s.sub, { title: "Alerts are on", body: `You'll get storm alerts for ${s.place || "your spot"}. This is a test.`, tag: "test" }, await vapidKeys(env), SITE, { ttl: 600 }).catch(() => 0);
+    const st = await sendPush(s.sub, { title: "Alerts are on", body: `You'll get storm alerts for ${s.tag ? s.tag.toLowerCase() + ": " : ""}${s.place || "your spot"}. This is a test.`, tag: "test" }, await vapidKeys(env), SITE, { ttl: 600 }).catch(() => 0);
     return json({ ok: st >= 200 && st < 300, status: st }, 200, origin);
   }
   return json({ error: "not found" }, 404, origin);
