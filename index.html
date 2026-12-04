@@ -146,6 +146,9 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .cal .n{text-align:right;color:var(--mute);font-size:12px}
 /* --- page modes --- */
 body.view-home .pro-only, body.view-pro .home-only{display:none!important}
+.modeSw{display:block;width:calc(100% - 28px);margin:16px 14px 22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;text-align:left}
+.modeSw small{display:block;font-weight:400;font-size:12.5px;color:var(--mute);margin-top:3px}
+#home .modeSw{width:100%;margin:16px 0 6px}
 body.view-home #vpanel, body.view-home .strip, body.view-home .icpt{display:none!important}
 .views{display:inline-flex;gap:2px;background:#0d1424;border:1px solid var(--line);border-radius:10px;padding:3px}
 .views button{min-height:32px;padding:4px 12px;border:0;border-radius:7px;background:transparent;color:var(--mute);font-size:13px}
@@ -365,6 +368,7 @@ header .sm{display:none}
       <div class="hm-card" id="hmAlerts"></div>
       <div id="hmReady" class="v2-only"></div>
       <div id="hmLearn"></div>
+      <button type="button" class="modeSw" data-go="pro">Switch to Advanced mode<small>Targets, radar tools and couplets for chasers and photographers</small></button>
     </section>
     <div class="sec pro-only">
       <h2 id="dayTitle">Today's targets</h2>
@@ -385,6 +389,7 @@ header .sm{display:none}
       Prototype. Targets rank the SPC Day 1 outlook against hourly HRRR data (CAPE, CIN, dewpoint, and shear from 10 m, 850 mb and 500 mb winds). Each target's hodograph, 0–1/0–6 km shear, SRH and Bunkers storm motion come from the full HRRR wind profile at the peak hour. Photo scores weigh light at the storms' peak hour (golden hour, blue hour or lightning after dark), cloud-base height for visible structure, low cloud, haze and storm speed. Live NEXRAD reflectivity around each target (discrete cores vs. clustered or linear rain) feeds the chase score, counting for more as the peak hour gets closer. Tornado odds are my own estimate: SPC's tornado probability adjusted by the HRRR significant tornado parameter and live radar, with the EF-scale split scaled to STP. NWS warnings always come first.
       Overall rank blends 65% chase score and 35% photo score. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
     </details>
+    <button type="button" class="modeSw pro-only" data-go="home">Switch to Beginner mode<small>Plain-language storm info for your home</small></button>
   </aside>
 </div>
 
@@ -1668,6 +1673,7 @@ function setView(v){
   if(v === "home"){ homeCentered = false; renderHome(); } else if(lastCands.length) renderTargets(lastCands, fittedDay === curDay);
 }
 document.querySelectorAll(".views button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+document.querySelectorAll(".modeSw").forEach(b => b.addEventListener("click", () => { setView(b.dataset.go); window.scrollTo(0, 0); }));
 
 // ---------- installable app ----------
 // Service worker (sw.js): quick start, works with weak signal, and shows alerts. Plus a one-time install hint.

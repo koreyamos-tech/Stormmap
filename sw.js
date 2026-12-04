@@ -2,7 +2,7 @@
 // Caching rules: the page itself is network-first (always the newest version when online, the saved copy when not);
 // app files and map libraries are served from cache and refreshed in the background. Weather data, radar and
 // map tiles are never cached here: they always come live.
-const VERSION = "tb-20261204a";
+const VERSION = "tb-20261204b";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "data/towns.json?v=1",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"];
@@ -18,7 +18,7 @@ self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET") return;
   if (req.mode === "navigate") { // the page: newest when online, saved copy when offline
-    e.respondWith(fetch(req).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put("index.html", copy)); return r; })
+    e.respondWith(fetch(req.url, {cache: "no-store", credentials: "same-origin"}).then(r => { const copy = r.clone(); caches.open(VERSION).then(c => c.put("index.html", copy)); return r; })
       .catch(() => caches.match("index.html").then(r => r || caches.match("./"))));
     return;
   }
