@@ -42,7 +42,7 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json", "learn.json", "learn-grid.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json", "learn.json", "learn-grid.json", "report.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
 // What past storm days taught the app: applied to every ranking, couplet chance and timer this job makes.
 function useLearn() { try { const l = JSON.parse(readFileSync("data/learn.json", "utf8")); RankCore.setLearn(l); ScanCore.setLearn(l); } catch { } }

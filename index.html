@@ -518,6 +518,13 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #fb textarea,#fb input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line);background:#0f1729;color:var(--ink);font:16px/1.4 Barlow,sans-serif;padding:10px 12px;margin-bottom:10px}#fb textarea{min-height:130px;resize:vertical}
 #fb .row{display:flex;gap:10px}#fb button{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:15px}#fb button.go{background:#4fb3ff;color:#08111f;border-color:#4fb3ff}
 #fb .msg{font-size:13.5px;color:#ffb36b;min-height:18px;margin:0 0 8px}
+#yday .ys{font-size:14.5px;line-height:1.5;margin:0 0 10px}#yday h4{font:700 12px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 6px}
+#yday .yh{display:flex;gap:10px;align-items:center;margin-bottom:8px}#yday .yg{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font:700 26px/1 "Barlow Condensed",sans-serif}
+#yday .yr{padding:9px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}#yday .yr:first-of-type{border-top:0}
+#yday .yr b{font-size:14.5px}#yday .yr small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+#yday .oc{display:inline-block;margin-top:5px;padding:2px 9px;border-radius:999px;font-weight:700;font-size:12px}#yday .oc.hit{background:#5fd3c926;color:#5fd3c9}#yday .oc.miss{background:#ff8a1f26;color:#ffb36b}#yday .oc.na{background:#ffffff12;color:var(--mute)}
+#yday .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}#yday button,#yday a.b{display:inline-flex;align-items:center;min-height:38px;padding:4px 12px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:13px;text-decoration:none}
+#yday .snapw img{display:block;width:100%;height:auto;border-radius:10px;margin-top:8px}#yday .rm{font-style:italic}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
 .cell.meso i{background:#ffb020;width:12px;height:12px;margin:-6px 0 0 -6px}
@@ -629,6 +636,7 @@ header .sm{display:none}
     <details class="sec fold pro-only"><summary><h2>Active watches</h2><span class="sum" id="sum-watches"></span></summary><div id="watches" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
     <div class="grp pro-only">Track record</div>
+    <details class="sec fold pro-only"><summary><h2>Yesterday's storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
@@ -2183,6 +2191,82 @@ async function loadScore(){
 let coupletStats = null;
 // Timer track record: how close the storm timers have been (graded by the background job, scripts/timers.mjs).
 let timerStats = null, timerData = null;
+// ---------- Yesterday's storm report: what happened next to what the app said ----------
+// Radar as it looked at a past moment, from IEM's archive: super-res reflectivity (N0B) and storm-relative velocity (N0S) around a point.
+const pastSnapCache = new Map();
+function pastSnap(o){
+  const key = [o.site, o.lat, o.lon, o.t].join("|"); if(pastSnapCache.has(key)) return pastSnapCache.get(key);
+  const job = (async () => {
+    const tk = iso => iso.replace(/[-:TZ.]/g, "").slice(0, 12), f = d => new Date(d).toISOString().slice(0, 16) + "Z", t0 = Date.parse(o.t);
+    const near = async prod => { try { const j = await getJSONt(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${o.site}&product=${prod}&start=${f(t0 - 8*60e3)}&end=${f(t0 + 8*60e3)}`, 10000);
+      return (j.scans || []).map(x => x.ts).sort((a, b) => Math.abs(Date.parse(a) - t0) - Math.abs(Date.parse(b) - t0))[0] || null; } catch { return null; } };
+    const [tB, tS] = await Promise.all([near("N0B"), near("N0S")]); if(!tB && !tS) throw new Error("no archived radar");
+    const Z = 11, W0 = 256 * 2 ** Z, px = (la, lo) => [(lo + 180) / 360 * W0, (1 - Math.asinh(Math.tan(la * Math.PI / 180)) / Math.PI) / 2 * W0];
+    const [cx, cy] = px(o.lat, o.lon), HALF_KM = 16, half = HALF_KM * 1000 / (40075016.686 * Math.cos(o.lat * Math.PI / 180) / W0), N = 520;
+    const mosaic = async (prod, ts) => { const c = document.createElement("canvas"); c.width = c.height = N; const g = c.getContext("2d"); g.fillStyle = "#121a2e"; g.fillRect(0, 0, N, N); if(!ts) return c; g.imageSmoothingEnabled = false;
+      const x0 = Math.floor((cx - half) / 256), x1 = Math.floor((cx + half) / 256), y0 = Math.floor((cy - half) / 256), y1 = Math.floor((cy + half) / 256), sc = N / (2 * half), jobs = [];
+      for(let x = x0; x <= x1; x++) for(let y = y0; y <= y1; y++) jobs.push((async () => { const img = new Image(); img.crossOrigin = "anonymous"; img.src = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${o.site}-${prod}-${tk(ts)}/${Z}/${x}/${y}.png`;
+        try { await img.decode(); g.drawImage(img, (x * 256 - (cx - half)) * sc, (y * 256 - (cy - half)) * sc, 256 * sc + 0.5, 256 * sc + 0.5); } catch {} })());
+      await Promise.all(jobs); return c; };
+    const [rc, vel] = await Promise.all([mosaic("N0B", tB), mosaic("N0S", tS)]);
+    const T = (await townsReady)?.towns || [], kLat = 111.2, kLon = 111.2 * Math.cos(o.lat * Math.PI / 180), picks = [];
+    for(const t of T.filter(t => Math.abs(t[3] - o.lat) < 0.16 && Math.abs(t[4] - o.lon) < 0.2).map(t => [t, Math.hypot((t[3] - o.lat) * kLat, (t[4] - o.lon) * kLon)]).sort((a, b) => a[1] - b[1]))
+      if(picks.length < 6 && picks.every(q => Math.hypot((q[3] - t[0][3]) * kLat, (q[4] - t[0][4]) * kLon) > 6)) picks.push(t[0]);
+    const W = 1080, H = 740, Y = 128, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+    g.fillStyle = "#0b1020"; g.fillRect(0, 0, W, H); g.fillStyle = o.col || "#ff8a1f"; g.fillRect(0, 0, 12, 112);
+    g.fillStyle = "#eef3ff"; g.font = "700 46px 'Barlow Condensed', sans-serif"; g.fillText(o.head, 32, 56);
+    g.fillStyle = "#94a3c4"; g.font = "500 27px Barlow, sans-serif"; g.fillText(`K${o.site} · ${fmtTime(new Date(tS || tB))} ${new Date(t0).toLocaleDateString([], {month: "short", day: "numeric"})} · ${o.place}`, 32, 96);
+    const pane = (img, x, label) => { g.save(); g.beginPath(); g.roundRect(x, Y, N, N, 16); g.clip(); g.drawImage(img, x, Y);
+      const toPx = (la, lo) => { const [mx, my] = px(la, lo); return [x + (mx - (cx - half)) / (2 * half) * N, Y + (my - (cy - half)) / (2 * half) * N]; };
+      g.font = "600 21px Barlow, sans-serif"; g.lineJoin = "round";
+      for(const t of picks){ const [qx, qy] = toPx(t[3], t[4]); g.fillStyle = "#eef3ff"; g.beginPath(); g.arc(qx, qy, 4.5, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = "#0b1020d0"; g.strokeText(t[0], qx + 8, qy - 7); g.fillText(t[0], qx + 8, qy - 7); }
+      const ppk = N / (2 * HALF_KM); g.strokeStyle = "#fff"; g.lineWidth = 3; g.setLineDash([9, 6]); g.beginPath(); g.arc(x + N / 2, Y + N / 2, 4 * ppk, 0, 7); g.stroke(); g.setLineDash([]);
+      const sb = 5 * 1.609 * ppk; g.fillStyle = "#eef3ff"; g.fillRect(x + 18, Y + N - 24, sb, 5); g.font = "700 19px Barlow, sans-serif"; g.fillText("5 mi", x + 18, Y + N - 34);
+      g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Barlow, sans-serif"; g.fillText(label, x + 25, Y + 38); g.restore(); };
+    pane(rc, 14, tB ? "REFLECTIVITY" : "REFLECTIVITY: NOT ARCHIVED"); pane(vel, W - 14 - N, tS ? "VELOCITY" : "VELOCITY: NOT ARCHIVED");
+    g.fillStyle = "#eef3ff"; g.font = "600 26px Barlow, sans-serif"; g.fillText(o.foot, 32, Y + N + 50);
+    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("TARGET BOARD", W - 32, Y + N + 50); g.textAlign = "left";
+    return c.toDataURL("image/jpeg", 0.86);
+  })();
+  pastSnapCache.set(key, job); job.catch(() => pastSnapCache.delete(key)); return job;
+}
+let ydayData = null;
+async function loadYday(){
+  const el = $("yday"); let r;
+  try { r = await getJSON(PRE_BASE + "data/report.json?t=" + Date.now()); } catch { el.className = "empty"; el.textContent = "The first report appears the afternoon after the first full storm day (6 AM to 6 AM Central) has been checked against NWS storm reports."; setSum("yday", "after the first storm day"); return; }
+  ydayData = r; const d0 = new Date(r.date + "T18:00:00Z"), dayTxt = d0.toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"}), hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  const GC = {A: "#5fd3c9", B: "#4fb3ff", C: "#ffe066", D: "#ffa500", F: "#c08cff", "–": "#8a9bbd"}, g = r.card?.grade || "–";
+  const core = pl => String(pl || "").replace(/^\d+ mi [NSEW]+ of /, ""), q = (what, pl) => encodeURIComponent(`${what} ${core(pl)} ${d0.toLocaleDateString("en-US", {month: "long", day: "numeric", year: "numeric"})}`);
+  const photos = (what, pl) => `<a class="b" target="_blank" rel="noopener" href="https://www.google.com/search?tbm=isch&q=${q(what, pl)}">Look for photos</a><a class="b" target="_blank" rel="noopener" href="https://x.com/search?f=media&q=${q(what, pl)}">On X</a>`;
+  const tgt = (r.targets || []).map(p => { const h = p.hit; return `<div class="yr"><b>#${p.rank} ${esc(p.place)}</b><small>We said: chase score ${p.score}${p.tor != null ? `, tornado chance ~${o10(p.tor)}` : ""}</small>
+      <span class="oc ${!h ? "na" : h.tor ? "hit" : h.sev ? "hit" : "miss"}">${!h ? "Not checked yet" : h.tor ? `Tornado within 25 mi (${h.tor} report${h.tor > 1 ? "s" : ""})` : h.sev ? `${h.sev} severe report${h.sev > 1 ? "s" : ""} within 25 mi, no tornado` : `Nothing reported within 25 mi${h.nearTorMi != null ? ` (nearest tornado ${h.nearTorMi} mi)` : ""}`}</span></div>`; }).join("");
+  const flg = (r.flagged || []).map((f, i) => `<div class="yr"><b>~${Math.round(f.pmax * 100)}% tornado chance · ${esc(f.place)}</b><small>We flagged it ${esc(hm(f.first))}${f.last !== f.first ? ` to ${esc(hm(f.last))}` : ""} on K${esc(f.site)} · rotation up to ${f.vrot} kt · seen on ${f.sightings} scan${f.sightings === 1 ? "" : "s"}</small>
+      <span class="oc ${!f.checked ? "na" : f.hit ? "hit" : "miss"}">${!f.checked ? "Not checked yet" : f.hit ? `A tornado followed${f.nearTorMi != null ? ` (${f.nearTorMi} mi from the storm's track)` : ""}` : `No tornado reported${f.nearTorMi != null ? ` (nearest ${f.nearTorMi} mi)` : ""}`}</span>
+      <div class="row"><button type="button" data-snap="f${i}">Radar at the time</button>${photos(f.hit ? "tornado" : "storm", f.place)}</div><div class="snapw"></div></div>`).join("");
+  const tor = (r.tornadoes || []).map((t, i) => { const s2 = ScanCore.reportSource(t.src); return `<div class="yr"><b>Tornado · ${esc(lsrCity({city: t.city, state: t.st}))}</b><small>${esc(hm(t.t))} · ${s2.confirmed ? "✓ " : ""}${esc(s2.label)}</small>${t.remark ? `<small class="rm">${esc(t.remark)}</small>` : ""}
+      <span class="oc ${t.caught ? "hit" : "miss"}">${t.caught ? "We had this storm flagged in the hour before" : "We did not have this one flagged"}</span>
+      <div class="row"><button type="button" data-snap="t${i}">Radar at the time</button>${photos("tornado", (t.city || "") + " " + (t.st || ""))}</div><div class="snapw"></div></div>`; }).join("");
+  el.className = ""; el.innerHTML = `<div class="yh"><span class="yg" style="background:${GC[g]}22;color:${GC[g]}">${esc(g)}</span><div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${r.card?.score != null ? ` · ${r.card.score} of 100` : ""}${r.final ? "" : " · late reports still being added"}</div></div></div>
+    <p class="ys">${esc(r.summary)}</p>
+    ${tgt ? `<h4>Morning targets vs. what happened</h4>${tgt}${r.baseline ? `<div class="yr status">For comparison, a random spot in the same risk area had a ${Math.round(r.baseline.tor * 100)}% chance of a tornado within 25 mi and a ${Math.round(r.baseline.sev * 100)}% chance of any severe report.</div>` : ""}` : ""}
+    ${flg ? `<h4>Storms we flagged vs. what happened</h4>${flg}` : ""}
+    ${tor ? `<h4>Tornadoes that were reported</h4>${tor}` : ""}
+    ${r.timers?.graded ? `<h4>Storm timers</h4><div class="yr">Arrival times landed within 10 minutes <b>${r.timers.within10} of ${r.timers.graded}</b> times${r.timers.noshow ? `; ${r.timers.noshow} storm${r.timers.noshow === 1 ? "" : "s"} never arrived` : ""}.</div>` : ""}
+    <div class="row" style="margin-top:12px"><button type="button" data-a="share">Share this report</button></div>
+    <p class="scHow" style="margin-top:10px">Photo links open a web search for that place and date; the photos belong to the people who took them, so the app links to them instead of copying them. Radar pictures come from the NWS radar archive.</p>`;
+  setSum("yday", `${d0.toLocaleDateString([], {month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` · grade ${r.card.grade}` : ""}`);
+}
+$("yday").addEventListener("click", async e => {
+  const r = ydayData; if(!r) return; const b = e.target.closest("button"); if(!b) return;
+  if(b.dataset.a === "share"){ const text = `Target Board storm report, ${new Date(r.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` (grade ${r.card.grade})` : ""}: ${r.summary} ${location.origin + location.pathname}`;
+    try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } } catch {} return; }
+  const id = b.dataset.snap; if(!id) return; const box = b.closest(".yr").querySelector(".snapw"); if(box.dataset.done) return; box.dataset.done = "1"; box.innerHTML = `<div class="snapload">Loading the radar archive…</div>`;
+  const i = +id.slice(1), isF = id[0] === "f", x = isF ? r.flagged[i] : r.tornadoes[i]; let o;
+  if(isF) o = {site: x.site, lat: x.lat, lon: x.lon, t: x.t, place: x.place, col: x.hit ? "#5fd3c9" : "#ff8a1f", head: `Flagged: ~${Math.round(x.pmax * 100)}% tornado chance`, foot: `Rotation up to ${x.vrot} kt · ${x.checked ? (x.hit ? "a tornado followed" : "no tornado reported") : "not checked yet"}`};
+  else { await nexradReady; const site = (nexrad || []).map(n => [n, kmBetween([x.lat, x.lon], [n.lat, n.lon])]).sort((a, b) => a[1] - b[1])[0]?.[0];
+    o = site ? {site: site.id, lat: x.lat, lon: x.lon, t: new Date(x.t).toISOString(), place: lsrCity({city: x.city, state: x.st}), col: x.caught ? "#5fd3c9" : "#ff8a1f", head: "Tornado reported here", foot: x.caught ? "The app had this storm flagged in the hour before" : "The app did not have this storm flagged"} : null; }
+  try { if(!o) throw 0; const url = await pastSnap(o); box.innerHTML = `<img src="${url}" alt="Archived radar: reflectivity and velocity near ${esc(o.place)}">`; } catch { box.innerHTML = `<div class="snapload">The radar archive didn't have that moment.</div>`; delete box.dataset.done; }
+});
 // Self-correction: what verified storm days have taught the app (built by the background job, scripts/learn.mjs).
 async function loadLearn(){
   let l; try { l = await getJSON(PRE_BASE + "data/learn.json?t=" + Date.now()); } catch { setSum("learn", "collecting"); $("learn").textContent = "Collecting its first verified results."; return; }
@@ -3139,7 +3223,7 @@ async function boot(){
   // Safety first: warnings, reports and storm positions load right away. Track records and discussions wait a moment so they don't compete.
   fast(); safe(loadLearn, "learn"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
   setTimeout(() => { safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); }, 2500);
-  setTimeout(() => { safe(loadMDs, "mds"); safe(loadScore, "score"); }, 5000);
+  setTimeout(() => { safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadYday, "yday"); }, 5000);
   vSync(map, vmap, 7); updateVel();
 }
 boot();
@@ -3154,6 +3238,7 @@ every(async () => { await safe(loadCells); if(view === "home") renderHome(); }, 
 every(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 every(slow, 10*60*1000);
 every(() => safe(loadScore, "score"), 30*60*1000);
+every(() => safe(loadYday, "yday"), 60*60*1000);
 every(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
 every(() => safe(loadTimers, "tscore"), 15*60*1000);
 every(() => safe(loadLearn, "learn"), 30*60*1000);
