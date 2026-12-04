@@ -65,21 +65,46 @@ export function clusters(fl, now, prev = []) {
       if (h > 0.08) { const e = kmE(mean(late, 1) - mean(early, 1), (la + lb) / 2) / h, n = kmN(la - lb) / h; if (Math.hypot(e, n) <= 90) mv = [e, n]; } }
     // Steady it with the last pass's answer for the same storm (lightning centers jump around more than rain cores do).
     // Each pass only nudges the running answer: 40% new, 60% what earlier passes found.
-    const old = prev.filter(c => c.mv && !c.est).map(c => [c, Math.hypot(kmE(c.lon - lon, lat), kmN(c.lat - lat))]).filter(x => x[1] < 25).sort((a, b) => a[1] - b[1])[0]?.[0];
+    const old = prev.filter(c => c.mv && !c.est).map(c => [c, Math.hypot(kmE(c.lon - lon, lat), kmN(c.lat - lat))]).filter(x => x[1] < 25 + r).sort((a, b) => a[1] - b[1])[0]?.[0];
     if (old) mv = mv ? [0.4 * mv[0] + 0.6 * old.mv[0], 0.4 * mv[1] + 0.6 * old.mv[1]] : old.mv;
     const id = cells.length; g.forEach(i => { owner[i] = id; });
     cells.push({ lat: +lat.toFixed(3), lon: +lon.toFixed(3), n: g.length, rate: +(recent.length / 6).toFixed(1), r: Math.round(r), mv: mv ? mv.map(v => +v.toFixed(1)) : null, last: new Date(Math.max(...g.map(i => fl[i][2]))).toISOString() });
   }
-  // Storms in the same part of the Gulf ride the same winds. A storm whose own track disagrees wildly with its neighbors
-  // (or that is too new or too sparse to track) takes the neighbors' typical motion instead, marked est so the app can say so.
+  return { cells, owner };
+}
+
+// Fallback when the winds aloft can't be fetched: storms in the same part of the Gulf ride the same winds, so a storm that is
+// too new or sparse to track (or wildly disagrees with its neighbors) takes the neighbors' typical motion, marked est.
+export function consensus(cells) {
   const own = cells.map(c => c.mv), med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
   cells.forEach((c, i) => { const nb = cells.map((d, j) => j !== i && own[j] && Math.hypot(kmE(d.lon - c.lon, c.lat), kmN(d.lat - c.lat)) < 400 ? own[j] : null).filter(Boolean);
     if (nb.length < 2) return; const m = [med(nb.map(v => v[0])), med(nb.map(v => v[1]))];
     if (!own[i] || Math.hypot(own[i][0] - m[0], own[i][1] - m[1]) > 35) { c.mv = m.map(v => +v.toFixed(1)); c.est = true; } });
-  return { cells, owner };
+}
+// Winds aloft: thunderstorms mostly drift with the average wind between about 5,000 and 18,000 ft (850, 700 and 500 mb).
+// Lightning centers jump around, so that steering wind anchors every storm's motion: a storm's own lightning track counts
+// for half when it roughly agrees, and is set aside (est) when it doesn't or when the storm is too new to track.
+const steerCache = new Map(); // half-degree box -> { at, v: [east, north] km/h }
+export async function steer(cells, getJSON, now = Date.now()) {
+  const kOf = c => (Math.round(c.lat * 2) / 2).toFixed(1) + "," + (Math.round(c.lon * 2) / 2).toFixed(1);
+  const need = [...new Set(cells.map(kOf))].filter(k => !(steerCache.get(k)?.at > now - 45 * 60e3)).slice(0, 40);
+  if (need.length) {
+    const q = new URLSearchParams({ latitude: need.map(k => k.split(",")[0]).join(","), longitude: need.map(k => k.split(",")[1]).join(","),
+      hourly: [850, 700, 500].flatMap(l => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`]).join(","), models: "gfs_global", wind_speed_unit: "kmh", timezone: "GMT", forecast_hours: "1" });
+    let js = await getJSON("https://api.open-meteo.com/v1/forecast?" + q); if (!Array.isArray(js)) js = [js];
+    js.forEach((j, i) => { let e = 0, n = 0, k = 0;
+      for (const l of [850, 700, 500]) { const sp = j.hourly?.[`wind_speed_${l}hPa`]?.[0], dr = j.hourly?.[`wind_direction_${l}hPa`]?.[0]; if (sp == null || dr == null) continue;
+        const to = (dr + 180) * Math.PI / 180; e += sp * Math.sin(to); n += sp * Math.cos(to); k++; }
+      if (k) steerCache.set(need[i], { at: now, v: [e / k, n / k] }); });
+  }
+  let used = 0;
+  for (const c of cells) { const s = steerCache.get(kOf(c))?.v; if (!s) continue; used++;
+    if (c.mv && Math.hypot(c.mv[0] - s[0], c.mv[1] - s[1]) <= 30) c.mv = [(c.mv[0] + s[0]) / 2, (c.mv[1] + s[1]) / 2].map(v => +v.toFixed(1));
+    else { c.mv = s.map(v => +v.toFixed(1)); c.est = true; } }
+  return used;
 }
 
-export async function updateOffshore({ fetchBytes, now = Date.now() }) {
+export async function updateOffshore({ fetchBytes, getJSON, now = Date.now() }) {
   const keys = [...new Set([...(await list(prefix(now - 3600e3)).catch(() => [])), ...(await list(prefix(now)))])]
     .map(k => [k, keyTime(k)]).filter(x => x[1] > now - WINDOW - 20e3).sort((a, b) => a[1] - b[1]);
   for (const k of [...seen.keys()]) if (!(seen.get(k).t > now - WINDOW - 60e3)) seen.delete(k);
@@ -94,9 +119,11 @@ export async function updateOffshore({ fetchBytes, now = Date.now() }) {
   for (const { t, pts } of seen.values()) if (t > valid - WINDOW) for (const p of pts) fl.push([p[0], p[1], t + 10e3]);
   let prev = []; try { const o = JSON.parse(readFileSync(FILE, "utf8")); if (valid - Date.parse(o.valid) < 12 * 60e3) prev = o.cells || []; } catch { }
   const { cells, owner } = clusters(fl, valid, prev);
+  let steered = 0; try { if (getJSON && cells.length) steered = await steer(cells, getJSON, now); } catch (e) { console.log(`[offshore] winds aloft: ${e.message}`); }
+  if (steered < cells.length) consensus(cells.filter(c => !c.est));
   // Recent flashes for the map and for timing at a spot: [lat, lon, minutes old, which storm]. Newest kept if there are too many.
   const pts = fl.map((p, i) => [p, owner[i]]).filter(([p, c]) => c >= 0 && valid - p[2] <= SHOW).sort((a, b) => b[0][2] - a[0][2]).slice(0, MAX_PTS)
     .map(([p, c]) => [+p[0].toFixed(2), +p[1].toFixed(2), Math.round((valid - p[2]) / 60e3), c]);
   writeFileSync(FILE, JSON.stringify({ updated: new Date(now).toISOString(), valid: new Date(valid).toISOString(), windowMin: WINDOW / 60e3, box: BOX, files: seen.size, flashes: fl.length, cells, pts }));
-  return { files: seen.size, read: todo.length - failed, failed, flashes: fl.length, storms: cells.length, moving: cells.filter(c => c.mv).length };
+  return { files: seen.size, read: todo.length - failed, failed, flashes: fl.length, storms: cells.length, moving: cells.filter(c => c.mv).length, tracked: cells.filter(c => c.mv && !c.est).length, steered };
 }

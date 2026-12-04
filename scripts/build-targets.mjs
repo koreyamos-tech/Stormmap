@@ -109,7 +109,7 @@ async function couplets() { try { await updateCouplets({ RankCore, getJSON, fetc
 async function timers() { try { log("timers", JSON.stringify(await updateTimers({ RankCore, getJSON, fetchBytes, inflate, towns }))); } catch (e) { log("timers", `failed: ${e.message}`); } }
 
 // Lightning beyond radar range (deepwater Gulf): never allowed to hold up or break the rest of the job.
-async function offshore() { try { log("offshore", JSON.stringify(await Promise.race([updateOffshore({ fetchBytes }), new Promise((_, no) => setTimeout(() => no(new Error("took too long")), 90e3))]))); } catch (e) { log("offshore", `failed: ${e.message}`); } }
+async function offshore() { try { log("offshore", JSON.stringify(await Promise.race([updateOffshore({ fetchBytes, getJSON }), new Promise((_, no) => setTimeout(() => no(new Error("took too long")), 90e3))]))); } catch (e) { log("offshore", `failed: ${e.message}`); } }
 
 // ---------- one full pass, then keep scanning couplets ----------
 const t0 = Date.now(), RUN = (+process.env.RUN_MINUTES || 0) * 60e3, EVERY = 4 * 60e3;
