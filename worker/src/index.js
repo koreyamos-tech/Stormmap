@@ -289,6 +289,9 @@ async function zonesOf(getJ, spot) {
   } catch { return { zones: null, state: null }; }
 }
 
+// Timer corrections learned from graded storms (data/learn.json, refreshed every 30 minutes).
+let learnAt = 0;
+async function useLearn(run, now) { if (now - learnAt < 30 * 60e3) return; learnAt = now; try { ScanCore.setLearn(await run.json(DATA + "learn.json", {})); } catch { } }
 async function timerCheck(env) {
   const run = io(), subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now();
   const list = Object.values(subs).filter(s => (s.prefs || {}).timers !== false); if (!list.length) return { timers: 0 };
@@ -298,6 +301,7 @@ async function timerCheck(env) {
   if (!todo.length) return { timers: list.length, scanned: 0 };
   if (todo.length > 4) { const st = Math.floor(now / 120e3) * 4 % todo.length; todo = todo.slice(st).concat(todo.slice(0, st)).slice(0, 4); }
   const at = await radarTime(run, now); if (!at) return { timers: list.length, error: "radar stale or unreachable" };
+  await useLearn(run, now);
   const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env), dbzAt = await radarReader(run, now);
   const queue = []; let noted = false;
   for (const s of todo) {
@@ -373,6 +377,7 @@ async function handle(req, env, ctx) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: "lat and lon please" }, 400, origin);
     const ck = new Request(`https://scan.cache/${lat},${lon}`), hit = await caches.default.match(ck); if (hit) return new Response(hit.body, { headers: { "Content-Type": "application/json", ...cors(origin) } });
     const run = io(), at = await radarTime(run, now);
+    await useLearn(run, now);
     const res = at ? await ScanCore.scanLine({ lat, lon, cells: await loadCells(run), dbzAt: await radarReader(run, now), now: at }) : { error: "radar stale or unreachable" };
     const m = t => t == null ? null : Math.round((t - now) / 6e3) / 10;
     const out = res && !res.slow && !res.error ? { mph: Math.round(res.kmh * 0.621), from: Math.round(res.from), overMin: m(res.over?.leave), nextMin: m(res.next?.arrive), nextDurMin: res.next ? Math.round(res.next.dur / 6e3) / 10 : null,

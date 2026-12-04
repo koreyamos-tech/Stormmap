@@ -84,6 +84,28 @@
     return {dn, tp: Math.round(tp), sig};
   }
 
+  // ---------- learning: corrections fitted from verified storm days (scripts/learn.mjs -> data/learn.json) ----------
+  let LEARN = null;
+  function setLearn(l) { LEARN = l && l.v === 1 ? l : null; }
+  const getLearn = () => LEARN;
+  // The raw ingredients the ranking learns from, for a candidate or a saved grid row.
+  function learnFeats(p) { return { cat: CAT_SCORE[p.dn] || 0, tp: p.tp || 0, env: p.env || 0, lsh: p.lsh || 0, dsh: p.dsh || 0, cape: Math.min(p.cape || 0, 4000), watch: p.inTorWatch ? 1 : 0 }; }
+  // Score points to add or take away, by ingredient. Zero until the fit beats the original formula on held-out storm days.
+  function learnDelta(p) {
+    const r = LEARN && LEARN.rank; if (!r || !r.active) return { d: 0, parts: [] };
+    const x = learnFeats(p), parts = [];
+    for (const f of r.feats) { const d = f.w * (x[f.k] - f.mean) / f.sd / Math.max(r.b, 0.15) * r.trust; if (Math.abs(d) >= 0.05) parts.push({ name: f.name, d: +d.toFixed(2) }); }
+    const d = clamp(parts.reduce((s, q) => s + q.d, 0), -r.cap, r.cap);
+    return { d: +d.toFixed(2), parts: parts.sort((a, b) => Math.abs(b.d) - Math.abs(a.d)) };
+  }
+  // Couplet tornado chance corrected by how often tornadoes really followed couplets like it.
+  function calCouplet(p) {
+    const c = LEARN && LEARN.couplet; if (!c || !c.active || !c.map || c.map.length < 2) return p;
+    const m = c.map; if (p <= m[0][0]) return m[0][1];
+    for (let i = 1; i < m.length; i++) if (p <= m[i][0]) return m[i - 1][1] + (m[i][1] - m[i - 1][1]) * (p - m[i - 1][0]) / (m[i][0] - m[i - 1][0]);
+    return m[m.length - 1][1];
+  }
+
   function evalHour(h, i) {
     const cape = h.cape[i], cin = Math.abs(h.convective_inhibition[i] ?? 0), td = h.dew_point_2m[i];
     if ([cape, td, h.wind_speed_10m[i], h.wind_speed_850hPa[i], h.wind_speed_500hPa[i]].some(v => v == null)) return null;
@@ -252,7 +274,8 @@
       finalize(p, now);
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
-    return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString()), grid: pts.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)])};
+    return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString()), grid: pts.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)]),
+      gridF: scored.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2), p.dn, p.tp || 0, p.sig ? 1 : 0, +p.env.toFixed(2), Math.round(p.cape), +p.dsh.toFixed(1), +p.lsh.toFixed(1), Math.round(p.tdF), Math.round(p.cin), p.inTorWatch ? 1 : 0, +p.score.toFixed(2)])};
   }
 
   // Fill in hodographs for any candidates missing them (one request for all).
@@ -453,6 +476,7 @@
     for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
     // Rank by a research-based tornado chance (see torChance) instead of raw speed.
     for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 2, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1);
+    for(const f of found) if(f.kind === "cyclonic"){ f.raw = f.p; f.p = calCouplet(f.p); }
     const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
     found.sort((a, b) => rank(b) - rank(a));
     // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
@@ -461,7 +485,7 @@
     const keep = [];
     for(const f of found){
       if(!inStorm(f)) continue;
-      if(f.kind === "cyclonic"){ if(f.p < 0.08) continue; }
+      if(f.kind === "cyclonic"){ if(f.raw < 0.08) continue; }
       else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
       else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
       if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
@@ -483,7 +507,8 @@
     let m = stp < 0.5 ? 0.5 : stp < 1 ? 0.8 : stp < 3 ? 1 + (stp - 1) * 0.15 : stp < 6 ? 1.3 + (stp - 3) * 0.1 : 1.8;
     const rd = p.radar;
     if (rd && hrs <= 2) m *= rd.mode === "discrete" ? 1.3 : rd.mode === "messy" ? 0.8 : rd.mode === "none" && hrs <= 1 ? 0.6 : 1;
-    const any = clamp(spc * m, 0.5, Math.min(45, spc * 2.2));
+    const mul = LEARN && LEARN.tor && LEARN.tor.active ? LEARN.tor.mul : 1; // learned: tornadoes really seen near past picks vs. the odds given
+    const any = clamp(spc * m * mul, 0.5, Math.min(45, spc * 2.2 * Math.max(1, mul)));
     // If a tornado forms: split by STP, in the spirit of SPC's STP climatology for supercell tornadoes.
     const X = [0, 1, 3, 6, 9];
     let weak = lerp(X, [92, 85, 72, 58, 45], stp), violent = lerp(X, [0.5, 1.5, 4, 8, 13], stp);
@@ -491,7 +516,7 @@
     if (rd && hrs <= 2 && rd.mode === "messy") { weak += 6; violent = Math.max(0.5, violent - 1.5); }
     weak = clamp(weak, 30, 97); violent = clamp(violent, 0.5, 20);
     const strong = 100 - weak - violent;
-    return {stp: +stp.toFixed(1), any: +any.toFixed(1), weak: Math.round(weak), strong: Math.round(strong), violent: +violent.toFixed(1), sig2: +(any * (strong + violent) / 100).toFixed(1)};
+    return {mul, stp: +stp.toFixed(1), any: +any.toFixed(1), weak: Math.round(weak), strong: Math.round(strong), violent: +violent.toFixed(1), sig2: +(any * (strong + violent) / 100).toFixed(1)};
   }
 
   // Chase = HRRR/SPC base blended with live radar (radar counts more as the peak gets closer). Overall = 65% chase + 35% photo.
@@ -506,6 +531,7 @@
       chase = (1 - w) * base + w * rs;
     }
     p.radarW = w; p.hrsToPeak = hrs;
+    p.learn = learnDelta(p); chase += p.learn.d; // what verified storm days say this formula gets wrong
     p.chase = clamp(chase, 0, 10);
     p.overall = p.photo ? 0.65 * p.chase + 0.35 * p.photo.score : p.chase;
     p.tor = tornadoOdds(p, hrs);
@@ -549,5 +575,5 @@
     return out;
   }
 
-  return {VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

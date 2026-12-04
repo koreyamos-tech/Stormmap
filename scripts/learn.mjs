@@ -1,0 +1,110 @@
+// Learning: after each storm event, compare what the app predicted with what verifiably happened, and correct itself.
+//
+// Four things are learned, each only from finished, verified results, each pulled toward "no change" until there is
+// enough evidence, and each capped so one odd day can't swing it:
+//  1) Rankings: every grid point the morning board scanned is checked against NWS storm reports within 25 mi. A logistic
+//     fit asks which ingredients (SPC risk, SPC tornado area, HRRR environment, shear, CAPE, tornado watch) the score
+//     under- or over-weights. It's only switched on if it predicted HELD-OUT storm days better than the original formula.
+//  2) Tornado odds: tornadoes really reported near past candidates vs. the odds the app gave them.
+//  3) Couplet tornado chance: how often a tornado really followed couplets at each chance level.
+//  4) Storm timers: whether storms arrive / pass sooner or later than first predicted.
+// Output: data/learn.json, read by the app, this job and the alerts server.
+import { readFileSync, writeFileSync } from "node:fs";
+
+const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const sig = z => 1 / (1 + Math.exp(-z));
+const FEATS = [["cat", "SPC risk level"], ["tp", "SPC tornado area"], ["env", "HRRR storm environment"], ["lsh", "low-level wind shear"], ["dsh", "deep wind shear"], ["cape", "instability (CAPE)"], ["watch", "tornado watch in effect"]];
+const CAT = { 2: 0.5, 3: 2, 4: 4, 5: 6, 6: 8, 8: 10 };
+const rowX = r => ({ cat: CAT[r[2]] || 0, tp: r[3], env: r[5], lsh: r[8], dsh: r[7], cape: Math.min(r[6], 4000), watch: r[11], score: r[12] });
+
+// Ridge-penalised logistic regression by Newton's method. X rows start with [1, score, ...]; the first `free` columns aren't penalised.
+function fit(X, y, w, lam, free = 2) {
+  const n = X[0].length, th = new Array(n).fill(0);
+  for (let it = 0; it < 25; it++) {
+    const g = new Array(n).fill(0), Hm = Array.from({ length: n }, () => new Array(n).fill(0));
+    for (let i = 0; i < X.length; i++) { const x = X[i], p = sig(x.reduce((s, v, j) => s + v * th[j], 0)), e = (y[i] - p) * w[i], h = Math.max(p * (1 - p), 1e-6) * w[i];
+      for (let j = 0; j < n; j++) { g[j] += e * x[j]; for (let k = 0; k <= j; k++) Hm[j][k] += h * x[j] * x[k]; } }
+    for (let j = 0; j < n; j++) { for (let k = 0; k < j; k++) Hm[k][j] = Hm[j][k]; const l = j < free ? 1e-6 : lam; g[j] -= l * th[j]; Hm[j][j] += l; }
+    // solve Hm d = g
+    const A = Hm.map((r, j) => [...r, g[j]]);
+    for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]];
+      if (Math.abs(A[c][c]) < 1e-12) continue; for (let r = 0; r < n; r++) if (r !== c) { const m = A[r][c] / A[c][c]; for (let k = c; k <= n; k++) A[r][k] -= m * A[c][k]; } }
+    let step = 0; for (let j = 0; j < n; j++) { const d = Math.abs(A[j][j]) < 1e-12 ? 0 : clamp(A[j][n] / A[j][j], -3, 3); th[j] += d; step = Math.max(step, Math.abs(d)); }
+    if (step < 1e-6) break;
+  }
+  return th;
+}
+const loss = (X, y, w, th) => { let s = 0, n = 0; for (let i = 0; i < X.length; i++) { const p = clamp(sig(X[i].reduce((a, v, j) => a + v * th[j], 0)), 1e-6, 1 - 1e-6); s -= w[i] * (y[i] * Math.log(p) + (1 - y[i]) * Math.log(1 - p)); n += w[i]; } return [s, n]; };
+
+export function fitRank(LG) {
+  const days = Object.entries(LG || {}).filter(([, d]) => d.final && d.hit && d.rows.length >= 5);
+  const S = []; // {day, x, y, w}
+  for (const [key, d] of days) { const w = Math.min(1, 40 / d.rows.length); d.rows.forEach((r, i) => S.push({ day: key, x: rowX(r), y: d.hit[i] === 2 ? 1 : d.hit[i] === 1 ? 0.5 : 0, w })); }
+  const eventDays = days.filter(([, d]) => d.hit.some(h => h > 0)).length, pos = S.filter(s => s.y > 0).length;
+  const out = { active: false, days: days.length, eventDays, n: S.length, pos, cap: 1.5, need: { eventDays: 3, pos: 15, n: 150 } };
+  if (eventDays < 3 || pos < 15 || S.length < 150) return out;
+  const W = S.reduce((s, q) => s + q.w, 0);
+  const stats = FEATS.map(([k, name]) => { const mean = S.reduce((s, q) => s + q.w * q.x[k], 0) / W, sd = Math.sqrt(S.reduce((s, q) => s + q.w * (q.x[k] - mean) ** 2, 0) / W); return { k, name, mean, sd }; }).filter(f => f.sd > 1e-6);
+  const row = (q, full) => [1, q.x.score, ...(full ? stats.map(f => (q.x[f.k] - f.mean) / f.sd) : [])];
+  const mk = (set, full) => [set.map(q => row(q, full)), set.map(q => q.y), set.map(q => q.w)];
+  const LAM = 20;
+  // Honest test: for each storm day, fit on all the other days and score that day. Corrections must beat the plain score.
+  let cvM = 0, cvB = 0, cvN = 0;
+  for (const [key] of days) { const tr = S.filter(q => q.day !== key), te = S.filter(q => q.day === key); if (!tr.some(q => q.y > 0)) continue;
+    const thM = fit(...mk(tr, true), LAM), thB = fit(...mk(tr, false), LAM);
+    const [a, n] = loss(...mk(te, true), thM), [b] = loss(...mk(te, false), thB); cvM += a; cvB += b; cvN += n; }
+  const th = fit(...mk(S, true), LAM), skill = cvB > 0 ? 1 - cvM / cvB : 0;
+  Object.assign(out, { a: +th[0].toFixed(4), b: +th[1].toFixed(4), trust: +(W / (W + 300)).toFixed(3), skill: +skill.toFixed(4),
+    feats: stats.map((f, j) => ({ k: f.k, name: f.name, mean: +f.mean.toFixed(4), sd: +f.sd.toFixed(4), w: +th[j + 2].toFixed(4) })) });
+  out.active = skill > 0.005 && th[1] > 0; // only when it really predicted unseen days better, and the base score still points the right way
+  return out;
+}
+export function fitTor(sc) {
+  const picks = Object.values(sc?.days || {}).filter(d => d.final && d.d1?.feat).flatMap(d => d.d1.feat).filter(p => p.hit && p.tor != null);
+  const E = picks.reduce((s, p) => s + p.tor / (p.mul || 1) / 100, 0), Hh = picks.filter(p => p.hit.tor > 0).length;
+  const mul = clamp((Hh + 3) / (E + 3), 0.6, 1.6);
+  return { n: picks.length, expected: +E.toFixed(2), hits: Hh, mul: +mul.toFixed(3), active: picks.length >= 30 && Math.abs(mul - 1) >= 0.05, need: 30 };
+}
+export function fitCouplet(cp) {
+  const tr = (cp?.tracks || []).filter(t => t.final && typeof t.hit === "boolean"), M = 25;
+  const EDG = [0.08, 0.15, 0.25, 0.33, 0.5, 0.7, 1.01];
+  let bins = []; for (let i = 0; i + 1 < EDG.length; i++) { const g = tr.filter(t => { const r = t.rawMax ?? t.pmax; return r >= EDG[i] && r < EDG[i + 1]; }); if (!g.length) continue;
+    const avg = g.reduce((s, t) => s + (t.rawMax ?? t.pmax), 0) / g.length, hits = g.filter(t => t.hit).length;
+    bins.push({ lo: EDG[i], hi: Math.min(1, EDG[i + 1]), n: g.length, hits, avg, cal: clamp((hits + M * avg) / (g.length + M), avg * 0.5, Math.min(0.9, avg * 1.5)), wt: g.length + M }); }
+  // a higher raw chance must never map to a lower corrected chance: pool neighbours that disagree
+  for (let i = 0; i + 1 < bins.length;) { if (bins[i].cal > bins[i + 1].cal) { const a = bins[i], b = bins[i + 1], wt = a.wt + b.wt, cal = (a.cal * a.wt + b.cal * b.wt) / wt; a.cal = b.cal = cal; a.pool = b.pool = true; if (i > 0) i--; else i++; } else i++; }
+  for (let i = 1; i < bins.length; i++) if (bins[i].cal < bins[i - 1].cal) bins[i].cal = bins[i - 1].cal;
+  const map = [[0, 0], ...bins.map(b => [+b.avg.toFixed(3), +b.cal.toFixed(3)])];
+  const last = map[map.length - 1]; if (last[0] < 0.9) map.push([0.9, +clamp(0.9 * (last[0] ? last[1] / last[0] : 1), last[1], 0.9).toFixed(3)]);
+  return { n: tr.length, hits: tr.filter(t => t.hit).length, need: 40, map, bins: bins.map(b => ({ label: `${Math.round(b.lo * 100)}–${Math.round(b.hi * 100)}%`, n: b.n, hits: b.hits, said: +b.avg.toFixed(3), now: +b.cal.toFixed(3) })),
+    active: tr.length >= 40 && bins.some(b => Math.abs(b.cal - b.avg) >= 0.02) };
+}
+export function fitTimer(tm) {
+  const done = tm?.done || [], med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 1; };
+  const one = (ratios, need) => { const r = ratios.filter(x => isFinite(x) && x > 0.3 && x < 3), n = r.length, f = clamp(1 + (med(r) - 1) * n / (n + 12), 0.8, 1.25);
+    return { n, f: +f.toFixed(3), need, active: n >= need && Math.abs(f - 1) >= 0.02 }; };
+  const arr = done.filter(p => p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (p.actArrive - p.made) / lead : NaN; });
+  const pas = done.filter(p => p.actLeave && p.actArrive && (p.rawLeave ?? p.predLeave) && !p.gapLeave).map(p => { const d = (p.rawLeave ?? p.predLeave) - p.actArrive; return d > 3 * 60e3 ? (p.actLeave - p.actArrive) / d : NaN; });
+  return { arrive: one(arr, 8), pass: one(pas, 8) };
+}
+const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
+export function updateLearn({ now = Date.now() } = {}) {
+  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json")) };
+  const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive, p = out.timer.pass;
+  if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
+    N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
+  else N.push(r.feats ? `Rankings: ${r.days} verified storm days studied, but the corrections didn't beat the original formula on days held back for testing, so rankings are unchanged.`
+    : `Rankings: collecting. ${r.eventDays} of ${r.need.eventDays} storm days with severe weather verified so far (${r.n} checked spots, ${r.pos} with severe weather nearby).`);
+  N.push(t.active ? `Tornado odds: ${t.hits} tornadoes were reported near ${t.n} past picks where the odds given added up to ${t.expected}, so odds are now ${t.mul > 1 ? "raised" : "lowered"} ${pct(t.mul)}.`
+    : `Tornado odds: ${t.n < t.need ? `collecting (${t.n} of ${t.need} verified picks)` : "matching what happened, no change"}.`);
+  N.push(c.active ? `Couplet tornado chances: corrected from ${c.n} verified couplets (${c.hits} followed by a tornado). ${c.bins.filter(b => Math.abs(b.now - b.said) >= 0.02).map(b => `~${Math.round(b.said * 100)}% now shows ~${Math.round(b.now * 100)}%`).join("; ")}.`
+    : `Couplet tornado chances: ${c.n < c.need ? `collecting (${c.n} of ${c.need} fully verified couplets)` : "matching what happened, no change"}.`);
+  N.push(a.active ? `Storm arrival timers: storms have been arriving ${a.f > 1 ? "later" : "sooner"} than first predicted, so countdowns now run ${pct(a.f)} ${a.f > 1 ? "longer" : "shorter"} (${a.n} graded storms).`
+    : `Storm arrival timers: ${a.n < a.need ? `collecting (${a.n} of ${a.need} graded storms)` : "on target, no change"}.`);
+  N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
+    : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
+  out.notes = N;
+  writeFileSync("data/learn.json", JSON.stringify(out));
+  return out;
+}

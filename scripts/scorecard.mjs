@@ -23,7 +23,9 @@ function picksFrom(t, RankCore, now) {
     time: p.time, overall: +p.overall.toFixed(1), real: p.real ? p.real.overall : null, tor: p.tor ? p.tor.any : null, ef2: p.tor ? p.tor.sig2 : null, src: p.src || "hrrr" });
   const top = RankCore.pickBy(cands, "overall").map((p, i) => slim(p, i + 1));
   const realTop = RankCore.pickBy(cands, "real")[0];
-  return { issue: t.issue, frozenAt: new Date(now).toISOString(), window: t.window, top, real1: realTop ? slim(realTop, 1) : null, grid: t.grid || [] };
+  // Everything the ranking saw for its 12 candidates, kept so the app can learn from how the day really went.
+  const feat = cands.map(p => ({ lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2), tor: p.tor ? p.tor.any : null, mul: p.tor?.mul ?? 1, chase: +p.chase.toFixed(2), base: +(p.base ?? p.score).toFixed(2), mode: p.radar?.mode || null }));
+  return { issue: t.issue, frozenAt: new Date(now).toISOString(), window: t.window, top, real1: realTop ? slim(realTop, 1) : null, grid: t.grid || [], feat, gridF: t.gridF || [] };
 }
 
 function isSevere(p) {
@@ -38,13 +40,15 @@ function isSevere(p) {
 export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   const sc = read(FILE) || { started: new Date(now).toISOString(), radiusMi: 25, days: {} };
   const d1 = read("data/targets.json"), d2 = read("data/targets-day2.json");
+  const LG = read("data/learn-grid.json") || {}; let lgDirty = false;
 
   // Freeze Day 1 at the beginning of the day: the first board built on the 1300Z (or later) outlook, 13Z-17Z.
   if (d1 && !d1.none && d1.window?.[0]) {
     const start = new Date(d1.window[0]).getTime(), key = dateOf(d1.window[0]), hr = new Date(now).getUTCHours();
     const morning = !d1.issue || Date.parse(d1.issue) >= start + 50 * 60e3; // built on the 13Z outlook, not the overnight one
     const day = sc.days[key] ||= {};
-    if (!day.d1 && now > start && now < start + 6 * H && hr >= 13 && hr < 17 && morning) { day.d1 = picksFrom(d1, RankCore, now); console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
+    if (!day.d1 && now > start && now < start + 6 * H && hr >= 13 && hr < 17 && morning) { day.d1 = picksFrom(d1, RankCore, now);
+      if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false }; lgDirty = true; } delete day.d1.gridF; // learning samples live in their own file console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
   }
 
   // Verify finished days.
@@ -68,6 +72,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     const verifySet = s => {
       if (!s) return;
       s.top.forEach(p => Object.assign(p, { hit: check(p.lat, p.lon) }));
+      (s.feat || []).forEach(p => { p.hit = check(p.lat, p.lon); });
       if (s.real1) s.real1.hit = check(s.real1.lat, s.real1.lon);
       if (s.grid.length) { const g = s.grid.map(([a, b]) => check(a, b));
         s.baseline = { n: g.length, tor: +(g.filter(x => x.tor).length / g.length).toFixed(3), sev: +(g.filter(x => x.sev).length / g.length).toFixed(3) }; }
@@ -76,6 +81,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     day.reports = { severe: reps.length, tornado: reps.filter(r => r.tor).length };
     day.torReps = reps.filter(r => r.tor).map(r => [+r.lat.toFixed(3), +r.lon.toFixed(3), r.t]);
     day.verifiedAt = new Date(now).toISOString(); day.final = final;
+    if (LG[key]) { LG[key].hit = LG[key].rows.map(r => { const h = check(r[0], r[1]); return h.tor ? 2 : h.sev ? 1 : 0; }); LG[key].final = final; lgDirty = true; }
     console.log(`[scorecard] verified ${key}${final ? " (final)" : ""}: ${reps.length} severe reports, ${day.reports.tornado} tornadoes`);
   }
 
@@ -108,6 +114,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     d1: d.d1 ? { top: d.d1.top.slice(0, 5).map(({ grid, ...p }) => p), real1: d.d1.real1, baseline: d.d1.baseline || null, frozenAt: d.d1.frozenAt } : null,
     d2: d.d2 ? { top1: d.d2.top[0] || null, baseline: d.d2.baseline || null } : null }));
   writeFileSync(FILE, JSON.stringify(sc));
+  if (lgDirty) { for (const k of Object.keys(LG).sort().slice(0, -150)) delete LG[k]; writeFileSync("data/learn-grid.json", JSON.stringify(LG)); }
 }
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):

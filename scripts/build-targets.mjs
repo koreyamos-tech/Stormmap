@@ -18,6 +18,8 @@ const RankCore = require("../rank-core.js");
 const { updateScorecard } = await import("./scorecard.mjs");
 const { updateCouplets } = await import("./couplets.mjs");
 const { updateTimers } = await import("./timers.mjs");
+const { updateLearn } = await import("./learn.mjs");
+const ScanCore = require("../scan-core.js");
 
 const UA = { "User-Agent": "Stormmap target board (github.com/koreyamos-tech/Stormmap)" };
 async function getJSON(url) {
@@ -40,8 +42,12 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json", "learn.json", "learn-grid.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
+// What past storm days taught the app: applied to every ranking, couplet chance and timer this job makes.
+function useLearn() { try { const l = JSON.parse(readFileSync("data/learn.json", "utf8")); RankCore.setLearn(l); ScanCore.setLearn(l); } catch { } }
+useLearn();
+function learn() { try { log("learn", (updateLearn({ RankCore }).notes || []).join(" | ")); useLearn(); } catch (e) { log("learn", `failed: ${e.message}`); } }
 function publish(msg) {
   if (!STORE) return;
   mkdirSync(`${STORE}/data`, { recursive: true });
@@ -62,7 +68,7 @@ async function build(day, opts) {
   const c = opts.cat, issue = c.features[0]?.properties?.ISSUE_ISO || null, file = day === 1 ? "data/targets.json" : `data/targets-day${day}.json`;
   const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => log(`day ${day}`, s) });
   const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null),
-    scanned: result.scanned, none: !!result.none, grid: result.grid || [], cands: result.cands || [] };
+    scanned: result.scanned, none: !!result.none, grid: result.grid || [], gridF: result.gridF || [], cands: result.cands || [] };
   writeFileSync(file, JSON.stringify(out));
   log(`day ${day}`, `wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
 }
@@ -103,7 +109,7 @@ async function timers() { try { log("timers", JSON.stringify(await updateTimers(
 
 // ---------- one full pass, then keep scanning couplets ----------
 const t0 = Date.now(), RUN = (+process.env.RUN_MINUTES || 0) * 60e3, EVERY = 4 * 60e3;
-await rankings(); await scorecard(); let lastScan = Date.now(); await couplets(); await timers();
+await rankings(); await scorecard(); let lastScan = Date.now(); await couplets(); await timers(); learn();
 publish("Update targets, scorecard, couplets and timer grades");
 for (let k = 1; RUN && t0 + k * EVERY + 60e3 < t0 + RUN; k++) {
   const next = Math.max(t0 + k * EVERY, lastScan + 3 * 60e3); // keep scans at least 3 min apart even if a pass ran long
@@ -111,7 +117,7 @@ for (let k = 1; RUN && t0 + k * EVERY + 60e3 < t0 + RUN; k++) {
   await sleep(Math.max(0, next - Date.now()));
   lastScan = Date.now(); await couplets(); await timers();
   await rankings(); // only rebuilds what's stale or failed
-  await scorecard();
+  await scorecard(); learn();
   publish("Update couplets and any stale rankings");
 }
 log("done", `ran ${Math.round((Date.now() - t0) / 60e3)} min`);

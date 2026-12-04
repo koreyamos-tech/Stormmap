@@ -55,12 +55,12 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
       const t = Date.parse(ts);
       for (const f of keep) {
-        if (f.kind !== "cyclonic" || !(f.p >= 0.08)) continue;
+        if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.08)) continue;
         found++;
         // Storm motion from the nearest tracked cell (km/h toward east, north).
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
         const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
-        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id };
+        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id };
         // Join to an open track whose projected position is within 15 km and last seen in the past 40 minutes.
         let best = null, bd = 15;
         for (const tr of sc.tracks) {
@@ -73,9 +73,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
           if (!best.path.some(x => x.t === det.t)) best.path.push(det);
           best.path = best.path.slice(-12); best.last = det.t; if (mv) best.mv = mv;
           if (det.p > best.pmax) { best.pmax = det.p; best.vrotMax = det.vrot; }
+          if (det.raw > (best.rawMax ?? 0)) best.rawMax = det.raw;
         } else {
           const pl = RankCore.describePlace(towns, det.lat, det.lon);
-          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, vrotMax: det.vrot, mv, path: [det] });
+          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, vrotMax: det.vrot, mv, path: [det] });
         }
       }
     }

@@ -101,6 +101,9 @@
   //   over:  {leave, open, maxDbz, core}   storm overhead now; open = it reaches past the scan
   //   next:  {arrive, dur, open, maxDbz, core}
   //   clear: {at, open}                    when the last storm in view has passed
+  // Learned from graded timers (scripts/learn.mjs): storms arrive / take this much longer or shorter than first predicted.
+  let LEARN = null;
+  function setLearn(l) { LEARN = l && l.v === 1 ? l : null; }
   const inCoverage = (lat, lon) => lat > 24.5 && lat < 49.5 && lon > -125 && lon < -66.5; // the mosaic covers the lower 48 only
   async function scanLine({ lat, lon, cells, dbzAt, now = Date.now() }) {
     if (!inCoverage(lat, lon)) return { error: "coverage" };
@@ -131,6 +134,15 @@
         for (const x of [-4, -2, 0, 2, 4]) { const v = await dbzAt(...pt(-s, x)); if (v == null) { m = 0; break; } if (v > m) m = v; }
         if (s0 < 0 && m >= STORM) s0 = s; if (s0 > 0) mx = Math.max(mx, m); }
       if (s0 > 0) res.passed = { at: now - ms(s0), maxDbz: mx }; // when its back edge went by
+    }
+    const T = LEARN && LEARN.timer, f = T && T.arrive && T.arrive.active ? T.arrive.f : 1, g = T && T.pass && T.pass.active ? T.pass.f : 1;
+    res.raw = { arrive: res.next ? res.next.arrive : null, leave: res.over ? res.over.leave : null };
+    if (f !== 1 || g !== 1) {
+      const onlyOver = res.over && !res.next;
+      if (res.over) res.over.leave = now + (res.over.leave - now) * g;
+      if (res.next) { res.next.arrive = now + (res.next.arrive - now) * f; res.next.dur *= g; }
+      if (res.clear) res.clear.at = onlyOver ? res.over.leave : now + (res.clear.at - now) * f;
+      res.learned = { f, g };
     }
     return res;
   }
@@ -177,5 +189,5 @@
     if (/broadcast|media|social/.test(l)) return { label: s, kind: "media", confirmed: false };
     return { label: s ? (/public/.test(l) ? "Public report" : s) : "Report", kind: "public", confirmed: false };
   }
-  return { TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+  return { setLearn, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
 });

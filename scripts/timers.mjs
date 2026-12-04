@@ -43,7 +43,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     p.obs.push([at, over]); if (p.obs.length > 80) p.obs.splice(1, p.obs.length - 80);
     if (!p.actArrive && over) {
       p.actArrive = Math.round((prev[0] + at) / 2); if (gap) p.gapArrive = true;
-      if (r.over && !r.over.open) p.predLeave = Math.round(r.over.leave); // what "Storm passes" would have said at that moment
+      if (r.over && !r.over.open) { p.predLeave = Math.round(r.over.leave); p.rawLeave = Math.round(r.raw?.leave ?? r.over.leave); } // what "Storm passes" would have said at that moment
     } else if (p.actArrive && !p.actLeave) {
       if (!over && prev[1]) { p.pendLeave = Math.round((prev[0] + at) / 2); p.pendGap = gap; }
       else if (!over && p.pendLeave) { p.actLeave = p.pendLeave; if (p.pendGap) p.gapLeave = true; }
@@ -70,7 +70,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place;
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), predDur: Math.round(r.next.dur), mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
     made++;
   }
 

@@ -500,6 +500,7 @@ header .sm{display:none}
     <details class="sec fold pro-only"><summary><h2>Supercells right now</h2><span class="sum" id="sum-sc"></span></summary><div id="scList" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Storm reports, last 6 hours</h2><span class="sum" id="sum-lsrs"></span></summary><div id="lsrs" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Alerts</h2><span class="sum" id="sum-alerts"></span></summary><div id="proAlerts"></div></details>
+    <details class="sec fold pro-only"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
     <details class="sec fold pro-only"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
@@ -516,8 +517,8 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204m"></script>
-<script src="scan-core.js?v=20261204d"></script>
+<script src="rank-core.js?v=20261204n"></script>
+<script src="scan-core.js?v=20261204e"></script>
 <script>
 {
 // ---------- config ----------
@@ -1679,6 +1680,18 @@ async function loadScore(){
 let coupletStats = null;
 // Timer track record: how close the storm timers have been (graded by the background job, scripts/timers.mjs).
 let timerStats = null, timerData = null;
+// Self-correction: what verified storm days have taught the app (built by the background job, scripts/learn.mjs).
+async function loadLearn(){
+  let l; try { l = await getJSON(PRE_BASE + "data/learn.json?t=" + Date.now()); } catch { setSum("learn", "collecting"); $("learn").textContent = "Collecting its first verified results."; return; }
+  RankCore.setLearn(l); ScanCore.setLearn(l);
+  const on = [l.rank?.active, l.tor?.active, l.couplet?.active, l.timer?.arrive?.active, l.timer?.pass?.active].filter(Boolean).length;
+  setSum("learn", on ? `${on} correction${on === 1 ? "" : "s"} on` : "collecting");
+  $("learn").className = ""; $("learn").innerHTML = `<p class="scHow">After every storm day the app checks its own predictions against NWS storm reports and radar, then corrects itself. A correction only switches on once there's enough verified data, and ranking changes must first beat the original formula on storm days held back for testing.</p>`
+    + (l.notes || []).map(n => { const i = n.indexOf(":"); return `<div class="item"><b>${esc(n.slice(0, i))}</b>${esc(n.slice(i))}</div>`; }).join("")
+    + `<div class="item status">Updated ${esc(fmtTime(new Date(l.updated)))}</div>`;
+  if(lastCands.length){ lastCands.forEach(p => RankCore.finalize(p)); renderTargets(lastCands, true); }
+  if(view === "home") renderHome();
+}
 async function loadTimers(){
   const el = $("tscore");
   let tj; try { tj = await getJSON(PRE_BASE + "data/timers.json?t=" + Date.now()); }
@@ -2463,7 +2476,7 @@ async function boot(){
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
   checkAlertServer();
-  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
+  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); safe(loadLearn, "learn"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
   vSync(map, vmap, 7); updateVel();
 }
 boot();
@@ -2475,6 +2488,7 @@ setInterval(slow, 10*60*1000);
 setInterval(() => safe(loadScore, "score"), 30*60*1000);
 setInterval(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
 setInterval(() => safe(loadTimers, "tscore"), 15*60*1000);
+setInterval(() => safe(loadLearn, "learn"), 30*60*1000);
 setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));
