@@ -393,7 +393,7 @@ const V_N = PHONE ? 5 : 10;
 let vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "";
 const aoiMain = L.layerGroup().addTo(map), aoiV = L.layerGroup().addTo(vmap);
 function vSync(from, to, minZ){ if(vSyncing) return; vSyncing = true; to.setView(from.getCenter(), Math.max(from.getZoom(), minZ), {animate:false}); vSyncing = false; }
-map.on("move", () => vSync(map, vmap, 7));
+map.on("move moveend zoomend", () => vSync(map, vmap, 7));
 vmap.on("move", () => vSync(vmap, map, 0));
 vmap.on("moveend", () => updateVel());
 function showV(){
@@ -904,7 +904,7 @@ function renderTargets(cands, keepView){
       document.querySelectorAll(".tgt").forEach(x => x.classList.toggle("on", x === el));
       map.flyTo([t.lat, t.lon], 8); if(innerWidth < 860) $("map").scrollIntoView({behavior:"smooth"}); };
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
-  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
+  const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && g.getLayers().length){ map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7}); setTimeout(() => { vSync(map, vmap, 7); updateVel(); }, 900); }
   lastPicks = list;
   strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div>` + list.map((t, i) => { const sc = modeScore(t);
     return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
