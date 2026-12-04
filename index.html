@@ -386,7 +386,7 @@ let running = false;
 // Light (peak time vs sunset), structure visibility (cloud base / LCL), low cloud, haze, and how fast storms move.
 async function addPhoto(picks){
   const q = new URLSearchParams({latitude: picks.map(p => p.lat.toFixed(2)).join(","), longitude: picks.map(p => p.lon.toFixed(2)).join(","),
-    hourly:"temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily:"sunset", models:"gfs_hrrr", forecast_days:"2", timezone:"GMT"});
+    hourly:"temperature_2m,dew_point_2m,cloud_cover_low,visibility", daily:"sunset", models:"gfs_hrrr", past_days:"1", forecast_days:"2", timezone:"GMT"});
   let js = await getJSON(SRC.meteo + "?" + q); if(!Array.isArray(js)) js = [js];
   picks.forEach((p, i) => { try { p.photo = photoScore(p, js[i]); } catch(e){ console.error("photo", e); } });
 }
@@ -422,7 +422,7 @@ function photoScore(p, d){
   const tag = mode === "golden" ? "golden hour" : mode === "blue" ? "blue hour" : mode === "night" ? "lightning" : lcl >= 900 && lcl <= 2500 ? "structure" : "daylight";
   return {score, notes, tag};
 }
-function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank2") || "null"); if(!c) return null; c.picks.forEach(p => p.time = new Date(p.time)); return c; } catch { return null; } }
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank3") || "null"); if(!c) return null; c.picks.forEach(p => p.time = new Date(p.time)); return c; } catch { return null; } }
 async function rankTargets(force){
   if(running || !cat) return;
   const c = !force && loadCache();
@@ -469,7 +469,7 @@ async function rankTargets(force){
     try { await addPhoto(picks); } catch(e){ console.error("photo", e); }
     prog.style.width = "100%";
     renderTargets(picks);
-    try { localStorage.setItem("tb-rank2", JSON.stringify({issue:lastIssue, at:Date.now(), picks})); } catch {}
+    try { localStorage.setItem("tb-rank3", JSON.stringify({issue:lastIssue, at:Date.now(), picks})); } catch {}
     $("tStatus").textContent = `Ranked ${scored.length} points at ${fmtTime(new Date())}. Peak hours from the next 15 hours of HRRR.`;
   } catch(e){
     $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
