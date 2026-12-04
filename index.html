@@ -932,7 +932,7 @@ async function updateVel(force){
   // Display: NOAA's super-res (250 m) velocity in standard green/red. Scan: IEM's storm-relative velocity (has readable colors).
   // Both lookups start together, and the scan for couplets starts the moment its own list arrives: it doesn't wait for NOAA's display layer.
   vWant = site.id;
-  const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else velGateDone(); };
+  const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
