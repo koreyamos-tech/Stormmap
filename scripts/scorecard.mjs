@@ -3,8 +3,8 @@
 // 1) Freeze: the Day 1 board is frozen once each morning, from the first ranking built on SPC's 1300Z outlook (about
 //    7 AM Central), between 13Z and 17Z. Only those beginning-of-the-day picks are graded: the board's top 5 (its best
 //    picks, spread at least 75 mi apart) plus the realistic #1. Frozen picks never change. (Day 2 picks are no longer graded.)
-// 2) Verify: after the convective day ends (12Z next morning) plus 6 hours, count NWS storm reports within 25 mi
-//    of each frozen pick. Checked again at +30 hours to catch late reports, then marked final.
+// 2) Verify: at 7:00 AM Central the morning after (the convective day ends at 12Z), count NWS storm reports within 25 mi
+//    of each frozen pick. Re-checked on every run to catch late reports, then marked final at +30 hours.
 // 3) Baseline: the same check on every grid point in the risk area the board scanned, so a hit rate can be
 //    compared with "a random spot in the same SPC risk area".
 import { readFileSync, writeFileSync } from "node:fs";
@@ -57,7 +57,10 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     if (!day.d1 && !day.d2) continue;
     if (day.final) continue;
     const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H;
-    if (now < end + 6 * H) continue;
+    // The day ends at 12Z (6 AM CST / 7 AM CDT). The first check runs at 7:00 AM Central so the morning report is ready then;
+    // it is re-checked on every run until the day goes final, so reports that come in later are added.
+    const cHour = +new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "numeric", hourCycle: "h23" }).format(new Date(now));
+    if (now < end || (cHour < 7 && now < end + 2 * H)) continue;
     const final = now >= end + 30 * H;
     let reps;
     try {

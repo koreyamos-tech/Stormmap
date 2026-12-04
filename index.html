@@ -2236,7 +2236,7 @@ function pastSnap(o){
 let ydayData = null;
 async function loadYday(){
   const el = $("yday"); let r;
-  try { r = await getJSON(PRE_BASE + "data/report.json?t=" + Date.now()); } catch { el.className = "empty"; el.textContent = "The first report appears the afternoon after the first full storm day (6 AM to 6 AM Central) has been checked against NWS storm reports."; setSum("yday", "after the first storm day"); return; }
+  try { r = await getJSON(PRE_BASE + "data/report.json?t=" + Date.now()); } catch { el.className = "empty"; el.textContent = "The first report appears at 7 AM Central the morning after the first full storm day (6 AM to 6 AM Central), and fills in as late reports arrive."; setSum("yday", "after the first storm day"); return; }
   let ph = []; try { ph = ((await getJSON(PRE_BASE + "data/photos.json?t=" + Date.now()))[r.date] || []).filter(p => p && p.url && p.credit); } catch {}
   r.photoSets = {}; const spots = [...(r.flagged || []).map((f, i) => ["f" + i, [f.lat, f.lon]]), ...(r.tornadoes || []).map((t, i) => ["t" + i, [t.lat, t.lon]])];
   for(const p of ph){ const near = p.lat != null ? spots.map(([k, ll]) => [k, kmBetween(ll, [p.lat, p.lon])]).filter(x => x[1] < 30).sort((a, b) => a[1] - b[1])[0] : null; (r.photoSets[near ? near[0] : "day"] ||= []).push(p); }
