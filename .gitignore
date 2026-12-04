@@ -1,0 +1,4 @@
+# Saved by the background job on the `data` branch, not main
+data/targets*.json
+data/scorecard.json
+data/couplets.json

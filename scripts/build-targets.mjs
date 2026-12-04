@@ -1,72 +1,113 @@
-// Runs in GitHub Actions every 15 minutes: ranks today's targets and writes data/targets.json,
-// so the app can show rankings instantly instead of scanning the HRRR on the phone.
+// Background job (GitHub Actions, started every 15 minutes).
+//
+// Each run: ranks Today / Tomorrow / Day 3, updates the target scorecard, scans radar velocity for couplets, and saves the
+// results to the `data` branch (not main, so saving often doesn't rebuild the website). Then, if RUN_MINUTES is set, it
+// stays up and keeps scanning couplets every 4 minutes (about once per radar volume scan) and retries anything that failed,
+// so coverage doesn't depend on GitHub starting the schedule on time.
+//
+// Env: STORE_DIR = checkout of the `data` branch (results are copied there and pushed); RUN_MINUTES = how long to stay up.
 import { createRequire } from "node:module";
-import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync, copyFileSync, existsSync } from "node:fs";
 import { inflateSync } from "node:zlib";
+import { execFileSync } from "node:child_process";
+import dns from "node:dns";
 
+dns.setDefaultResultOrder("ipv4first"); // runners have no IPv6 route; don't let it stall connections
 const require = createRequire(import.meta.url);
 const RankCore = require("../rank-core.js");
+const { updateScorecard } = await import("./scorecard.mjs");
+const { updateCouplets } = await import("./couplets.mjs");
 
 const UA = { "User-Agent": "Stormmap target board (github.com/koreyamos-tech/Stormmap)" };
 async function getJSON(url) {
-  const r = await fetch(url, { headers: UA });
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) });
   if (!r.ok) { const e = new Error(`${new URL(url).host} returned ${r.status}`); e.status = r.status; throw e; }
   return r.json();
 }
-
-const [cat, torn, watchGj] = await Promise.all([
-  getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson"),
-  getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson"),
-  getJSON("https://mesonet.agron.iastate.edu/json/spcwatch.py").catch(() => ({ features: [] }))
-]);
-const watches = watchGj.features.filter(f => new Date(f.properties.expire) > new Date());
-const issue = cat.features[0]?.properties?.ISSUE_ISO || null;
-
 async function fetchBytes(url, range) {
-  const r = await fetch(url, { headers: range ? { ...UA, Range: range } : UA });
+  const r = await fetch(url, { headers: range ? { ...UA, Range: range } : UA, signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`${new URL(url).host} returned ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
 }
-const radarIO = { fetchBytes, inflate: b => new Uint8Array(inflateSync(b)) };
+const inflate = b => new Uint8Array(inflateSync(b));
+const radarIO = { fetchBytes, inflate };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const log = (tag, s) => console.log(`${new Date().toISOString().slice(11, 19)} [${tag}] ${s}`);
 
 const towns = JSON.parse(readFileSync("data/towns.json", "utf8"));
 mkdirSync("data", { recursive: true });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function build(day, file, opts) {
-  const c = opts.cat;
-  const issue = c.features[0]?.properties?.ISSUE_ISO || null;
-  const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => console.log(`[day ${day}] ${s}`) });
-  const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null), scanned: result.scanned, none: !!result.none, grid: result.grid || [], cands: result.cands || [] };
-  writeFileSync(file, JSON.stringify(out));
-  console.log(`[day ${day}] wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
+// ---------- saved state lives on the `data` branch ----------
+const STORE = process.env.STORE_DIR || null;
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json"];
+if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
+function publish(msg) {
+  if (!STORE) return;
+  mkdirSync(`${STORE}/data`, { recursive: true });
+  for (const f of FILES) if (existsSync(`data/${f}`)) copyFileSync(`data/${f}`, `${STORE}/data/${f}`);
+  const git = (...a) => execFileSync("git", ["-C", STORE, ...a], { stdio: "pipe" }).toString();
+  git("add", "data");
+  if (!git("status", "--porcelain").trim()) return log("save", "no change");
+  git("commit", "-q", "-m", msg);
+  for (let a = 0; a < 3; a++) {
+    try { git("push", "-q", "origin", "HEAD:data"); return log("save", msg); }
+    catch (e) { log("save", `push failed (${String(e.message).split("\n")[0]}), retrying`); try { git("pull", "-q", "--rebase", "origin", "data"); } catch { } }
+  }
 }
 
-// Today: every run (live radar, 15-minute refresh).
-try { await build(1, "data/targets.json", { cat, torn, watches, radarIO }); }
-catch (e) { console.log(`[day 1] failed: ${e.message}`); process.exitCode = 0; }
-
-// Tomorrow and Day 3: once an hour, or right away when SPC issues a new outlook.
+// ---------- rankings ----------
 const OUT = "https://www.spc.noaa.gov/products/outlook/";
-for (const day of [2, 3]) {
-  const file = `data/targets-day${day}.json`;
+async function build(day, opts) {
+  const c = opts.cat, issue = c.features[0]?.properties?.ISSUE_ISO || null, file = day === 1 ? "data/targets.json" : `data/targets-day${day}.json`;
+  const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => log(`day ${day}`, s) });
+  const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null),
+    scanned: result.scanned, none: !!result.none, grid: result.grid || [], cands: result.cands || [] };
+  writeFileSync(file, JSON.stringify(out));
+  log(`day ${day}`, `wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
+}
+const age = f => { try { const j = JSON.parse(readFileSync(f, "utf8")); return { ms: Date.now() - Date.parse(j.generated), issue: j.issue }; } catch { return { ms: Infinity, issue: null }; } };
+
+// Today: refresh when 14+ minutes old (radar and HRRR change fast).
+async function today() {
+  if (age("data/targets.json").ms < 14 * 60e3) return true;
   try {
-    const dcat = await getJSON(`${OUT}day${day}otlk_cat.nolyr.geojson`);
-    const issue = dcat.features[0]?.properties?.ISSUE_ISO || null;
-    let old = null; try { old = JSON.parse(readFileSync(file, "utf8")); } catch {}
-    const fresh = old && old.issue === issue && Date.now() - new Date(old.generated).getTime() < 55 * 60 * 1000;
-    if (fresh) { console.log(`[day ${day}] still fresh, skipping`); continue; }
+    const [cat, torn, watchGj] = await Promise.all([getJSON(`${OUT}day1otlk_cat.nolyr.geojson`), getJSON(`${OUT}day1otlk_torn.nolyr.geojson`),
+      getJSON("https://mesonet.agron.iastate.edu/json/spcwatch.py").catch(() => ({ features: [] }))]);
+    const watches = watchGj.features.filter(f => new Date(f.properties.expire) > new Date());
+    await build(1, { cat, torn, watches, radarIO });
+    return true;
+  } catch (e) { log("day 1", `failed: ${e.message} (will retry)`); return false; }
+}
+// Tomorrow and Day 3: hourly, or right away when SPC issues a new outlook.
+async function later(day) {
+  try {
+    const dcat = await getJSON(`${OUT}day${day}otlk_cat.nolyr.geojson`), issue = dcat.features[0]?.properties?.ISSUE_ISO || null, a = age(`data/targets-day${day}.json`);
+    if (a.issue === issue && a.ms < 55 * 60e3) return true;
     const dtorn = day === 2 ? await getJSON(`${OUT}day2otlk_torn.nolyr.geojson`) : null;
     const dprob = day === 3 ? await getJSON(`${OUT}day3otlk_prob.nolyr.geojson`) : null;
-    await sleep(3000);
-    await build(day, file, { cat: dcat, torn: dtorn, prob: dprob });
-  } catch (e) { console.log(`[day ${day}] failed: ${e.message}`); }
+    await build(day, { cat: dcat, torn: dtorn, prob: dprob });
+    return true;
+  } catch (e) { log(`day ${day}`, `failed: ${e.message} (will retry)`); return false; }
 }
+async function rankings() {
+  const ok = [await today()];
+  for (const d of [2, 3]) { await sleep(2000); ok.push(await later(d)); }
+  // Second chance in the same pass for anything that failed (Open-Meteo hiccups are usually brief).
+  if (ok.includes(false)) { await sleep(20000); if (!ok[0]) ok[0] = await today(); for (const d of [2, 3]) if (!ok[d - 1]) ok[d - 1] = await later(d); }
+  return ok;
+}
+async function scorecard() { try { await updateScorecard({ RankCore, getJSON }); } catch (e) { log("scorecard", `failed: ${e.message}`); } }
+async function couplets() { try { await updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns }); } catch (e) { log("couplets", `failed: ${e.message}`); } }
 
-// Track record: freeze forecasts, then check them against storm reports.
-try { const { updateScorecard } = await import("./scorecard.mjs"); await updateScorecard({ RankCore, getJSON }); }
-catch (e) { console.log(`[scorecard] failed: ${e.message}`); }
-
-// Couplet track record: log the couplets the app would show and check them against tornado reports.
-try { const { updateCouplets } = await import("./couplets.mjs"); await updateCouplets({ RankCore, getJSON, fetchBytes, inflate: b => new Uint8Array(inflateSync(b)), towns }); }
-catch (e) { console.log(`[couplets] failed: ${e.message}`); }
+// ---------- one full pass, then keep scanning couplets ----------
+const t0 = Date.now(), RUN = (+process.env.RUN_MINUTES || 0) * 60e3, EVERY = 4 * 60e3;
+await rankings(); await scorecard(); await couplets();
+publish("Update targets, scorecard and couplets");
+for (let k = 1; RUN && t0 + k * EVERY + 60e3 < t0 + RUN; k++) {
+  await sleep(Math.max(0, t0 + k * EVERY - Date.now()));
+  await couplets();
+  await rankings(); // only rebuilds what's stale or failed
+  await scorecard();
+  publish("Update couplets and any stale rankings");
+}
+log("done", `ran ${Math.round((Date.now() - t0) / 60e3)} min`);

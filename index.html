@@ -705,7 +705,7 @@ async function loadMDs(){
 // Rankings are precomputed every 15 minutes by a GitHub Actions job (scripts/build-targets.mjs) and saved to data/targets.json.
 // The page shows those instantly and only scans the HRRR itself when they're stale or you tap Re-rank.
 const PRE_URLS = {1: "data/targets.json", 2: "data/targets-day2.json", 3: "data/targets-day3.json"};
-const PRE_BASE = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/main/";
+const PRE_BASE = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/data/"; // saved by the background job on the `data` branch
 let running = false, pre = null, preReady = null, preBy = {};
 const townsReady = getJSON("data/towns.json?v=1").catch(() => null);
 function refreshPre(){

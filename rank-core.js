@@ -170,9 +170,10 @@
     for (let a = 0; ; a++) {
       try { return await getJSON(url); }
       catch (e) {
-        const busy = e.status === 429, net = !e.status; // 429 = rate limit; no status = network hiccup or timeout
-        if (!(busy || net) || a >= 2) throw e;
-        onStatus && onStatus(busy ? "Model server is busy. Retrying in 20 seconds…" : "Connection hiccup. Retrying…"); await sleep(busy ? 20000 : 5000); }
+        const busy = e.status === 429, net = !e.status || e.status >= 500; // 429 = rate limit; no status / 5xx = network or server hiccup
+        if (!(busy || net) || a >= 3) throw e;
+        const wait = busy ? 20000 : [5000, 15000, 30000][a];
+        onStatus && onStatus(busy ? "Model server is busy. Retrying in 20 seconds…" : `Connection hiccup. Retrying in ${wait / 1000} seconds…`); await sleep(wait); }
     }
   }
 
