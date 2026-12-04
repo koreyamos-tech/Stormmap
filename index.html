@@ -130,6 +130,12 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .sc-row .r{flex:0 0 auto;font-weight:700;border-radius:6px;padding:1px 6px;font-size:12px}
 .r.tor{background:#ff4fa333;color:#ff8ac4}.r.sev{background:#ffcc0033;color:#ffd84d}.r.miss{background:#ffffff14;color:var(--mute)}.r.wait{background:#3fb6ff22;color:#8fd0ff}
 #score p{font-size:13px;color:var(--mute);margin:4px 0}
+.cal{margin:6px 0 10px}
+.cal .row{display:grid;grid-template-columns:62px 1fr 92px;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.cal .bar{position:relative;height:12px;background:#ffffff10;border-radius:6px;overflow:hidden}
+.cal .bar i{position:absolute;top:0;bottom:0;background:#ffffff26}
+.cal .bar b{position:absolute;top:2px;bottom:2px;width:4px;margin-left:-2px;border-radius:2px;background:#ff4fa3}
+.cal .n{text-align:right;color:var(--mute);font-size:12px}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -181,6 +187,7 @@ header .sm{display:none}
       <div id="targets"></div>
     </div>
     <div class="sec"><h2>Track record</h2><div id="score" class="empty">Loading…</div></div>
+    <div class="sec"><h2>Couplet track record</h2><div id="cscore" class="empty">Loading…</div></div>
     <div class="sec"><h2>Active watches</h2><div id="watches" class="empty">Loading…</div></div>
     <div class="sec"><h2>Mesoscale discussions</h2><div id="mds" class="empty">Loading…</div></div>
     <div class="sec"><h2>Storm reports, last 6 hours</h2><div id="lsrs" class="empty">Loading…</div></div>
@@ -193,7 +200,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204k"></script>
+<script src="rank-core.js?v=20261204l"></script>
 <script>
 {
 // ---------- config ----------
@@ -436,8 +443,7 @@ setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 // ---------- velocity panel: loop + automatic couplet / area-of-interest scan ----------
 // IEM's storm-relative velocity (N0S) uses 13 fixed colors: 6 greens (toward the radar), 6 reds (away), purple = range folded.
 // Each color is a 10-kt bin, so every pixel gives an approximate speed (bin middle, in knots; negative = inbound).
-const VCOL = new Map([["124,151,123",-5],["6,143,3",-15],["7,172,4",-25],["1,197,1",-35],["1,228,1",-45],["2,252,2",-55],
-  ["152,119,119",5],["162,0,0",15],["185,0,0",25],["216,0,0",35],["239,0,0",45],["254,0,0",55]]);
+// Colors -> speeds, the tornado-chance model and the couplet scan live in rank-core.js (shared with the scorecard job).
 const vBin = v => Math.abs(v) >= 55 ? "50+ kt" : `${Math.abs(v) - 5}–${Math.abs(v) + 4} kt`;
 const V_N = PHONE ? 5 : 10;
 let vOg = false, vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "";
@@ -485,100 +491,26 @@ async function velTile(url){
   try { await img.decode(); } catch { return null; }
   let cv = document.createElement("canvas"); cv.width = cv.height = 256;
   const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0);
-  const d = g.getImageData(0, 0, 256, 256).data, out = new Float32Array(65536).fill(NaN);
-  for(let i = 0; i < 65536; i++){ if(d[i*4+3] < 200) continue; const k = d[i*4] + "," + d[i*4+1] + "," + d[i*4+2], v = VCOL.get(k);
-    if(v !== undefined) out[i] = v; else if(k === "144,0,160") out[i] = 999; } // 999 = range folded (purple)
+  const out = RankCore.velFromRGBA(g.getImageData(0, 0, 256, 256).data, 65536);
   cv.width = cv.height = 0; cv = null;
   return out;
 }
 // Which NWS warning (if any) covers a point: "TO", "SV" or null.
 function warnAt(ll){ let w = null; lyr.warn.eachLayer(l => { const f = l.feature; if(f && inGeom(ll[1], ll[0], f.geometry)){ if(f.properties.phenomena === "TO") w = "TO"; else if(!w) w = "SV"; } }); return w; }
-// Chance a cyclonic couplet goes on to produce a tornado, from SPC's studies that matched thousands of radar
-// circulations to tornado / no-tornado outcomes (Thompson et al. 2017, Wea. Forecasting 32: 6,203 supercell and squall-line
-// circulations; Smith et al. 2015). Anchors from those papers: about half of supercells with 50-59 kt Vrot were tornadic and
-// ~71% at 67 kt; at 30-39 kt the chance was 63% / 32% / 10% for circulations <1 / 1-2 / >=2 nmi across; chances drop as the beam
-// gets higher and run 10-40% higher in the Southeast. In-between values are interpolated, so treat them as rough.
-function torChance(vrot, diamKm, ft, southeast){
-  const V = [20, 30, 35, 45, 55, 67, 75], P = [0.08, 0.20, 0.32, 0.42, 0.50, 0.71, 0.82];
-  let p = vrot <= V[0] ? P[0] * vrot / V[0] : P[P.length - 1];
-  for(let i = 1; i < V.length; i++) if(vrot <= V[i]){ p = P[i-1] + (P[i] - P[i-1]) * (vrot - V[i-1]) / (V[i] - V[i-1]); break; }
-  let odds = p / (1 - p);
-  const nmi = diamKm / 1.852;
-  odds *= nmi < 1 ? 3.6 : nmi < 2 ? 1 : 0.24;                       // tight vs broad (63% / 32% / 10% at 30-39 kt)
-  odds *= ft < 3000 ? 1 : ft < 6000 ? 0.75 : ft < 10000 ? 0.5 : 0.35; // higher beam, weaker link to the ground
-  if(southeast && vrot >= 30) odds *= 1.25;
-  return Math.min(0.9, odds / (1 + odds));
-}
-// Beam height above the radar for the 0.5° scan (4/3 earth radius model), in feet.
-const beamFt = km => { const Re = 8494, th = 0.5 * Math.PI / 180; return Math.round((Math.sqrt(km*km + Re*Re + 2*km*Re*Math.sin(th)) - Re) * 3281); };
+const beamFt = RankCore.beamFt;
 async function scanVelocity(site, ts){
   const key = site.id + ts; if(key === aoiKey) return; aoiKey = key;
   $("aoiList").className = "empty"; $("aoiList").textContent = `Scanning K${site.id} velocity…`;
-  // Tiles at zoom 8 (~0.5 km per pixel) covering 230 km around the radar.
-  const Z = 8, N = 256 * 2 ** Z, mx = lon => (lon + 180) / 360 * N, my = lat => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N; };
-  const ilon = x => x / N * 360 - 180, ilat = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
-  const kmPx = 40075 * Math.cos(site.lat * Math.PI / 180) / N, R = Math.ceil(230 / kmPx);
-  const cx = mx(site.lon), cy = my(site.lat), tx0 = Math.floor((cx - R) / 256), tx1 = Math.floor((cx + R) / 256), ty0 = Math.floor((cy - R) / 256), ty1 = Math.floor((cy + R) / 256);
-  const jobs = []; for(let tx = tx0; tx <= tx1; tx++) for(let ty = ty0; ty <= ty1; ty++)
-    jobs.push(velTile(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts.replace(/[-:TZ]/g, "").slice(0, 12)}/${Z}/${tx}/${ty}.png`).then(t => ({tx, ty, t})));
-  const tiles = await Promise.all(jobs);
-  // Bucket strong pixels (|v| >= 25 kt) into 3 km boxes; keep inbound and outbound separately.
-  const B = 3, bx = new Map(), qual = new Map(); // qual: per box, how much data is range folded
-  for(const {tx, ty, t} of tiles){ if(!t) continue;
-    for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(isNaN(v)) continue;
-      const px = tx * 256 + i + 0.5, py = ty * 256 + j + 0.5, ex = (px - cx) * kmPx, ny = (cy - py) * kmPx, r = Math.hypot(ex, ny);
-      if(r < 15 || r > 230) continue; // skip ground clutter near the radar
-      const k = Math.floor(ex / B) + "," + Math.floor(ny / B);
-      let q = qual.get(k); if(!q){ q = {all: 0, rf: 0}; qual.set(k, q); } q.all++; if(v === 999){ q.rf++; continue; }
-      if(!(Math.abs(v) >= 25)) continue;
-      let b = bx.get(k); if(!b){ b = {in: [], out: []}; bx.set(k, b); }
-      (v < 0 ? b.in : b.out).push([ex, ny, v]); } }
-  // Share of range-folded data within ~6 km: lots of purple means the velocities there can't be trusted.
-  const rfNear = (x, y) => { let a = 0, f = 0; const X = Math.floor(x / B), Y = Math.floor(y / B);
-    for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++){ const q = qual.get((X + dx) + "," + (Y + dy)); if(q){ a += q.all; f += q.rf; } } return a ? f / a : 0; };
-  // A box counts if it has at least 4 pixels (~1 radar gate) at its strength.
-  const strength = arr => { if(arr.length < 4) return null; const m = arr.map(p => Math.abs(p[2])).sort((a, b) => b - a)[3];
-    const top = arr.filter(p => Math.abs(p[2]) >= m); return {v: m, x: top.reduce((s, p) => s + p[0], 0) / top.length, y: top.reduce((s, p) => s + p[1], 0) / top.length, n: top.length}; };
-  const ins = [], outs = [];
-  for(const b of bx.values()){ const i = strength(b.in), o = strength(b.out); if(i) ins.push(i); if(o) outs.push(o); }
-  const found = [];
-  // Couplets: strong inbound and outbound within 7 km of each other.
-  for(const i of ins) for(const o of outs){
-    const dx = o.x - i.x, dy = o.y - i.y, dist = Math.hypot(dx, dy); if(dist > 7 || dist < 0.3) continue;
-    const mxk = (i.x + o.x) / 2, myk = (i.y + o.y) / 2, r = Math.hypot(mxk, myk), ax = mxk / r, ay = myk / r;
-    const cross = (ax * dy - ay * dx) / dist, along = (ax * dx + ay * dy) / dist, vrot = (i.v + o.v) / 2;
-    const kind = cross < -0.55 ? "cyclonic" : cross > 0.55 ? "anticyclonic" : along > 0.55 ? "divergence" : along < -0.55 ? "convergence" : "shear";
-    if(rfNear(mxk, myk) > 0.15) continue; // surrounded by range folding: likely bad data
-    found.push({kind, vrot, dv: i.v + o.v, inV: i.v, outV: o.v, dist, x: mxk, y: myk, r, lop: Math.min(i.v, o.v) / Math.max(i.v, o.v) < 0.5});
-  }
-  // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
-  for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
-  // Rank by a research-based tornado chance (see torChance) instead of raw speed.
-  for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 2, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1);
-  const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
-  found.sort((a, b) => rank(b) - rank(a));
-  // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
   if(!cellsAll.length) await loadCells().catch(() => {});
-  const ll0 = f => [site.lat + f.y / 111.2, site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
-  const inStorm = f => !cellsAll.length || cellsAll.some(c => kmBetween(ll0(f), c) < 16);
-  const keep = [];
-  for(const f of found){
-    if(!inStorm(f)) continue;
-    if(f.kind === "cyclonic"){ if(f.p < 0.08) continue; }
-    else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
-    else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
-    if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
-    if(keep.length >= 6) break;
-  }
+  const keep = await RankCore.scanCouplets({site, ts, getTile: velTile, cellsAll});
   if(vSite !== site.id) return;
-  // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
   const towns = await townsReady;
   aoiMain.clearLayers(); aoiV.clearLayers();
   if(!keep.length){ $("aoiList").className = "empty"; $("aoiList").textContent = `Nothing notable on K${site.id} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.`; return; }
   const kmLL = (x, y) => [site.lat + y / 111.2, site.lon + x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
   const COL = {cyclonic: "#ff2d55", anticyclonic: "#a98bff", wind: "#ffb020", divergence: "#ffb020", convergence: "#3fb6ff", shear: "#e6eeff"};
   const items = keep.map((f, n) => {
-    const ll = kmLL(f.x, f.y), pl = RankCore.describePlace(towns, ll[0], ll[1]), ft = beamFt(f.r), mi = Math.round(f.r * 0.621);
+    const ll = [f.lat, f.lon], pl = RankCore.describePlace(towns, ll[0], ll[1]), ft = f.ft, mi = Math.round(f.r * 0.621);
     const cell = (typeof cells !== "undefined" ? cells : []).map(c => ({c, d: kmBetween(ll, [c.lat, c.lon])})).filter(o => o.d < 12).sort((a, b) => a.d - b.d)[0]?.c;
     const ctx = cell ? ` Radar storm tracking agrees: ${cell.tvs ? "a TVS" : cell.meso ? `a mesocyclone (strength ${cell.mesoN})` : "a strong cell"} in a ${cell.max_dbz} dBZ core${cell.sknt ? `, moving ${dirName((cell.drct + 180) % 360)} at ${cell.sknt} kt` : ""}.` : "";
     const w = warnAt(ll), warnTxt = w === "TO" ? " It's inside an NWS tornado warning." : w === "SV" ? " It's inside a severe thunderstorm warning (no tornado warning)." : f.kind === "cyclonic" && f.vrot >= 40 ? " No NWS warning covers it right now." : "";
@@ -610,7 +542,7 @@ async function scanVelocity(site, ts){
       .bindPopup(`<b>${esc(title)}</b> (${f.pill} tornado)<br>${esc(pl.place)}<br><small>${esc(why)}</small>`, {maxWidth: 280}).addTo(aoiMain);
     return {ll, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span>${f.pill ? `<span class="pt">${f.pill} tornado</span>` : ""}<b>${esc(title)}</b> · ${esc(pl.place)}<div class="why">${esc(why)}</div></div>`};
   });
-  $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings. Confirm on the loop.</p>`;
+  $("aoiList").className = ""; $("aoiList").innerHTML = items.map(x => x.html).join("") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings.${coupletStats && coupletStats.checked >= 5 ? ` This app's own record so far: a tornado followed ${coupletStats.hits} of ${coupletStats.checked} couplets it flagged (see Couplet track record).` : ""} Confirm on the loop.</p>`;
   $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", () => { const it = items[+el.dataset.n]; el.classList.toggle("open"); map.setView(it.ll, Math.max(map.getZoom(), 9)); }));
 }
 setInterval(() => updateVel(true), 2*60*1000);
@@ -1159,6 +1091,32 @@ async function loadScore(){
   el.className = ""; el.innerHTML = html;
 }
 
+// ---------- couplet track record ----------
+// Saved by the background job (scripts/couplets.mjs): every couplet the app would show is logged with the tornado chance it got,
+// then checked against NWS tornado reports within 10 mi of the storm's path.
+let coupletStats = null;
+async function loadCouplets(){
+  const el = $("cscore");
+  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); }
+  catch { el.className = "empty"; el.textContent = "Couplet logging starts with the next background update."; return; }
+  const S = sc.summary || {}, started = new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"});
+  coupletStats = S;
+  let html = "";
+  if(!S.checked){
+    html += `<p>Logging started ${started}: ${S.tracks || 0} couplet${S.tracks === 1 ? "" : "s"} logged so far. Every couplet this app flags is saved with the tornado chance it got, then checked about 2 hours after it ends against NWS tornado reports within 10 mi of the storm's path. Results build up here.</p>`;
+  } else {
+    html += `<p>When the app gave a couplet a tornado chance in each range, here's how often a tornado actually followed. The shaded band is the range we gave; the pink mark is what happened. Marks inside their bands mean the chances are honest.</p><div class="cal">` +
+      S.buckets.map(b => { const [lo, hi] = b.label.replace("%+", "–100%").replace("%", "").split("–").map(Number);
+        const rate = b.n ? b.hits / b.n : null;
+        return `<div class="row"><span>${b.label}</span><span class="bar"><i style="left:${lo}%;width:${(hi || 100) - lo}%"></i>${rate != null ? `<b style="left:${Math.min(99, Math.max(1, rate * 100))}%"></b>` : ""}</span><span class="n">${b.n ? `${b.hits} of ${b.n} (${Math.round(rate * 100)}%)` : "no data yet"}</span></div>`; }).join("") +
+      `</div><p>${S.checked} couplet${S.checked === 1 ? "" : "s"} checked since ${started}, ${S.hits} with a tornado. Small samples swing a lot, so give it a few storm days.</p>`;
+  }
+  const res = t => !t.checked ? '<span class="r wait">waiting</span>' : t.hit ? '<span class="r tor">Tornado</span>' : `<span class="r miss">No tornado${t.nearTorMi != null ? ` · nearest ${t.nearTorMi} mi` : ""}</span>`;
+  for(const t of (sc.recent || []).slice(0, 8))
+    html += `<div class="sc-row"><span class="d">${new Date(t.first).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span><span class="p">~${Math.round(t.pmax * 100)}% · ${esc(t.place)}<br><small>${t.vrotMax} kt Vrot · ${t.sightings} scan${t.sightings === 1 ? "" : "s"}</small></span>${res(t)}</div>`;
+  el.className = ""; el.innerHTML = html;
+}
+
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
 async function fast(){ const n = await safe(loadWarnings); await safe(loadLSR, "lsrs"); return n; }
@@ -1172,7 +1130,7 @@ async function boot(){
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
-  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCells);
+  fast(); safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadCouplets, "cscore"); safe(loadCells);
   vSync(map, vmap, 7); updateVel();
 }
 boot();
@@ -1182,6 +1140,7 @@ setInterval(() => safe(loadCells), 2*60*1000);
 setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 setInterval(slow, 10*60*1000);
 setInterval(() => safe(loadScore, "score"), 30*60*1000);
+setInterval(() => safe(loadCouplets, "cscore"), 15*60*1000);
 setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));

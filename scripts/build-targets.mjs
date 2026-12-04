@@ -66,3 +66,7 @@ for (const day of [2, 3]) {
 // Track record: freeze forecasts, then check them against storm reports.
 try { const { updateScorecard } = await import("./scorecard.mjs"); await updateScorecard({ RankCore, getJSON }); }
 catch (e) { console.log(`[scorecard] failed: ${e.message}`); }
+
+// Couplet track record: log the couplets the app would show and check them against tornado reports.
+try { const { updateCouplets } = await import("./couplets.mjs"); await updateCouplets({ RankCore, getJSON, fetchBytes, inflate: b => new Uint8Array(inflateSync(b)), towns }); }
+catch (e) { console.log(`[couplets] failed: ${e.message}`); }

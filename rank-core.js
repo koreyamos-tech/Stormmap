@@ -291,11 +291,11 @@
     for (let i = 0; i < pl.data.length / 3; i++) { const k = (pl.data[i * 3] << 16) | (pl.data[i * 3 + 1] << 8) | pl.data[i * 3 + 2]; if (!lut.has(k)) lut.set(k, i * 0.5 - 32); }
     return (radarLUT = lut);
   }
-  // Decode a 256x256 tile to a Float32Array of dBZ (NaN = no echo).
-  async function decodeTile(b, io, lut) {
+  // Decode an 8-bit PNG (palette, RGB or RGBA; not interlaced) to RGBA bytes. No DOM, so it also runs in the Node job.
+  async function pngRGBA(b, io) {
     const ch = pngChunks(b), hd = ch.find(c => c.type === "IHDR").data;
     const W = ((hd[0] << 24) | (hd[1] << 16) | (hd[2] << 8) | hd[3]) >>> 0, H = ((hd[4] << 24) | (hd[5] << 16) | (hd[6] << 8) | hd[7]) >>> 0;
-    const depth = hd[8], ctype = hd[9]; if (depth !== 8) throw new Error("unsupported tile");
+    const depth = hd[8], ctype = hd[9]; if (depth !== 8 || hd[12]) throw new Error("unsupported png");
     const bpp = ctype === 6 ? 4 : ctype === 2 ? 3 : ctype === 4 ? 2 : 1;
     const idat = ch.filter(c => c.type === "IDAT"), n = idat.reduce((s, c) => s + c.data.length, 0), z = new Uint8Array(n);
     let o = 0; for (const c of idat) { z.set(c.data, o); o += c.data.length; }
@@ -310,17 +310,21 @@
         px[row + x] = v & 255;
       }
     }
-    const pal = ctype === 3 ? ch.find(c => c.type === "PLTE").data : null, trns = ctype === 3 ? ch.find(c => c.type === "tRNS")?.data : null;
-    const out = new Float32Array(W * H).fill(NaN);
+    const out = new Uint8Array(W * H * 4);
+    const pal = ctype === 3 ? ch.find(c => c.type === "PLTE").data : null, trns = ch.find(c => c.type === "tRNS")?.data;
     for (let i = 0; i < W * H; i++) {
-      let r, g, bl, al = 255;
-      if (ctype === 3) { const k = px[i]; r = pal[k * 3]; g = pal[k * 3 + 1]; bl = pal[k * 3 + 2]; al = trns && k < trns.length ? trns[k] : 255; }
-      else if (ctype === 6) { r = px[i * 4]; g = px[i * 4 + 1]; bl = px[i * 4 + 2]; al = px[i * 4 + 3]; }
-      else if (ctype === 2) { r = px[i * 3]; g = px[i * 3 + 1]; bl = px[i * 3 + 2]; }
-      else continue;
-      if (al < 16) continue;
-      const d = lut.get((r << 16) | (g << 8) | bl); if (d != null && d >= 5) out[i] = d;
+      if (ctype === 3) { const k = px[i]; out[i*4] = pal[k*3]; out[i*4+1] = pal[k*3+1]; out[i*4+2] = pal[k*3+2]; out[i*4+3] = trns && k < trns.length ? trns[k] : 255; }
+      else if (ctype === 6) { out.set(px.subarray(i * 4, i * 4 + 4), i * 4); }
+      else if (ctype === 2) { out[i*4] = px[i*3]; out[i*4+1] = px[i*3+1]; out[i*4+2] = px[i*3+2]; out[i*4+3] = 255; }
+      else if (ctype === 0) { out[i*4] = out[i*4+1] = out[i*4+2] = px[i]; out[i*4+3] = 255; }
     }
+    return {W, H, rgba: out};
+  }
+  // Decode a 256x256 tile to a Float32Array of dBZ (NaN = no echo).
+  async function decodeTile(b, io, lut) {
+    const {W, H, rgba} = await pngRGBA(b, io), out = new Float32Array(W * H).fill(NaN);
+    for (let i = 0; i < W * H; i++) { if (rgba[i*4+3] < 16) continue;
+      const d = lut.get((rgba[i*4] << 16) | (rgba[i*4+1] << 8) | rgba[i*4+2]); if (d != null && d >= 5) out[i] = d; }
     return out;
   }
   const merc = (lat, lon, zm) => { const n = 256 * 2 ** zm, s = Math.sin(lat * Math.PI / 180);
@@ -376,6 +380,94 @@
     else if (max >= 35) { mode = "developing"; score = 4.5; }
     else { mode = "none"; score = null; } // judged against the peak time in finalize()
     return {near, up, upDir, cells, cov: +cov.toFixed(2), max, big, mode, score, at};
+  }
+
+  // ---------- velocity couplet scan (shared by the page and the scorecard job) ----------
+  // IEM's storm-relative velocity (N0S) uses 13 fixed colors: 6 greens (toward the radar), 6 reds (away), purple = range folded.
+  // Each color is a 10-kt bin, so every pixel gives an approximate speed (bin middle, kt; negative = inbound; 999 = range folded).
+  const VCOL = new Map([["124,151,123",-5],["6,143,3",-15],["7,172,4",-25],["1,197,1",-35],["1,228,1",-45],["2,252,2",-55],
+    ["152,119,119",5],["162,0,0",15],["185,0,0",25],["216,0,0",35],["239,0,0",45],["254,0,0",55],["144,0,160",999]]);
+  function velFromRGBA(d, n) { const out = new Float32Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) { if (d[i * 4 + 3] < 200) continue; const v = VCOL.get(d[i * 4] + "," + d[i * 4 + 1] + "," + d[i * 4 + 2]); if (v !== undefined) out[i] = v; }
+    return out; }
+  // Beam height of the 0.5° scan (4/3 earth radius), feet above the radar.
+  const beamFt = km => { const Re = 8494, th = 0.5 * Math.PI / 180; return Math.round((Math.sqrt(km * km + Re * Re + 2 * km * Re * Math.sin(th)) - Re) * 3281); };
+  // Chance a cyclonic couplet goes on to produce a tornado, from SPC's studies that matched thousands of radar circulations
+  // to tornado / no-tornado outcomes (Thompson et al. 2017, Wea. Forecasting; Smith et al. 2015). Anchors: about half of
+  // supercells with 50-59 kt Vrot were tornadic and ~71% at 67 kt; at 30-39 kt the chance was 63% / 32% / 10% for circulations
+  // <1 / 1-2 / >=2 nmi across; chances drop as the beam gets higher and run higher in the Southeast. Interpolated: rough.
+  function torChance(vrot, diamKm, ft, southeast) {
+    const V = [20, 30, 35, 45, 55, 67, 75], P = [0.08, 0.20, 0.32, 0.42, 0.50, 0.71, 0.82];
+    let p = vrot <= V[0] ? P[0] * vrot / V[0] : P[P.length - 1];
+    for (let i = 1; i < V.length; i++) if (vrot <= V[i]) { p = P[i - 1] + (P[i] - P[i - 1]) * (vrot - V[i - 1]) / (V[i] - V[i - 1]); break; }
+    let odds = p / (1 - p);
+    const nmi = diamKm / 1.852;
+    odds *= nmi < 1 ? 3.6 : nmi < 2 ? 1 : 0.24;
+    odds *= ft < 3000 ? 1 : ft < 6000 ? 0.75 : ft < 10000 ? 0.5 : 0.35;
+    if (southeast && vrot >= 30) odds *= 1.25;
+    return Math.min(0.9, odds / (1 + odds));
+  }
+  // Scan one radar's storm-relative velocity for couplets, divergence and damaging-wind areas.
+  // site {id, lat, lon}; ts = scan time (ISO); getTile(url) -> Float32Array(65536) of speeds or null;
+  // cellsAll = [[lat, lon], ...] of tracked 40+ dBZ storms (finds outside storms are dropped as clutter).
+  async function scanCouplets({site, ts, getTile, cellsAll = []}) {
+    // Tiles at zoom 8 (~0.5 km per pixel) covering 230 km around the radar.
+    const Z = 8, N = 256 * 2 ** Z, mx = lon => (lon + 180) / 360 * N, my = lat => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N; };
+    const ilon = x => x / N * 360 - 180, ilat = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
+    const kmPx = 40075 * Math.cos(site.lat * Math.PI / 180) / N, R = Math.ceil(230 / kmPx);
+    const cx = mx(site.lon), cy = my(site.lat), tx0 = Math.floor((cx - R) / 256), tx1 = Math.floor((cx + R) / 256), ty0 = Math.floor((cy - R) / 256), ty1 = Math.floor((cy + R) / 256);
+    const jobs = []; for(let tx = tx0; tx <= tx1; tx++) for(let ty = ty0; ty <= ty1; ty++)
+      jobs.push(getTile(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts.replace(/[-:TZ]/g, "").slice(0, 12)}/${Z}/${tx}/${ty}.png`).then(t => ({tx, ty, t})));
+    const tiles = await Promise.all(jobs);
+    // Bucket strong pixels (|v| >= 25 kt) into 3 km boxes; keep inbound and outbound separately.
+    const B = 3, bx = new Map(), qual = new Map(); // qual: per box, how much data is range folded
+    for(const {tx, ty, t} of tiles){ if(!t) continue;
+      for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(isNaN(v)) continue;
+        const px = tx * 256 + i + 0.5, py = ty * 256 + j + 0.5, ex = (px - cx) * kmPx, ny = (cy - py) * kmPx, r = Math.hypot(ex, ny);
+        if(r < 15 || r > 230) continue; // skip ground clutter near the radar
+        const k = Math.floor(ex / B) + "," + Math.floor(ny / B);
+        let q = qual.get(k); if(!q){ q = {all: 0, rf: 0}; qual.set(k, q); } q.all++; if(v === 999){ q.rf++; continue; }
+        if(!(Math.abs(v) >= 25)) continue;
+        let b = bx.get(k); if(!b){ b = {in: [], out: []}; bx.set(k, b); }
+        (v < 0 ? b.in : b.out).push([ex, ny, v]); } }
+    // Share of range-folded data within ~6 km: lots of purple means the velocities there can't be trusted.
+    const rfNear = (x, y) => { let a = 0, f = 0; const X = Math.floor(x / B), Y = Math.floor(y / B);
+      for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++){ const q = qual.get((X + dx) + "," + (Y + dy)); if(q){ a += q.all; f += q.rf; } } return a ? f / a : 0; };
+    // A box counts if it has at least 4 pixels (~1 radar gate) at its strength.
+    const strength = arr => { if(arr.length < 4) return null; const m = arr.map(p => Math.abs(p[2])).sort((a, b) => b - a)[3];
+      const top = arr.filter(p => Math.abs(p[2]) >= m); return {v: m, x: top.reduce((s, p) => s + p[0], 0) / top.length, y: top.reduce((s, p) => s + p[1], 0) / top.length, n: top.length}; };
+    const ins = [], outs = [];
+    for(const b of bx.values()){ const i = strength(b.in), o = strength(b.out); if(i) ins.push(i); if(o) outs.push(o); }
+    const found = [];
+    // Couplets: strong inbound and outbound within 7 km of each other.
+    for(const i of ins) for(const o of outs){
+      const dx = o.x - i.x, dy = o.y - i.y, dist = Math.hypot(dx, dy); if(dist > 7 || dist < 0.3) continue;
+      const mxk = (i.x + o.x) / 2, myk = (i.y + o.y) / 2, r = Math.hypot(mxk, myk), ax = mxk / r, ay = myk / r;
+      const cross = (ax * dy - ay * dx) / dist, along = (ax * dx + ay * dy) / dist, vrot = (i.v + o.v) / 2;
+      const kind = cross < -0.55 ? "cyclonic" : cross > 0.55 ? "anticyclonic" : along > 0.55 ? "divergence" : along < -0.55 ? "convergence" : "shear";
+      if(rfNear(mxk, myk) > 0.15) continue; // surrounded by range folding: likely bad data
+      found.push({kind, vrot, dv: i.v + o.v, inV: i.v, outV: o.v, dist, x: mxk, y: myk, r, lop: Math.min(i.v, o.v) / Math.max(i.v, o.v) < 0.5});
+    }
+    // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
+    for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
+    // Rank by a research-based tornado chance (see torChance) instead of raw speed.
+    for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 2, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1);
+    const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
+    found.sort((a, b) => rank(b) - rank(a));
+    // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
+    const ll0 = f => [site.lat + f.y / 111.2, site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
+    const inStorm = f => !cellsAll.length || cellsAll.some(c => kmBetween(ll0(f), [c[0], c[1]]) < 16);
+    const keep = [];
+    for(const f of found){
+      if(!inStorm(f)) continue;
+      if(f.kind === "cyclonic"){ if(f.p < 0.08) continue; }
+      else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
+      else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
+      if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
+      if(keep.length >= 6) break;
+    }
+    for (const f of keep) { [f.lat, f.lon] = ll0(f); f.ft = beamFt(f.r); }
+    return keep;
   }
 
   // ---------- tornado odds (my estimate, not an official forecast) ----------
@@ -456,5 +548,5 @@
     return out;
   }
 
-  return {hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

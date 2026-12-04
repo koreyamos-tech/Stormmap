@@ -1,0 +1,125 @@
+// Couplet scorecard: does the app's couplet tornado chance match what actually happens?
+//
+// Every run (about every 15 minutes) this scans the storm-relative velocity of the radars that have strong storms,
+// with the exact same detector the app uses (RankCore.scanCouplets), and logs every cyclonic couplet the app would show
+// (tornado chance 8%+). Sightings of the same storm over time are joined into one track (projected along the storm's
+// motion). A couple of hours after a track ends, it's checked against NWS tornado reports: a hit if a tornado was reported
+// within 10 miles of the storm's projected position, from 15 minutes before the first sighting to 45 minutes after the last.
+// Re-checked a day later to catch late reports, then final. The summary groups tracks by the chance we gave, so the app can
+// show "when we said ~30%, a tornado followed X% of the time".
+import { readFileSync, writeFileSync } from "node:fs";
+
+const FILE = "data/couplets.json";
+const H = 3600e3, MIN = 60e3;
+const HIT_KM = 16.1;      // 10 miles
+const MAX_RADARS = 8;
+const BUCKETS = [[0.08, 0.15, "8–14%"], [0.15, 0.30, "15–29%"], [0.30, 0.50, "30–49%"], [0.50, 1.01, "50%+"]];
+
+const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+const iso = ms => new Date(ms).toISOString();
+
+export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns, now = Date.now() }) {
+  const sc = read(FILE) || { started: iso(now), radiusMi: 10, tracks: [], scans: 0 };
+  const io = { inflate };
+
+  // ---- 1) scan the radars with strong storms
+  let cellsGj, net;
+  try {
+    [cellsGj, net] = await Promise.all([
+      getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson"),
+      getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
+    ]);
+  } catch (e) { console.log(`[couplets] storm cells unavailable: ${e.message}`); cellsGj = null; }
+  if (cellsGj && net) {
+    const cells = cellsGj.features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+    const cellsAll = cells.filter(c => c.max_dbz >= 40).map(c => [c.lat, c.lon, c.drct, c.sknt]);
+    const score = new Map();
+    for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
+    const sites = new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }]));
+    const radars = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => sites.get(id)).filter(Boolean).slice(0, MAX_RADARS);
+    const f16 = d => d.toISOString().slice(0, 16) + "Z";
+    let found = 0;
+    for (const site of radars) {
+      let ts = null;
+      try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f16(new Date(now - 25 * MIN))}&end=${f16(new Date(now))}`);
+        ts = (j.scans || []).map(x => x.ts).pop() || null; } catch { }
+      if (!ts) continue;
+      const getTile = async url => { try { const { W, H: h, rgba } = await RankCore.pngRGBA(await fetchBytes(url), io); return RankCore.velFromRGBA(rgba, W * h); } catch { return null; } };
+      // The scanner asks for ~25 tiles at once; let at most 6 download at a time so IEM isn't hammered.
+      let active = 0; const waiters = [];
+      const limited = async url => { while (active >= 6) await new Promise(r => waiters.push(r)); active++;
+        try { return await getTile(url); } finally { active--; waiters.shift()?.(); } };
+      let keep = [];
+      try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
+      const t = Date.parse(ts);
+      for (const f of keep) {
+        if (f.kind !== "cyclonic" || !(f.p >= 0.08)) continue;
+        found++;
+        // Storm motion from the nearest tracked cell (km/h toward east, north).
+        const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
+        const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
+        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id };
+        // Join to an open track whose projected position is within 15 km and last seen in the past 40 minutes.
+        let best = null, bd = 15;
+        for (const tr of sc.tracks) {
+          if (tr.final || t - Date.parse(tr.last) > 40 * MIN || t < Date.parse(tr.last) - 5 * MIN) continue;
+          const L = tr.path[tr.path.length - 1], dt = (t - Date.parse(L.t)) / H, m = tr.mv || [0, 0];
+          const px = L.lat + m[1] * dt / 111.2, py = L.lon + m[0] * dt / (111.2 * Math.cos(L.lat * Math.PI / 180));
+          const d = RankCore.kmBetween([px, py], [det.lat, det.lon]); if (d < bd) { bd = d; best = tr; }
+        }
+        if (best) {
+          if (!best.path.some(x => x.t === det.t)) best.path.push(det);
+          best.path = best.path.slice(-12); best.last = det.t; if (mv) best.mv = mv;
+          if (det.p > best.pmax) { best.pmax = det.p; best.vrotMax = det.vrot; }
+        } else {
+          const pl = RankCore.describePlace(towns, det.lat, det.lon);
+          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, vrotMax: det.vrot, mv, path: [det] });
+        }
+      }
+    }
+    sc.scans = (sc.scans || 0) + 1;
+    console.log(`[couplets] scanned ${radars.length} radars, ${found} couplets logged`);
+  }
+
+  // ---- 2) verify finished tracks against NWS tornado reports
+  const due = sc.tracks.filter(tr => !tr.final && now - Date.parse(tr.last) >= 2 * H);
+  if (due.length) {
+    const sts = Math.min(...due.map(tr => Date.parse(tr.first))) - 15 * MIN, ets = Math.min(now, Math.max(...due.map(tr => Date.parse(tr.last))) + 60 * MIN);
+    try {
+      const tor = [];
+      for (let a = sts; a < ets; a += 24 * H) { // the report feed is fetched a day at a time
+        const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${iso(a).slice(0, 16)}Z&ets=${iso(Math.min(ets, a + 24 * H)).slice(0, 16)}Z`);
+        for (const f of gj.features) if (f.properties.typetext === "TORNADO") tor.push({ t: Date.parse(f.properties.valid), lat: f.properties.lat, lon: f.properties.lon });
+      }
+      for (const tr of due) {
+        const t0 = Date.parse(tr.first) - 15 * MIN, t1 = Date.parse(tr.last) + 45 * MIN;
+        let hit = false, nearMi = null;
+        for (const r of tor) {
+          if (r.t < t0 || r.t > t1) continue;
+          // Where was the storm at the report time? Project from the closest sighting along its motion (max 45 min).
+          const det = tr.path.reduce((a, b) => Math.abs(Date.parse(b.t) - r.t) < Math.abs(Date.parse(a.t) - r.t) ? b : a);
+          const dt = Math.max(-0.75, Math.min(0.75, (r.t - Date.parse(det.t)) / H)), m = tr.mv || [0, 0];
+          const pos = [det.lat + m[1] * dt / 111.2, det.lon + m[0] * dt / (111.2 * Math.cos(det.lat * Math.PI / 180))];
+          const d = RankCore.kmBetween(pos, [r.lat, r.lon]);
+          if (nearMi == null || d * 0.621 < nearMi) nearMi = Math.round(d * 0.621);
+          if (d <= HIT_KM) hit = true;
+        }
+        tr.hit = hit; tr.nearTorMi = nearMi; tr.checked = iso(now);
+        if (now - Date.parse(tr.last) >= 26 * H) tr.final = true;
+      }
+      console.log(`[couplets] checked ${due.length} tracks against ${tor.length} tornado reports`);
+    } catch (e) { console.log(`[couplets] tornado reports unavailable: ${e.message}`); }
+  }
+
+  // ---- 3) summary: how often a tornado followed, grouped by the chance we gave
+  const done = sc.tracks.filter(tr => tr.checked);
+  sc.summary = {
+    updated: iso(now), tracks: sc.tracks.length, checked: done.length, hits: done.filter(tr => tr.hit).length,
+    buckets: BUCKETS.map(([lo, hi, label]) => { const g = done.filter(tr => tr.pmax >= lo && tr.pmax < hi);
+      return { label, n: g.length, hits: g.filter(tr => tr.hit).length, avgP: g.length ? +(g.reduce((s, tr) => s + tr.pmax, 0) / g.length).toFixed(3) : null }; })
+  };
+  // Keep the file small: drop path detail from final tracks older than 30 days.
+  for (const tr of sc.tracks) if (tr.final && now - Date.parse(tr.last) > 30 * 24 * H && tr.path.length > 1) tr.path = [tr.path.reduce((a, b) => b.p > a.p ? b : a)];
+  sc.recent = sc.tracks.slice(-15).reverse().map(({ path, ...tr }) => ({ ...tr, lat: path[0].lat, lon: path[0].lon, sightings: path.length }));
+  writeFileSync(FILE, JSON.stringify(sc));
+}
