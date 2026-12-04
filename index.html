@@ -87,6 +87,13 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .hkey i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 @media(max-width:560px){.hodo{grid-template-columns:1fr}.hodo svg{max-width:240px}}
 .tgt .both{font-size:13px;color:var(--photo);margin-top:2px}
+.strip .ctl{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-self:center}
+.strip .ctl .modes{align-self:stretch}
+.days{display:flex;gap:4px;background:rgba(16,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:4px}
+.days button{flex:1;min-height:36px;padding:3px 8px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px;line-height:1.1;white-space:nowrap}
+.days button small{display:block;font-size:10px;font-weight:700}
+.days button.on{background:#3fb6ff;color:#08111f}
+#daysTop .days{display:inline-flex;margin:2px 0 6px}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
@@ -111,7 +118,8 @@ header .sm{display:none}
   <div id="map"></div>
   <aside>
     <div class="sec">
-      <h2>Today's targets</h2>
+      <h2 id="dayTitle">Today's targets</h2>
+      <div id="daysTop"></div>
       <div id="modesTop"></div>
       <div class="status" id="tStatus">Waiting for the SPC outlook…</div>
       <div class="prog"><div id="tProg"></div></div>
@@ -129,7 +137,7 @@ header .sm{display:none}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261204d"></script>
+<script src="rank-core.js?v=20261204e"></script>
 <script>
 {
 // ---------- config ----------
@@ -153,7 +161,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
 const fmtTime = d => d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit", timeZoneName:"short"});
-const fmtHour = d => d.toLocaleTimeString([], {hour:"numeric", timeZoneName:"short"});
+const fmtHour = d => (new Date(d).toDateString() === new Date().toDateString() ? "" : new Date(d).toLocaleDateString([], {weekday:"short"}) + " ") + new Date(d).toLocaleTimeString([], {hour:"numeric", timeZoneName:"short"});
 async function getJSON(url){ const r = await fetch(url, {cache:"no-store"}); if(!r.ok){ const e = new Error(new URL(url).host + " returned " + r.status); e.status = r.status; throw e; } return r.json(); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let userLoc = null;
@@ -362,22 +370,53 @@ L.control.layers(null, {
 }, {collapsed:true}).addTo(map);
 const legend = L.control({position:"topright"});
 legend.onAdd = () => { const d = L.DomUtil.create("div","legend");
-  d.innerHTML = '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i>SPC tornado risk (darker = higher %)<br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch';
+  d.innerHTML = '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i><span class="lgT">SPC tornado risk (darker = higher %)</span><br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch';
   return d; };
 legend.addTo(map);
 
 // ---------- state ----------
-let cat = null, torn = null, watches = [];
+let cat = null, torn = null, prob = null, watches = [];
+// Day switcher: 1 = today, 2 = tomorrow, 3 = the day after (SPC Day 3 has only "any severe" odds).
+let curDay = 1;
+const OUT = "https://www.spc.noaa.gov/products/outlook/";
+const dayURLs = d => ({cat: `${OUT}day${d}otlk_cat.nolyr.geojson`, torn: d < 3 ? `${OUT}day${d}otlk_torn.nolyr.geojson` : null, prob: d === 3 ? `${OUT}day3otlk_prob.nolyr.geojson` : null});
+const outlooks = {};
+async function getOutlook(d){
+  const u = dayURLs(d);
+  const [c, t, pb] = await Promise.all([getJSON(u.cat), u.torn ? getJSON(u.torn) : null, u.prob ? getJSON(u.prob) : null]);
+  const p = c.features[0]?.properties;
+  return outlooks[d] = {cat: c, torn: t, prob: pb, top: Math.max(0, ...c.features.map(f => f.properties.DN)), issued: p ? new Date(p.ISSUE_ISO) : null, valid: p?.VALID_ISO ? new Date(p.VALID_ISO) : null};
+}
+const dayName = d => d === 1 ? "Today" : d === 2 ? "Tomorrow" : (outlooks[3]?.valid ? new Date(outlooks[3].valid.getTime() + 6*3600e3).toLocaleDateString([], {weekday:"short"}) : "Day 3");
+const RISK_AB = {2:"TSTM",3:"MRGL",4:"SLGT",5:"ENH",6:"MDT",8:"HIGH"};
+const dayBar = () => `<div class="days" role="group" aria-label="Day">${[1,2,3].map(d => `<button type="button" data-d="${d}" class="${d === curDay ? "on" : ""}" aria-pressed="${d === curDay}">${dayName(d)}<small>${outlooks[d] ? (RISK_AB[outlooks[d].top] || "none") : "…"}</small></button>`).join("")}</div>`;
+function bindDays(root){ root.querySelectorAll(".days button").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); setDay(+b.dataset.d); })); }
+function drawDays(){ $("daysTop").innerHTML = dayBar(); bindDays($("daysTop")); const sc = strip.querySelector(".ctl .days"); if(sc){ sc.outerHTML = dayBar(); bindDays(strip.querySelector(".ctl")); } }
+function setClock(o){ $("clock").textContent = `SPC Day ${curDay} issued ${o.issued ? fmtTime(o.issued) : "?"} · top risk: ${CAT[o.top]?.n || "none"}`; }
+async function setDay(d){
+  if(d === curDay) return;
+  curDay = d;
+  $("dayTitle").textContent = d === 1 ? "Today's targets" : d === 2 ? "Tomorrow's targets" : `${new Date(outlooks[3]?.valid?.getTime() + 6*3600e3 || Date.now()).toLocaleDateString([], {weekday:"long"})}'s targets`;
+  drawDays();
+  $("targets").innerHTML = ""; lyr.tgt.clearLayers(); lastCands = []; lastPicks = [];
+  strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div><div class="wait">Ranking ${dayName(d).toLowerCase()}'s targets…</div>`; bindDays(strip); bindModes(strip);
+  $("tStatus").textContent = "Loading the SPC outlook…";
+  const o = await safe(loadOutlook, "tStatus"); if(!o || curDay !== d) return;
+  lastIssue = o.issued?.getTime(); setClock(o);
+  rankTargets();
+}
 
 // ---------- SPC outlook ----------
 async function loadOutlook(){
-  [cat, torn] = await Promise.all([getJSON(SRC.cat), getJSON(SRC.torn)]);
+  const d = curDay, o = await getOutlook(d);
+  if(d !== curDay) return o;
+  ({cat, torn, prob} = o);
   lyr.cat.clearLayers().addData(cat);
-  lyr.torn.clearLayers().addData(torn);
+  lyr.torn.clearLayers().addData(torn || prob);
   lyr.cat.bringToBack();
-  const top = Math.max(0, ...cat.features.map(f => f.properties.DN));
-  const p = cat.features[0]?.properties;
-  return {top, issued: p ? new Date(p.ISSUE_ISO) : null};
+  const lg = document.querySelector(".legend .lgT"); if(lg) lg.textContent = torn ? "SPC tornado risk (darker = higher %)" : "SPC Day 3 any-severe risk (no tornado lines)";
+  drawDays();
+  return o;
 }
 function spcAt(lon, lat){
   let dn = 0, tp = 0, sig = false;
@@ -440,10 +479,15 @@ async function loadMDs(){
 // ---------- ranking ----------
 // Rankings are precomputed every 15 minutes by a GitHub Actions job (scripts/build-targets.mjs) and saved to data/targets.json.
 // The page shows those instantly and only scans the HRRR itself when they're stale or you tap Re-rank.
-const PRE_URL = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/main/data/targets.json";
-let running = false, pre = null, preReady = null;
+const PRE_URLS = {1: "data/targets.json", 2: "data/targets-day2.json", 3: "data/targets-day3.json"};
+const PRE_BASE = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/main/";
+let running = false, pre = null, preReady = null, preBy = {};
 const townsReady = getJSON("data/towns.json?v=1").catch(() => null);
-function refreshPre(){ preReady = getJSON(PRE_URL + "?t=" + Date.now()).then(j => pre = j).catch(() => pre = null); return preReady; }
+function refreshPre(){
+  preReady = Promise.all([1,2,3].map(d => getJSON(PRE_BASE + PRE_URLS[d] + "?t=" + Date.now()).then(j => preBy[d] = j).catch(() => preBy[d] = null)))
+    .then(() => pre = preBy[curDay]);
+  return preReady;
+}
 refreshPre();
 const hydrate = picks => picks.map(p => RankCore.finalize({...p, time: new Date(p.time)}));
 // Live radar: sample IEM's NEXRAD mosaic tiles around each target and fold them into the chase score.
@@ -468,17 +512,18 @@ async function liveRadar(cands){
     }
   } finally { radarBusy = false; }
 }
-const preFresh = () => pre && pre.cands && Date.now() - new Date(pre.generated).getTime() < 40*60*1000;
-function showNone(){ $("tStatus").textContent = "No severe risk in today's SPC outlook (thunder only or nothing). Nothing to chase."; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); strip.innerHTML = '<div class="wait">No severe risk today. Nothing to chase.</div>'; }
+const preFresh = () => { pre = preBy[curDay]; return pre && pre.cands && Date.now() - new Date(pre.generated).getTime() < (curDay === 1 ? 40 : 180)*60*1000; };
+function showNone(){ const n = dayName(curDay).toLowerCase(); $("tStatus").textContent = `No severe risk in the SPC outlook for ${n} (thunder only or nothing). Nothing to chase.`; $("targets").innerHTML = ""; lyr.tgt.clearLayers(); lastCands = [];
+  strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div><div class="wait">No severe risk ${n}. Nothing to chase.</div>`; bindDays(strip); bindModes(strip); }
 function showPre(){
   if(pre.none) return showNone();
   const cands = hydrate(pre.cands);
   renderTargets(cands);
   // Refresh hodographs (older saved lists) and live radar here, then redraw.
-  liveRadar(cands);
-  $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. Updates every 15 minutes; tap Re-rank for a fresh scan.`;
+  if(curDay === 1) liveRadar(cands); else if(cands.some(p => !p.hodo)) RankCore.addHodos(cands, getJSON).then(ok => { if(ok && lastCands === cands) renderTargets(cands, true); });
+  $("tStatus").textContent = `Ranked ${pre.scanned} points at ${fmtTime(new Date(pre.generated))}. ${curDay === 1 ? "Updates every 15 minutes" : "Updates hourly, HRRR then GFS"}; tap Re-rank for a fresh scan.`;
 }
-function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank6") || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }
+function loadCache(){ try { const c = JSON.parse(localStorage.getItem("tb-rank6-" + curDay) || "null"); if(!c) return null; c.cands = hydrate(c.cands); return c; } catch { return null; } }
 async function rankTargets(force){
   if(running || !cat) return;
   if(!force){
@@ -486,36 +531,43 @@ async function rankTargets(force){
     if(preFresh() && (!pre.issue || new Date(pre.issue).getTime() === lastIssue)) return showPre();
     const c = loadCache();
     if(c && c.issue === lastIssue && Date.now() - c.at < 30*60*1000 && c.cands.length){
-      renderTargets(c.cands); liveRadar(c.cands);
+      renderTargets(c.cands); if(curDay === 1) liveRadar(c.cands);
       $("tStatus").textContent = `Ranked at ${fmtTime(new Date(c.at))}. Tap Re-rank for a fresh scan.`;
       return;
     }
   }
   running = true; $("runBtn").disabled = true;
-  const prog = $("tProg"); prog.style.width = "0";
+  const runDay = curDay, prog = $("tProg"); prog.style.width = "0";
   try {
     const towns = await townsReady;
-    const res = await RankCore.computeTargets({cat, torn, watches, towns, getJSON, radarIO: canRadar ? radarIO : null, onStatus: t => $("tStatus").textContent = t, onProg: f => prog.style.width = (f*85) + "%"});
+    const res = await RankCore.computeTargets({cat, torn, prob, watches, towns, getJSON, day: runDay, radarIO: canRadar && runDay === 1 ? radarIO : null, onStatus: t => { if(curDay === runDay) $("tStatus").textContent = t; }, onProg: f => prog.style.width = (f*85) + "%"});
     prog.style.width = "100%";
+    if(runDay !== curDay) return;
     if(res.none) return showNone();
     renderTargets(hydrate(res.cands));
-    try { localStorage.setItem("tb-rank6", JSON.stringify({issue:lastIssue, at:Date.now(), cands:res.cands})); } catch {}
-    $("tStatus").textContent = `Ranked ${res.scanned} points at ${fmtTime(new Date())}. Peak hours from the next ${RankCore.HOURS} hours of HRRR.`;
+    try { localStorage.setItem("tb-rank6-" + runDay, JSON.stringify({issue:lastIssue, at:Date.now(), cands:res.cands})); } catch {}
+    $("tStatus").textContent = runDay === 1 ? `Ranked ${res.scanned} points at ${fmtTime(new Date())}. Peak hours from the next ${RankCore.HOURS} hours of HRRR.`
+      : `Ranked ${res.scanned} points at ${fmtTime(new Date())}. Peak hours from 10 AM to midnight in SPC's Day ${runDay} window: HRRR where it reaches, GFS after, with GFS as a second opinion.`;
   } catch(e){
-    $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = '<div class="wait">Couldn\'t rank targets. Tap Re-rank to retry.</div>';
-  } finally { running = false; $("runBtn").disabled = false; }
+    if(runDay === curDay){ $("tStatus").textContent = "Couldn't rank targets: " + e.message; strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div><div class="wait">Couldn't rank targets. Tap Re-rank to retry.</div>`; bindDays(strip); bindModes(strip); }
+  } finally { running = false; $("runBtn").disabled = false; if(runDay !== curDay) rankTargets(); }
 }
 const fmtNote = t => t.replace(/\{t:([^}]+)\}/g, (_, iso) => fmtTime(new Date(iso)));
 function color(s){ return s >= 7.5 ? "#ff4fa3" : s >= 5.5 ? "#a98bff" : s >= 3.5 ? "#4fb3ff" : "#5fd3c9"; }
 function reasons(t){
   const r = [], w = [];
   const catN = CAT[t.dn]?.n || "no";
-  r.push(`SPC ${catN} risk` + (t.tp ? `, ${t.tp}% tornado odds${t.sig ? " (hatched, strong tornadoes possible)" : ""}` : ", no tornado probabilities here"));
+  if(t.tpEst) r.push(`SPC Day 3 ${catN} risk, ${t.sevP || 0}% chance of any severe weather${t.sig ? " (hatched, significant severe possible)" : ""}`);
+  else r.push(`SPC ${catN} risk` + (t.tp ? `, ${t.tp}% tornado odds${t.sig ? " (hatched, strong tornadoes possible)" : ""}` : ", no tornado probabilities here"));
   const h = t.hodo;
-  r.push(h ? `HRRR peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${h.shr6} kt 0–6 km shear, ${h.srh1} m²/s² 0–1 km SRH, ${Math.round(t.tdF)}°F dewpoints`
-    : `HRRR peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${Math.round(t.dsh)} kt deep shear, ${Math.round(t.lsh)} kt low-level shear, ${Math.round(t.tdF)}°F dewpoints`);
+  const M = t.src === "gfs" ? "GFS" : "HRRR";
+  r.push(h ? `${M} peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${h.shr6} kt 0–6 km shear, ${h.srh1} m²/s² 0–1 km SRH, ${Math.round(t.tdF)}°F dewpoints`
+    : `${M} peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${Math.round(t.dsh)} kt deep shear, ${Math.round(t.lsh)} kt low-level shear, ${Math.round(t.tdF)}°F dewpoints`);
   r.push(`Right-moving storms head ${h ? h.rmDir : t.rmDir} at about ${h ? h.rmSpd : Math.round(t.rmSpd)} kt`);
   if(t.inTorWatch) r.push("Already inside a tornado watch");
+  if(t.src === "gfs") w.push("Peak is past the HRRR's 48-hour range, so this uses the GFS only (coarse, treat it as a rough look)");
+  if(t.agree){ const a = t.agree, txt = `Model check at peak: HRRR ${a.hrrr} vs GFS ${a.gfs} environment score`;
+    if(a.diff < 1.5) r.push(txt + ", good agreement"); else if(a.diff < 3) r.push(txt + ", some disagreement"); else w.push(txt + ". Big disagreement, so confidence is low"); }
   const rd = t.radar;
   if(rd){
     const when = rd.at ? ` (${fmtTime(new Date(rd.at))})` : "", n = rd.near, u = rd.up;
@@ -585,7 +637,7 @@ function torBlock(t){
     <p class="torQ">If one touches down, how strong:</p>
     <div class="torBar">${bar.map(([n, v, c]) => `<i style="width:${Math.max(v, 1.5)}%;background:${c}"></i>`).join("")}</div>
     <div class="torKey">${bar.map(([n, v, c]) => `<span><i style="background:${c}"></i>${n} <b>${v < 1 ? "<1" : Math.round(v)}%</b></span>`).join("")}</div>
-    <p class="torNote">${esc(most)}. Built from SPC's ${t.tp || "under 2"}% tornado odds${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : "no radar yet"}. My estimate, not an official forecast.</p></div>`;
+    <p class="torNote">${esc(most)}. Built from ${t.tpEst ? `SPC's Day 3 ${t.sevP}% any-severe area (Day 3 has no tornado lines, so I start from about a fifth of it, ~${t.tp || "under 1"}%)` : `SPC's ${t.tp || "under 2"}% tornado odds`}${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : curDay === 1 ? "no radar yet" : "no radar (future day)"}. My estimate, not an official forecast.</p></div>`;
 }
 // Rank mode: overall (65% chase + 35% photo), chase only, or photo only.
 let rankMode = (() => { try { return localStorage.getItem("tb-mode") || "overall"; } catch { return "overall"; } })();
@@ -615,7 +667,7 @@ function renderTargets(cands, keepView){
   lastCands = cands;
   const list = RankCore.pickBy(cands, rankMode);
   lyr.tgt.clearLayers();
-  $("modesTop").innerHTML = modeBar(); bindModes($("modesTop"));
+  $("modesTop").innerHTML = modeBar(); bindModes($("modesTop")); $("daysTop").innerHTML = dayBar(); bindDays($("daysTop"));
   if(!list.length){ $("targets").innerHTML = '<p class="empty">No usable model data came back for the risk area.</p>'; return; }
   const sub = t => `Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)}` : ""}`;
   $("targets").innerHTML = list.map((t, i) => { const {r, w} = reasons(t), sc = modeScore(t);
@@ -640,9 +692,9 @@ function renderTargets(cands, keepView){
     el.addEventListener("click", go); el.addEventListener("keydown", e => { if(e.key === "Enter") go(); }); });
   const g = L.featureGroup(lyr.tgt.getLayers()); if(!keepView && g.getLayers().length) map.fitBounds(g.getBounds().pad(0.4), {maxZoom:7});
   lastPicks = list;
-  strip.innerHTML = modeBar() + list.map((t, i) => { const sc = modeScore(t);
+  strip.innerHTML = `<div class="ctl">${dayBar()}${modeBar()}</div>` + list.map((t, i) => { const sc = modeScore(t);
     return `<div class="s" data-i="${i}" role="button" tabindex="0"><div class="n" style="background:${color(sc)}22;color:${color(sc)}">${sc.toFixed(1)}<small>#${i+1}</small>${realBadge(t)}</div><div style="min-width:0"><b>${esc(t.place)}</b><span>${esc(t.county || "")}</span><span>${t.tor ? `Tor ~${t.tor.any < 1 ? "<1" : Math.round(t.tor.any)}% · EF2+ ~${t.tor.sig2 < 1 ? "<1" : Math.round(t.tor.sig2)}%` : (t.tp ? t.tp + "% tor" : "")} · peak ${esc(fmtHour(t.time).replace(/ [A-Z]{2,4}$/, ""))}</span><span class="ph">Chase ${t.chase.toFixed(1)}${t.photo ? ` · Photo ${t.photo.score.toFixed(1)} (${esc(t.photo.tag)})` : ""}</span></div></div>`; }).join("");
-  bindModes(strip);
+  bindModes(strip); bindDays(strip);
   strip.querySelectorAll(".s").forEach(el => { const go = () => { const i = +el.dataset.i, t = list[i];
       strip.querySelectorAll(".s").forEach(x => x.classList.toggle("on", x === el));
       document.querySelectorAll(".tgt").forEach((x, k) => x.classList.toggle("on", k === i));
@@ -660,16 +712,17 @@ async function boot(){
   refreshRadar();
   preReady.then(() => { if(preFresh() && !lastPicks.length) showPre(); });
   const [o] = await Promise.all([safe(loadOutlook, "tStatus"), safe(loadWatches, "watches")]);
-  if(o){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${o.issued ? fmtTime(o.issued) : "?"} · top risk: ${CAT[o.top]?.n || "none"}`; }
+  if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
+  Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
   fast(); safe(loadMDs, "mds");
 }
 boot();
 setPlay(true);
 setInterval(fast, 2*60*1000);
-setInterval(() => { refreshRadar(); liveRadar(lastCands); }, 5*60*1000);
+setInterval(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 setInterval(slow, 10*60*1000);
-setInterval(async () => { const o = await safe(loadOutlook); if(o && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); $("clock").textContent = `SPC Day 1 issued ${fmtTime(o.issued)} · top risk: ${CAT[o.top]?.n || "none"}`; rankTargets(); } }, 15*60*1000);
+setInterval(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 setInterval(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => rankTargets(true));
 $("locBtn").addEventListener("click", () => {

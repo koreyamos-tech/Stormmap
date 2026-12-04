@@ -30,14 +30,34 @@ async function fetchBytes(url, range) {
 const radarIO = { fetchBytes, inflate: b => new Uint8Array(inflateSync(b)) };
 
 const towns = JSON.parse(readFileSync("data/towns.json", "utf8"));
-const result = await RankCore.computeTargets({ cat, torn, watches, towns, getJSON, radarIO, onStatus: s => console.log(s) });
-const out = {
-  generated: new Date().toISOString(),
-  issue,
-  scanned: result.scanned,
-  none: !!result.none,
-  cands: result.cands || []
-};
 mkdirSync("data", { recursive: true });
-writeFileSync("data/targets.json", JSON.stringify(out));
-console.log(`Wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function build(day, file, opts) {
+  const c = opts.cat;
+  const issue = c.features[0]?.properties?.ISSUE_ISO || null;
+  const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => console.log(`[day ${day}] ${s}`) });
+  const out = { generated: new Date().toISOString(), day, issue, window: result.window || null, scanned: result.scanned, none: !!result.none, cands: result.cands || [] };
+  writeFileSync(file, JSON.stringify(out));
+  console.log(`[day ${day}] wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
+}
+
+// Today: every run (live radar, 15-minute refresh).
+await build(1, "data/targets.json", { cat, torn, watches, radarIO });
+
+// Tomorrow and Day 3: once an hour, or right away when SPC issues a new outlook.
+const OUT = "https://www.spc.noaa.gov/products/outlook/";
+for (const day of [2, 3]) {
+  const file = `data/targets-day${day}.json`;
+  try {
+    const dcat = await getJSON(`${OUT}day${day}otlk_cat.nolyr.geojson`);
+    const issue = dcat.features[0]?.properties?.ISSUE_ISO || null;
+    let old = null; try { old = JSON.parse(readFileSync(file, "utf8")); } catch {}
+    const fresh = old && old.issue === issue && Date.now() - new Date(old.generated).getTime() < 55 * 60 * 1000;
+    if (fresh) { console.log(`[day ${day}] still fresh, skipping`); continue; }
+    const dtorn = day === 2 ? await getJSON(`${OUT}day2otlk_torn.nolyr.geojson`) : null;
+    const dprob = day === 3 ? await getJSON(`${OUT}day3otlk_prob.nolyr.geojson`) : null;
+    await sleep(3000);
+    await build(day, file, { cat: dcat, torn: dtorn, prob: dprob });
+  } catch (e) { console.log(`[day ${day}] failed: ${e.message}`); }
+}
