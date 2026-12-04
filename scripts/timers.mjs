@@ -74,7 +74,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place;
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, confRaw: ScanCore.confidence(r, at)?.raw ?? null, mph: Math.round(r.kmh * 0.621), obs: [[at, 0]] });
     made++;
   }
 

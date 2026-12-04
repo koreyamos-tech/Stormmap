@@ -89,7 +89,31 @@ export function fitTimer(tm) {
   // arrive: for predictions made from storm-tracking motion alone (the alerts server); arrive2: for predictions that measured the closing speed (the app)
   const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
   out.arrive2.bySpeed = fitBySpeed(done);
+  out.conf = fitConf(done);
   return out;
+}
+// Is the stated confidence honest? Each timer says how likely it is to land within 10 minutes. This compares what was said
+// with what happened (a storm that never arrived counts as a miss) and builds a map from the stated chance to the real one.
+// A higher stated chance never maps to a lower real one. The map only switches on if it scores better (Brier score) on
+// timers held back from the fit.
+export function fitConf(done) {
+  const rows = done.filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow") && (p.confRaw ?? p.confP) != null)
+    .map(p => ({ made: p.made, x: p.confRaw ?? p.confP, y: p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3 ? 1 : 0 })).sort((a, b) => a.made - b.made);
+  const EDG = [0, 0.62, 0.72, 0.76, 0.82, 0.88, 0.93, 1.01], M = 4;
+  const build = xs => { let bins = [];
+    for (let i = 0; i + 1 < EDG.length; i++) { const g = xs.filter(r => r.x >= EDG[i] && r.x < EDG[i + 1]); if (!g.length) continue;
+      const avg = g.reduce((t, r) => t + r.x, 0) / g.length, hits = g.reduce((t, r) => t + r.y, 0); bins.push({ n: g.length, hits, avg, cal: (hits + M * avg) / (g.length + M), wt: g.length + M }); }
+    for (let i = 0; i + 1 < bins.length;) { if (bins[i].cal > bins[i + 1].cal) { const a = bins[i], b = bins[i + 1], wt = a.wt + b.wt, cal = (a.cal * a.wt + b.cal * b.wt) / wt; a.cal = b.cal = cal; if (i > 0) i--; else i++; } else i++; }
+    for (let i = 1; i < bins.length; i++) if (bins[i].cal < bins[i - 1].cal) bins[i].cal = bins[i - 1].cal;
+    return bins; };
+  const at = (map, x) => { if (!map.length) return x; if (x <= map[0][0]) return map[0][1]; for (let i = 1; i < map.length; i++) if (x <= map[i][0]) { const [x0, y0] = map[i - 1], [x1, y1] = map[i]; return x1 > x0 ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1; } return map[map.length - 1][1]; };
+  const toMap = bins => bins.map(b => [+b.avg.toFixed(3), +clamp(b.cal, 0.1, 0.97).toFixed(3)]);
+  const bins = build(rows), res = { n: rows.length, need: 60, map: toMap(bins), bins: bins.map(b => ({ n: b.n, hits: b.hits, said: +b.avg.toFixed(2), now: +clamp(b.cal, 0.1, 0.97).toFixed(2) })), active: false };
+  if (rows.length < res.need) return res;
+  let raw = 0, cal = 0; for (let k = 0; k < 4; k++) { const m = toMap(build(rows.filter((_, i) => i % 4 !== k))); for (const r of rows.filter((_, i) => i % 4 === k)) { raw += (r.x - r.y) ** 2; cal += (at(m, r.x) - r.y) ** 2; } }
+  res.cv = { raw: +(raw / rows.length).toFixed(4), cal: +(cal / rows.length).toFixed(4) };
+  res.active = res.cv.cal <= res.cv.raw - 0.003 && res.bins.some(b => Math.abs(b.now - b.said) >= 0.05);
+  return res;
 }
 // A second-level correction for measured-speed timers. When the leading edge was measured closing slower than the storm's
 // tracked speed (ratio under 0.9), storms have been beating the countdown by much more than when the two speeds agree. So the
@@ -127,6 +151,10 @@ export function updateLearn({ now = Date.now() } = {}) {
   if (bs && a === out.timer.arrive2) N.push(bs.active ? `Storm arrival timers, second correction: when a storm's leading edge is measured closing slower than its tracked speed, countdowns now run ${pct(bs.slow)} ${bs.slow > 1 ? "longer" : "shorter"}; when the two agree, ${pct(bs.fast)} ${bs.fast > 1 ? "longer" : "shorter"}. On timers held back for testing (storms that did arrive) this put ${Math.round(bs.cv.split * 100)}% within 5 minutes, against ${Math.round(bs.cv.flat * 100)}% with one correction (${bs.n[0] + bs.n[1]} graded storms).`
     : bs.cv ? `Storm arrival timers, second correction: a split by measured closing speed was tested but didn't beat the single correction on held-back timers (${Math.round(bs.cv.split * 100)}% against ${Math.round(bs.cv.flat * 100)}% within 5 minutes), so it stays off.`
     : `Storm arrival timers, second correction: collecting (${bs.n[0]} and ${bs.n[1]} of 20 graded storms in each group).`);
+  const cf = out.timer.conf, worst = cf && [...cf.bins].filter(b => b.n >= 5).sort((x, y) => Math.abs(y.now - y.said) - Math.abs(x.now - x.said))[0];
+  if (cf) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`
+    : cf.cv ? `Timer confidence: the stated confidence levels were checked against ${cf.n} graded timers and re-fitting them didn't score better on held-back timers, so they are unchanged.`
+    : `Timer confidence: collecting (${cf.n} of ${cf.need} graded timers).`);
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
   out.notes = N;

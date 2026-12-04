@@ -186,7 +186,12 @@
     if (res.kmh > 90) { p -= 0.05; why.push("moving very fast"); }
     if (n.stalled) { p -= 0.3; why.push("not closing in right now"); } else if (n.fresh) { p -= 0.1; why.push("it just developed"); } else if (n.obsKmh != null) { p += 0.05; why.push("speed measured on two radar pictures"); }
     p = Math.max(0.3, Math.min(0.95, p));
-    return { p: +p.toFixed(2), level: p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low", why };
+    // Re-fit to what graded timers really did (scripts/learn.mjs fitConf): the stated chance becomes the measured one.
+    const C = LEARN && LEARN.timer && LEARN.timer.conf, raw = +p.toFixed(2);
+    if (C && C.active && C.map && C.map.length) { const m = C.map; let q = m[m.length - 1][1];
+      if (p <= m[0][0]) q = m[0][1]; else for (let i = 1; i < m.length; i++) if (p <= m[i][0]) { const a = m[i - 1], b = m[i]; q = b[0] > a[0] ? a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]) : b[1]; break; }
+      if (q < p - 0.08) why.push("calls like this have missed more than expected"); p = q; }
+    return { p: +p.toFixed(2), raw, level: p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low", why };
   }
   // Biggest dangers of one storm, most serious first, as [rank, icon, text].
   // warn: the NWS warning for the spot (its parameters carry hail size, wind gust, tornado tag); ffw: flash flood warning.
