@@ -503,6 +503,7 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #torList .ti .w{flex:1;min-width:0;font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}#torList .ti b{display:block;font-size:14.5px;color:var(--ink)}#torList .ti small{color:var(--mute)}
 #torList .ti .tg{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;font-size:11.5px;font-weight:700;background:#ff3b5c33;color:#ff8fa3}
 #torList .ti button{min-height:36px;padding:2px 10px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-size:13px;flex:none}
+#torList .rk{flex:none;min-width:26px;font:700 18px/1.2 "Barlow Condensed",sans-serif;color:#ff8fa3}#torList .tpot{margin-top:3px;font-size:12.5px;line-height:1.35;color:var(--mute)}#torList .tpot b{display:inline;font-size:12.5px;color:var(--ink)}#torList .tpot.lvV b{color:#ff5c7a}#torList .tpot.lvH b{color:#ff8a1f}#torList .tpot.lvE b{color:#ffd166}
 #torList details summary{cursor:pointer;color:var(--mute);font-size:12.5px;padding-top:6px}
 #torBar b.h{display:block;font:700 20px/1.15 "Barlow Condensed",sans-serif;color:#ff8fa3;letter-spacing:.02em;margin-bottom:3px}
 #torBar .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#torBar button{min-height:40px;padding:4px 12px;border-radius:10px;border:1px solid #ff3b5c88;background:#121a2e;color:var(--ink);font-weight:700;font-size:13.5px}
@@ -1623,20 +1624,41 @@ function torList0(){
   if(view === "home" && !locs.some(inside)){ el.innerHTML = ""; return; }
   const me = view === "home" ? locs.find(inside) : (homeLoc || userLoc || hereLoc), dist = ll => me ? kmBetween(me, ll) : null;
   const away = ll => { const d = dist(ll); if(d == null) return ""; if(d < 1.6) return "at your spot"; return `${Math.round(d * 0.621)} mi ${dirName(brgTo(me, ll))} of you`; };
+  // Tornado potential for each warning (0-100), from what is in it right now: the warning's own tags, a confirmed tornado,
+  // the app's rotation tracks (last 20 min), NEXRAD storm tracking (TVS, mesocyclone strength) and SPC's tornado risk there.
+  const inG = (g, la, lo) => { try { return RankCore.inGeom(lo, la, g); } catch { return false; } };
+  const rot = (lastCouplets?.tracks || []).filter(t => now - Date.parse(t.last) < 20*60e3 && t.path?.length).map(t => { const q = t.path[t.path.length - 1]; return {lat: q.lat, lon: q.lon, p: t.pmax || 0, v: t.vrotMax || 0}; });
+  for(const x of W){ const why = []; let sc = 0;
+    if(x.emer || /CATASTROPHIC/i.test(x.p.damagetag || "")){ sc = 100; why.push("tornado emergency"); }
+    else {
+      if(x.pds){ sc += 30; why.push("particularly dangerous"); }
+      if(x.obs || x.reps.length){ sc += 40; why.push(x.reps.length ? "tornado reported" : "tornado observed"); }
+      const r = rot.filter(q => inG(x.g, q.lat, q.lon)).sort((a, b) => b.p - a.p)[0];
+      if(r){ sc += Math.min(40, r.p * 80) + (r.v >= 50 ? 5 : 0); why.push(r.p >= 0.3 ? "strong rotation" : r.p >= 0.15 ? "rotation" : "weak rotation"); }
+      const cs = (cellsAll || []).filter(c => inG(x.g, c[0], c[1]));
+      if(cs.some(c => c[5])){ sc += 25; why.push("tornado signature on radar"); } else { const m = Math.max(0, ...cs.map(c => c[4])); if(m >= 5){ sc += 12; why.push("strong mesocyclone"); } else if(m >= 3){ sc += 6; why.push("mesocyclone"); } }
+      let tp = null; try { tp = RankCore.torProbAt(outlooks[1]?.torn || torn, x.c[0], x.c[1]); } catch {} // today's outlook, whichever day the board shows
+      if(tp >= 2){ sc += tp >= 15 ? 15 : tp >= 10 ? 10 : tp >= 5 ? 6 : 3; why.push(`SPC ${tp}% tornado area`); }
+    }
+    x.pot = Math.min(100, Math.round(sc)); x.potWhy = why; x.potLv = x.pot >= 60 ? "Very high" : x.pot >= 35 ? "High" : x.pot >= 15 ? "Elevated" : "Lower"; }
   const conf = [...W.filter(x => x.obs || x.emer || x.reps.length).map(x => ({kind: "w", x, ll: x.c, d: dist(x.c)})), ...R.map(r => ({kind: "r", r, ll: r.ll, d: dist(r.ll)}))];
   const warn = W.filter(x => !(x.obs || x.emer || x.reps.length)).map(x => ({kind: "w", x, ll: x.c, d: dist(x.c)}));
-  const order = (a, b) => (a.kind === "w" && a.x.emer ? -1 : 0) - (b.kind === "w" && b.x.emer ? -1 : 0) || (a.d ?? 1e9) - (b.d ?? 1e9) || (b.kind === "w" ? b.x.end : 0) - (a.kind === "w" ? a.x.end : 0);
+  const pot = it => it.kind === "w" ? it.x.pot : 50; // a lone confirmed report sits mid-list among confirmed ones
+  const order = view === "home" ? (a, b) => (a.kind === "w" && a.x.emer ? -1 : 0) - (b.kind === "w" && b.x.emer ? -1 : 0) || (a.d ?? 1e9) - (b.d ?? 1e9)
+    : (a, b) => pot(b) - pot(a) || (a.d ?? 1e9) - (b.d ?? 1e9); // Advanced: biggest tornado potential first
   conf.sort(order); warn.sort(order);
+  warn.forEach((it, i) => it.rank = i + 1); // confirmed ones are ordered by potential too, but only warnings get a rank number
   if(view === "home"){ const near = it => it.d != null && it.d <= 161; for(const L of [conf, warn]){ const k = L.filter(near); L.length = 0; L.push(...k); } } // Basic: only what's within 100 mi
   const row = (it, i) => { const id = `tl${i}`;
     if(it.kind === "r"){ const r = it.r; return `<div class="ti"><div class="w"><span class="tg">Reported</span><b>${esc(r.where)}</b><small>Confirmed by ${esc(r.src.label.toLowerCase())} at ${esc(hm(r.when))}${me ? ` · ${esc(away(r.ll))}` : ""}</small></div><button type="button" data-ll="${r.ll.join(",")}">Map</button></div>`; }
     const x = it.x, tags = [x.emer ? "Tornado emergency" : "", x.pds ? "Particularly dangerous" : "", x.obs ? "Observed" : "", x.reps.length ? `${x.reps.length} report${x.reps.length > 1 ? "s" : ""}` : "", !x.obs && !x.reps.length && !x.emer ? "Radar indicated" : ""].filter(Boolean);
     const rp = x.reps[0];
-    return `<div class="ti"><div class="w">${tags.map(t => `<span class="tg">${esc(t)}</span>`).join("")}<b>${esc((pl => /^\d/.test(pl) ? pl : "Near " + pl)(placeAt(x.c)))}</b><small>Tornado warning until ${esc(hm(x.end))} · NWS ${esc(x.p.wfo)}${me ? ` · ${esc(away(x.c))}` : ""}${rp ? ` · reported ${esc(hm(rp.when))} by ${esc(rp.src.label.toLowerCase())}` : ""}</small></div><button type="button" data-ll="${x.c.map(v => v.toFixed(3)).join(",")}">Map</button></div>`; };
+    const rk = view === "pro" && it.rank ? `<span class="rk">#${it.rank}</span>` : "", pv = `<div class="tpot lv${x.potLv[0]}">Tornado potential: <b>${esc(x.potLv)}</b>${x.potWhy.length ? ` · ${esc(x.potWhy.join(", "))}` : ""}</div>`;
+    return `<div class="ti">${rk}<div class="w">${tags.map(t => `<span class="tg">${esc(t)}</span>`).join("")}<b>${esc((pl => /^\d/.test(pl) ? pl : "Near " + pl)(placeAt(x.c)))}</b><small>Tornado warning until ${esc(hm(x.end))} · NWS ${esc(x.p.wfo)}${me ? ` · ${esc(away(x.c))}` : ""}${rp ? ` · reported ${esc(hm(rp.when))} by ${esc(rp.src.label.toLowerCase())}` : ""}</small>${pv}</div><button type="button" data-ll="${x.c.map(v => v.toFixed(3)).join(",")}">Map</button></div>`; };
   const cap = view === "home" ? 4 : 8, list = (items, off) => items.slice(0, cap).map((it, i) => row(it, off + i)).join("") + (items.length > cap ? `<details><summary>Show all ${items.length}</summary>${items.slice(cap).map((it, i) => row(it, off + cap + i)).join("")}</details>` : "");
   let html = "";
   if(conf.length) html += `<div class="tl conf"><h3>Confirmed tornadoes · ${conf.length}</h3>${list(conf, 0)}</div>`;
-  if(warn.length) html += `<div class="tl warn"><h3>Tornado warnings · ${warn.length}</h3>${list(warn, 1000)}</div>`;
+  if(warn.length) html += `<div class="tl warn"><h3>Tornado warnings · ${warn.length}${view === "pro" && warn.length > 1 ? " · biggest potential first" : ""}</h3>${list(warn, 1000)}</div>`;
   el.innerHTML = html;
   el.querySelectorAll("button[data-ll]").forEach(b => b.addEventListener("click", () => { const ll = b.dataset.ll.split(",").map(Number);
     if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } vStick = Date.now(); map.setView(ll, Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); }));
@@ -2076,7 +2098,7 @@ function updateSupercells(){
     const old = prev.find(s => kmBetween([s.lat, s.lon], [c.lat, c.lon]) < 15);
     out.push({...c, formed: old?.formed ?? null, long: old?.long ?? false, first: old?.first, hits: old ? old.hits + (old.valid !== c.valid ? 1 : 0) : 1, place: scPlace(c) || old?.place || ""});
   }
-  supercells = out;
+  supercells = out; torList(); // storm tracking feeds the tornado-potential ranking
   if(out.length && !scBusy) scBusy = scFormation().catch(() => {}).finally(() => { scBusy = null; drawCells(); renderSupercells(); renderFlags(); });
   renderSupercells();
 }
@@ -2733,7 +2755,7 @@ async function shareReceipt(r, A){
 }
 async function loadCouplets(){
   const el = $("cscore");
-  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; renderFlags(); }
+  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; renderFlags(); torList(); }
   catch { el.className = "empty"; el.textContent = "Couplet logging starts with the next background update."; return; }
   const S = sc.summary || {}, started = new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"});
   coupletStats = S;
