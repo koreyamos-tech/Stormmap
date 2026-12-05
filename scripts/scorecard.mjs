@@ -187,7 +187,9 @@ function dayReport(sc, cp, RankCore) {
 // Judged as a chaser would: within 25 mi you can drive to an approaching supercell, so that is on target; within 50 mi (about an hour) is still catchable.
 const destScore = mi => mi == null ? 0 : mi <= 25 ? 1 : mi <= 50 ? 0.6 : mi <= 75 ? 0.2 : 0;
 const destWord = mi => mi == null ? "quiet" : mi <= 25 ? "on target" : mi <= 50 ? "close" : mi <= 75 ? "near" : "quiet";
-const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0 : h <= 5 ? -0.5 : -1;
+// Credit only: a tornado that forms hours early or late is nature, not a bad call (no one can say exactly when one will form),
+// so timing adds points when the peak hour was close and never takes any away.
+const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0.2 : 0;
 const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
 const timerScore = m => m == null ? -1 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
 function reportCard(key, day, cp, RankCore) {
@@ -211,8 +213,10 @@ function reportCard(key, day, cp, RankCore) {
       // Timing: for picks that had an event within 50 mi, how far the predicted peak hour was from when it happened.
       const timed = picks.map((p, i) => { const mi = dist(p), tt = anyTor ? p.hit.nearTorT : p.hit.nearSevT; if (mi == null || mi > 50 || !tt || !p.time) return null; const h = Math.abs(tt - Date.parse(p.time)) / 3600e3; p.timing = { hours: +h.toFixed(1), score: timeScore(h) }; return { p, w: W[i], h, mi }; }).filter(Boolean);
       if (timed.length) { const lead = timed.find(x => x.p === top) || timed.reduce((a, x) => x.mi < a.mi ? x : a); // judged on #1 when it had an event nearby, otherwise on the pick that was closest
-        part("Timing", timeScore(lead.h), 20);
-        lines.push(`Timing (${pp()}): ${timed.map(x => `#${x.p.rank} peak was ${x.h < 0.25 ? "right on" : `${x.h.toFixed(1)} h off`} (${signed(timeScore(x.h))})`).join(", ")}. Within 1 hour is spot on, 2 hours fair, more than 3 hours counts against.`); }
+        const tl = timed.map(x => `#${x.p.rank} peak was ${x.h < 0.25 ? "right on" : `${x.h.toFixed(1)} h off`}`).join(", ");
+        if (timeScore(lead.h) > 0) { part("Timing", timeScore(lead.h), 20);
+          lines.push(`Timing (${pp()}): ${tl}. Within 1 hour is spot on (+1), 2 hours good (+0.5), 3 hours fair (+0.2).`); }
+        else lines.push(`Timing (not graded): ${tl}. Tornadoes can form hours before or after the expected peak, and no one can say exactly when one will, so an early or late one isn't held against the board.`); }
     } else lines.push("Targets: a quiet day everywhere, so destination and timing aren't graded.");
   }
   // Storm timers made that day: arrival time accuracy. A storm that never arrived is a full miss.
