@@ -59,8 +59,18 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   }
 
   // Verify finished days.
+  // Chaser-crowd samples from the live Day 1 board: once an hour, each target that had a strong storm within 50 mi, with how many
+  // chasers were closing in on it. Verified below (tornado within 50 mi in the next 3 hours) so the app can learn whether a crowd
+  // means anything for targets. Nothing is applied until it does.
+  if (d1?.cands?.length && Date.now() - Date.parse(d1.generated || 0) < 30 * 60e3) {
+    const ck = new Date(now - 12 * H).toISOString().slice(0, 10), hr = new Date(now).toISOString().slice(0, 13), day = (sc.days[ck] ||= {});
+    day.crowdT ||= [];
+    for (const p of d1.cands) if (p.crowd != null && !day.crowdT.some(x => x.h === hr && Math.abs(x.lat - p.lat) < 0.01 && Math.abs(x.lon - p.lon) < 0.01))
+      day.crowdT.push({ h: hr, t: now, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2), n: p.crowd, chase: +(p.chase ?? 0).toFixed(2) });
+    day.crowdT = day.crowdT.slice(-400);
+  }
   for (const [key, day] of Object.entries(sc.days)) {
-    if (!day.d1 && !day.d2) continue;
+    if (!day.d1 && !day.d2 && !day.crowdT?.length) continue;
     if (day.final) continue;
     const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H;
     // The day ends at 12Z (6 AM CST / 7 AM CDT). The first check runs at 7:00 AM Central so the morning report is ready then;
@@ -90,6 +100,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
         s.baseline = { n: g.length, tor: +(g.filter(x => x.tor).length / g.length).toFixed(3), sev: +(g.filter(x => x.sev).length / g.length).toFixed(3) }; }
     };
     verifySet(day.d1); verifySet(day.d2);
+    for (const x of day.crowdT || []) x.hit = reps.some(r => r.tor && r.t >= x.t && r.t <= x.t + 3 * H && RankCore.kmBetween([x.lat, x.lon], [r.lat, r.lon]) <= 80.5);
     day.reports = { severe: reps.length, tornado: reps.filter(r => r.tor).length };
     day.torReps = reps.filter(r => r.tor).map(r => [+r.lat.toFixed(3), +r.lon.toFixed(3), r.t]);
     day.torInfo = reps.filter(r => r.tor).slice(0, 40).map(r => ({ lat: +r.lat.toFixed(3), lon: +r.lon.toFixed(3), t: r.t, city: r.city, st: r.st, src: r.src, remark: r.remark }));

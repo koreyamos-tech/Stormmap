@@ -21,7 +21,7 @@ const { updateTimers } = await import("./timers.mjs");
 const { updateLearn } = await import("./learn.mjs");
 const { updateOffshore } = await import("./offshore.mjs");
 const { updateArrivals } = await import("./arrivals.mjs");
-const { spotterPositions } = await import("./spotters.mjs");
+const { spotterPositions, crowdOnTarget } = await import("./spotters.mjs");
 const { updateEvolve } = await import("./evolve.mjs");
 const ScanCore = require("../scan-core.js");
 
@@ -77,6 +77,9 @@ const OUT = "https://www.spc.noaa.gov/products/outlook/";
 async function build(day, opts) {
   const c = opts.cat, issue = c.features[0]?.properties?.ISSUE_ISO || null, file = day === 1 ? "data/targets.json" : `data/targets-day${day}.json`;
   const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => log(`day ${day}`, s) });
+  // Live Day 1 board only: chasers closing in on storms already going near each target (null when no strong storm is near).
+  // Applied by finalize only once learned (learn.mjs, fitCrowdTargets); until then it is logged for the scorecard to verify.
+  if (day === 1 && opts.crowd) for (const p of result.cands || []) { const n = opts.crowd(p.lat, p.lon); if (n != null) { p.crowd = n; RankCore.finalize(p); } }
   const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null),
     scanned: result.scanned, none: !!result.none, grid: result.grid || [], gridF: result.gridF || [], cands: result.cands || [] };
   writeFileSync(file, JSON.stringify(out));
@@ -91,7 +94,12 @@ async function today() {
     const [cat, torn, watchGj] = await Promise.all([getJSON(`${OUT}day1otlk_cat.nolyr.geojson`), getJSON(`${OUT}day1otlk_torn.nolyr.geojson`),
       getJSON("https://mesonet.agron.iastate.edu/json/spcwatch.py").catch(() => ({ features: [] }))]);
     const watches = watchGj.features.filter(f => new Date(f.properties.expire) > new Date());
-    await build(1, { cat, torn, watches, radarIO });
+    let crowd = null; // chasers converging on storms near each target
+    try { const feed = await spotterPositions({ fetchText });
+      if (feed?.prev) { const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson");
+        const cells = gj.features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] })).filter(c => c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"));
+        crowd = (lat, lon) => crowdOnTarget(feed, cells, lat, lon, RankCore.kmBetween); } } catch (e) { log("day 1", `crowd check skipped: ${e.message}`); }
+    await build(1, { cat, torn, watches, radarIO, crowd });
     return true;
   } catch (e) { log("day 1", `failed: ${e.message} (will retry)`); return false; }
 }

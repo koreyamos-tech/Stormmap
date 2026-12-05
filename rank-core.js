@@ -586,6 +586,9 @@
     }
     p.radarW = w; p.hrsToPeak = hrs;
     p.learn = learnDelta(p); chase += p.learn.d; // what verified storm days say this formula gets wrong
+    // Chaser-crowd hint (live board, storms already going): a learned bonus, at most 1 point either way, applied only once verified
+    // days showed targets with a large group closing in on a nearby storm really did better (scripts/learn.mjs, fitCrowdTargets).
+    const cT = LEARN && LEARN.crowdT; p.crowdB = cT && cT.active && (p.crowd || 0) >= cT.min ? cT.bonus : 0; chase += p.crowdB;
     p.chase = clamp(chase, 0, 10);
     // Geography (the app adds p.geo from satellite land cover and terrain): open, flat country scores higher for photos.
     if (p.photo) { p.photo.base ??= p.photo.score; p.photo.notes0 ??= p.photo.notes;

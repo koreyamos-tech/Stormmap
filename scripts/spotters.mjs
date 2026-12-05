@@ -69,3 +69,12 @@ export function crowdNear(feed, lat, lon, kmBetween) {
   }
   return [closing, n25];
 }
+
+// For a target spot: the most spotters/chasers closing in on any one strong storm within 50 mi of it. null when no strong storm
+// is that close (storms not in motion yet), so a morning crowd waiting at a target never counts. cells: [{lat, lon}] strong cells.
+export function crowdOnTarget(feed, cells, lat, lon, kmBetween) {
+  if (!feed?.prev || !cells?.length) return null;
+  const near = cells.filter(c => kmBetween([lat, lon], [c.lat, c.lon]) <= 80.5);
+  if (!near.length) return null;
+  return Math.max(...near.map(c => crowdNear(feed, c.lat, c.lon, kmBetween)?.[0] || 0));
+}
