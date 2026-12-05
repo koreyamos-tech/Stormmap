@@ -166,8 +166,9 @@ function dayReport(sc, cp, RankCore) {
 // How close is close. Each graded item scores from -1 (a clear miss) to +1 (spot on); a miss takes points away.
 // A target is a chance, not a promise: a pick with no tornado nearby scores 0 (it costs nothing), and one that verifies earns credit,
 // a little more the rarer a tornado was for a random spot in the same risk area.
-const destScore = mi => mi == null ? 0 : mi <= 10 ? 1 : mi <= 25 ? 0.6 : mi <= 50 ? 0.2 : 0;
-const destWord = mi => mi == null ? "quiet" : mi <= 10 ? "spot on" : mi <= 25 ? "close" : mi <= 50 ? "near" : "quiet";
+// Judged as a chaser would: within 25 mi you can drive to an approaching supercell, so that is on target; within 50 mi (about an hour) is still catchable.
+const destScore = mi => mi == null ? 0 : mi <= 25 ? 1 : mi <= 50 ? 0.6 : mi <= 75 ? 0.2 : 0;
+const destWord = mi => mi == null ? "quiet" : mi <= 25 ? "on target" : mi <= 50 ? "close" : mi <= 75 ? "near" : "quiet";
 const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0 : h <= 5 ? -0.5 : -1;
 const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
 const timerScore = m => m == null ? -1 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
@@ -187,8 +188,8 @@ function reportCard(key, day, cp, RankCore) {
         `Top 5: ${picks.map(p => `#${p.rank} ${p.dest.mi == null ? "none" : p.dest.mi + " mi"}`).join(", ")}.`, base = t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a tornado within 25 mi.` : "";
       if (avg > 0) { // only counts toward the grade when a pick verified, so a quiet target never pulls the day down
         part("Destination", Math.min(1, avg * rare), 40);
-        lines.push(`Destination (${pp()}): ${where} Within 10 mi is spot on (+1), 25 mi close (+0.6), 50 mi near (+0.2); a pick with nothing nearby scores 0, since a target is a chance, not a promise. The #1 pick is 60% of this part and the best of the top 5 is 40%${best !== top && destScore(dist(best)) > destScore(dist(top)) ? ` (best was #${best.rank}, ${destWord(dist(best))})` : ""}.${base}`);
-      } else lines.push(`Destination (not graded): ${where} No ${anyTor ? "tornado" : "severe report"} came within 50 mi of a top-5 pick. That isn't held against the board: a target is a chance, not a promise.${base}`);
+        lines.push(`Destination (${pp()}): ${where} Within 25 mi is on target (+1, close enough to drive to the storm), 50 mi close (+0.6), 75 mi near (+0.2); a pick with nothing nearby scores 0, since a target is a chance, not a promise. The #1 pick is 60% of this part and the best of the top 5 is 40%${best !== top && destScore(dist(best)) > destScore(dist(top)) ? ` (best was #${best.rank}, ${destWord(dist(best))})` : ""}.${base}`);
+      } else lines.push(`Destination (not graded): ${where} No ${anyTor ? "tornado" : "severe report"} came within 75 mi of a top-5 pick. That isn't held against the board: a target is a chance, not a promise.${base}`);
       // Timing: for picks that had an event within 50 mi, how far the predicted peak hour was from when it happened.
       const timed = picks.map((p, i) => { const mi = dist(p), tt = anyTor ? p.hit.nearTorT : p.hit.nearSevT; if (mi == null || mi > 50 || !tt || !p.time) return null; const h = Math.abs(tt - Date.parse(p.time)) / 3600e3; p.timing = { hours: +h.toFixed(1), score: timeScore(h) }; return { p, w: W[i], h, mi }; }).filter(Boolean);
       if (timed.length) { const lead = timed.find(x => x.p === top) || timed.reduce((a, x) => x.mi < a.mi ? x : a); // judged on #1 when it had an event nearby, otherwise on the pick that was closest
