@@ -496,7 +496,15 @@ body.focus.view-home .ans .m{font-size:34px}
 .bw .k{display:block;font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--c);margin-bottom:5px}.bw b{display:block;font:700 17px/1.2 "Barlow Condensed",sans-serif}.bw small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
 body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #torBar{display:none;margin:8px 12px 0;padding:12px 14px;border-radius:14px;background:#ff3b5c24;border:2px solid #ff3b5c;color:var(--ink);font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
-#torBar.on{display:block}#torBar b.h{display:block;font:700 20px/1.15 "Barlow Condensed",sans-serif;color:#ff8fa3;letter-spacing:.02em;margin-bottom:3px}
+#torBar.on{display:block}#torList{margin:8px 12px 0}#torList:empty{display:none}#torList .tl{border-radius:14px;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);background:var(--card,#1b2330)}
+#torList .tl.conf{border:2px solid #ff3b5c;background:#ff3b5c1a}#torList .tl.warn{border-color:#ff3b5c66}
+#torList h3{margin:0 0 6px;font:700 15px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#ff8fa3}#torList .tl.warn h3{color:#ffb3c0}
+#torList .ti{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)}#torList .ti:first-of-type{border-top:0}
+#torList .ti .w{flex:1;min-width:0;font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}#torList .ti b{display:block;font-size:14.5px;color:var(--ink)}#torList .ti small{color:var(--mute)}
+#torList .ti .tg{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;font-size:11.5px;font-weight:700;background:#ff3b5c33;color:#ff8fa3}
+#torList .ti button{min-height:36px;padding:2px 10px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-size:13px;flex:none}
+#torList details summary{cursor:pointer;color:var(--mute);font-size:12.5px;padding-top:6px}
+#torBar b.h{display:block;font:700 20px/1.15 "Barlow Condensed",sans-serif;color:#ff8fa3;letter-spacing:.02em;margin-bottom:3px}
 #torBar .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#torBar button{min-height:40px;padding:4px 12px;border-radius:10px;border:1px solid #ff3b5c88;background:#121a2e;color:var(--ink);font-weight:700;font-size:13.5px}
 #netBar{display:none;margin:8px 12px 0;padding:10px 12px;border-radius:12px;background:#ff8a1f1f;border:1px solid #ff8a1f88;color:var(--ink);font-size:13.5px;line-height:1.4}
 #netBar.on{display:block}#netBar b{color:#ffb36b}
@@ -677,6 +685,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
   <button id="runBtn" type="button" class="pro-only">Fresh rescan</button>
 </header>
 <div id="torBar" role="alert"></div>
+<div id="torList" aria-live="polite"></div>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
 <div id="netBar" role="status"></div>
 <div id="chase" class="pro-only"></div>
@@ -795,7 +804,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261205b"></script>
+<script src="rank-core.js?v=20261205c"></script>
 <script src="scan-core.js?v=20261205f"></script>
 <script>
 {
@@ -1593,8 +1602,48 @@ async function loadWatches(){
   setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
 let warnReady = false, lastCouplets = null;
+// Confirmed tornadoes, then tornado warnings. Advanced: always, nationwide. Basic: only when the user's current location or home
+// is inside a tornado warning, listed nearest first. "Confirmed" = a warning the NWS tagged OBSERVED (or a tornado emergency),
+// a warning with a confirmed tornado report inside it in the last hour, or a confirmed report in the last hour outside any warning.
+let townsC = null; setTimeout(() => townsReady.then(t => { townsC = t; torList(); }), 0); // townsReady is declared further down
+function torList(){ try { torList0(); } catch(e) { console.warn("torList", e); } }
+function torList0(){
+  const el = $("torList"); if(!el) return;
+  if(view !== "home" && view !== "pro"){ el.innerHTML = ""; return; }
+  const now = Date.now(), hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  const placeAt = ll => { try { if(townsC){ const pl = RankCore.describePlace(townsC, ll[0], ll[1]); return pl.place; } } catch {} return `${ll[0].toFixed(2)}, ${ll[1].toFixed(2)}`; };
+  const W = []; lyr.warn.eachLayer(l => { const f = l.feature, p = f.properties; if(p.phenomena !== "TO") return; const g = f.geometry, ring = (g.type === "Polygon" ? g.coordinates : g.coordinates[0])[0];
+    const c = ring.reduce((a, q) => [a[0] + q[1] / ring.length, a[1] + q[0] / ring.length], [0, 0]);
+    W.push({g, c, p, end: +new Date(p.polygon_end || p.expire), obs: /OBSERVED/i.test(p.tornadotag || ""), emer: !!(p.is_emergency || p.max_is_emergency), pds: !!(p.is_pds || p.max_is_pds) || /CONSIDERABLE|CATASTROPHIC/i.test(p.damagetag || ""), reps: []}); });
+  const R = [];
+  for(const f of lsrFeed){ const p = f.properties; if(p.typetext !== "TORNADO" || now - Date.parse(p.valid) > 60*60e3) continue; const src = ScanCore.reportSource(p.source); if(!src.confirmed) continue;
+    const ll = [f.geometry.coordinates[1], f.geometry.coordinates[0]], w = W.find(x => { try { return RankCore.inGeom(ll[1], ll[0], x.g); } catch { return false; } });
+    const r = {ll, when: Date.parse(p.valid), src, where: lsrCity(p)}; w ? w.reps.push(r) : R.push(r); }
+  const locs = [homeLoc, userLoc || hereLoc].filter(Boolean), inside = ll => W.some(x => { try { return RankCore.inGeom(ll[1], ll[0], x.g); } catch { return false; } });
+  if(view === "home" && !locs.some(inside)){ el.innerHTML = ""; return; }
+  const me = view === "home" ? locs.find(inside) : (homeLoc || userLoc || hereLoc), dist = ll => me ? kmBetween(me, ll) : null;
+  const away = ll => { const d = dist(ll); if(d == null) return ""; if(d < 1.6) return "at your spot"; return `${Math.round(d * 0.621)} mi ${dirName(brgTo(me, ll))} of you`; };
+  const conf = [...W.filter(x => x.obs || x.emer || x.reps.length).map(x => ({kind: "w", x, ll: x.c, d: dist(x.c)})), ...R.map(r => ({kind: "r", r, ll: r.ll, d: dist(r.ll)}))];
+  const warn = W.filter(x => !(x.obs || x.emer || x.reps.length)).map(x => ({kind: "w", x, ll: x.c, d: dist(x.c)}));
+  const order = (a, b) => (a.kind === "w" && a.x.emer ? -1 : 0) - (b.kind === "w" && b.x.emer ? -1 : 0) || (a.d ?? 1e9) - (b.d ?? 1e9) || (b.kind === "w" ? b.x.end : 0) - (a.kind === "w" ? a.x.end : 0);
+  conf.sort(order); warn.sort(order);
+  if(view === "home"){ const near = it => it.d != null && it.d <= 161; for(const L of [conf, warn]){ const k = L.filter(near); L.length = 0; L.push(...k); } } // Basic: only what's within 100 mi
+  const row = (it, i) => { const id = `tl${i}`;
+    if(it.kind === "r"){ const r = it.r; return `<div class="ti"><div class="w"><span class="tg">Reported</span><b>${esc(r.where)}</b><small>Confirmed by ${esc(r.src.label.toLowerCase())} at ${esc(hm(r.when))}${me ? ` · ${esc(away(r.ll))}` : ""}</small></div><button type="button" data-ll="${r.ll.join(",")}">Map</button></div>`; }
+    const x = it.x, tags = [x.emer ? "Tornado emergency" : "", x.pds ? "Particularly dangerous" : "", x.obs ? "Observed" : "", x.reps.length ? `${x.reps.length} report${x.reps.length > 1 ? "s" : ""}` : "", !x.obs && !x.reps.length && !x.emer ? "Radar indicated" : ""].filter(Boolean);
+    const rp = x.reps[0];
+    return `<div class="ti"><div class="w">${tags.map(t => `<span class="tg">${esc(t)}</span>`).join("")}<b>${esc((pl => /^\d/.test(pl) ? pl : "Near " + pl)(placeAt(x.c)))}</b><small>Tornado warning until ${esc(hm(x.end))} · NWS ${esc(x.p.wfo)}${me ? ` · ${esc(away(x.c))}` : ""}${rp ? ` · reported ${esc(hm(rp.when))} by ${esc(rp.src.label.toLowerCase())}` : ""}</small></div><button type="button" data-ll="${x.c.map(v => v.toFixed(3)).join(",")}">Map</button></div>`; };
+  const cap = view === "home" ? 4 : 8, list = (items, off) => items.slice(0, cap).map((it, i) => row(it, off + i)).join("") + (items.length > cap ? `<details><summary>Show all ${items.length}</summary>${items.slice(cap).map((it, i) => row(it, off + cap + i)).join("")}</details>` : "");
+  let html = "";
+  if(conf.length) html += `<div class="tl conf"><h3>Confirmed tornadoes · ${conf.length}</h3>${list(conf, 0)}</div>`;
+  if(warn.length) html += `<div class="tl warn"><h3>Tornado warnings · ${warn.length}</h3>${list(warn, 1000)}</div>`;
+  el.innerHTML = html;
+  el.querySelectorAll("button[data-ll]").forEach(b => b.addEventListener("click", () => { const ll = b.dataset.ll.split(",").map(Number);
+    if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } vStick = Date.now(); map.setView(ll, Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); }));
+}
 // Tornado within 50 miles: a tornado warning polygon or a tornado report. Shown at the top of every page.
 function torBar(){
+  torList();
   const el = $("torBar"), me = homeLoc || userLoc; if(!el) return; if(!me){ el.classList.remove("on"); return; }
   const now = Date.now(), hits = [], hm = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   lyr.warn.eachLayer(l => { const f = l.feature, p = f.properties; if(p.phenomena !== "TO") return; const g = f.geometry, polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
@@ -2901,7 +2950,7 @@ function renderSea(){
   el.innerHTML = `<div class="hm-card"><h4>${head}</h4><div class="storm2">${comp}<div class="t">${txt}</div></div>${foot(`From GOES satellite lightning as of ${esc(as)} (${Math.round(ageMin)} min ago).`)}</div>`;
 }
 nexradReady.then(() => loadSea());
-async function renderHome(moved){
+async function renderHome(moved){ torList();
   loadSea();
   if(view !== "home") return;
   if(V2) return renderHomeV2(moved);
