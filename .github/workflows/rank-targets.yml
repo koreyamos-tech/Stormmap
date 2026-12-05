@@ -7,16 +7,38 @@ on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      replay:
+        description: "Replay the rotation scan on a past radar stretch (changes nothing): SITE START END lat,lon;lat,lon"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
-concurrency:
-  group: rank-targets
-  cancel-in-progress: false
-
 jobs:
+  # A replay only prints what the rotation scan saw on old radar pictures. It runs on its own and doesn't wait for the live job.
+  replay:
+    if: github.event_name == 'workflow_dispatch' && inputs.replay != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Replay the rotation scan
+        env:
+          REPLAY: ${{ inputs.replay }}
+        run: node scripts/replay.mjs
+
   rank:
+    if: github.event_name != 'workflow_dispatch' || inputs.replay == ''
+    concurrency:
+      group: rank-targets
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
