@@ -922,6 +922,11 @@ const ROADS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/Wo
 vmap.createPane("vroads"); vmap.getPane("vroads").style.zIndex = 430; vmap.getPane("vroads").style.pointerEvents = "none";
 L.tileLayer(ROADS, {maxZoom:16, pane:"vroads", className:"roads", opacity:.4}).addTo(vmap);
 vmap.createPane("vbounds"); vmap.getPane("vbounds").style.zIndex = 440; vmap.getPane("vbounds").style.pointerEvents = "none";
+// Warning outlines on the velocity map: tornado red, severe thunderstorm yellow. Outline only (no fill) so the velocity colors
+// underneath stay readable, above the radar and county lines, and not clickable so taps still reach the radar.
+vmap.createPane("vwarn"); vmap.getPane("vwarn").style.zIndex = 445; vmap.getPane("vwarn").style.pointerEvents = "none";
+const vWarn = L.geoJSON(null, {pane: "vwarn", renderer: L.svg({pane: "vwarn"}), interactive: false,
+  style: f => f.properties.phenomena === "TO" ? {color: "#ff2d55", weight: 3, opacity: 1, fill: false} : {color: "#ffcc00", weight: 2.2, opacity: 0.95, fill: false, dashArray: "6 4"}}).addTo(vmap);
 // ---------- animated, recolored radar ----------
 // IEM n0q tiles: each color is one 0.5 dBZ step. Read IEM's palette once, then repaint every pixel with our own scale.
 const RBASE = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913";
@@ -1451,6 +1456,10 @@ function keyHTML(scope){
       [true, ring("#a98bff", "3"), "Reverse rotation", "Spinning the other way. Rarely produces a tornado."],
       [true, ring("#3fb6ff", "4"), "Winds coming together", "Often the leading edge of a storm's outflow."],
       [true, ring("#e6eeff", "5"), "Shear", "Wind changing sharply over a short distance, without clear rotation."]]]);
+    const vTO = cnt(vWarn, l => l.feature?.properties?.phenomena === "TO"), vSV = cnt(vWarn) - vTO;
+    if(vTO || vSV) G.push(["Warnings", [
+      [vTO > 0, sw(`<i style="width:16px;height:11px;border:3px solid #ff2d55;border-radius:2px"></i>`), "Tornado warning", "Issued by the National Weather Service. Act on it."],
+      [vSV > 0, sw(`<i style="width:16px;height:11px;border:2px dashed #ffcc00;border-radius:2px"></i>`), "Severe thunderstorm warning", "Damaging wind or large hail expected in this area."]]]);
   } else {
     G.push(["Storms", [
       [has("#map .cell.sc"), sw(`<i style="width:22px;height:22px;border-radius:50%;border:2px dashed #ff8a1f;display:flex;align-items:center;justify-content:center"><u style="width:9px;height:9px;border-radius:50%;background:#ff8a1f"></u></i>`), "Supercell", "A strongly rotating storm (spinning ring). A yellow ring means it just formed."],
@@ -1702,6 +1711,7 @@ async function loadWarnings(){
   const feats = gj.features.filter(f => { const p = f.properties;
     return ["TO","SV"].includes(p.phenomena) && p.significance === "W" && !["CAN","EXP"].includes(p.status) && new Date(p.polygon_end || p.expire) > now; });
   lyr.warn.clearLayers().addData({type:"FeatureCollection", features:feats});
+  vWarn.clearLayers().addData({type:"FeatureCollection", features: [...feats].sort((a, b) => (a.properties.phenomena === "TO") - (b.properties.phenomena === "TO"))}); // tornado outlines drawn last, on top
   lyr.warn.eachLayer(l => { const p = l.feature.properties;
     l.bindPopup(`<b>${esc(p.ps || (p.phenomena === "TO" ? "Tornado Warning" : "Severe Thunderstorm Warning"))}</b><br>${esc(p.wfo)} · until ${esc(fmtTime(new Date(p.polygon_end || p.expire)))}`); });
   return feats.length;
