@@ -57,7 +57,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     const score = new Map();
     for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
     const sites = new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }]));
-    let warned = []; try { warned = warnedRadars(await getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson"), sites, RankCore.kmBetween).slice(0, 12); } catch (e) { console.log(`[couplets] warnings unavailable: ${e.message}`); }
+    let warned = [], warns = [];
+    try { const sbw = await getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson"); warned = warnedRadars(sbw, sites, RankCore.kmBetween).slice(0, 12);
+      // The warning polygons themselves: rotation found inside one is corroborated by the forecaster who issued it.
+      warns = (sbw.features || []).filter(f => f.geometry && f.properties?.significance === "W" && (f.properties.phenomena === "TO" || (f.properties.phenomena === "SV" && /POSSIBLE/i.test(f.properties.tornadotag || "")))).map(f => ({ kind: f.properties.phenomena === "TO" ? "tor" : "svr", geom: f.geometry })); } catch (e) { console.log(`[couplets] warnings unavailable: ${e.message}`); }
     // Warned radars first, then the busiest radars; the busiest list still gets at least 4 places on a big warning day.
     const busy = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id));
     const radars = [...warned, ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length))].map(id => sites.get(id)).filter(Boolean);
@@ -74,15 +77,15 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       const limited = async url => { while (active >= 6) await new Promise(r => waiters.push(r)); active++;
         try { return await getTile(url); } finally { active--; waiters.shift()?.(); } };
       let keep = [];
-      try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll, envTp }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
+      try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll, envTp, warns, embedded: true }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
       const t = Date.parse(ts);
       for (const f of keep) {
-        if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.03)) continue;
+        if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.03 || f.warn)) continue;
         found++;
         // Storm motion from the nearest tracked cell (km/h toward east, north).
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
         const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
-        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id };
+        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}) };
         // Join to an open track whose projected position is within 15 km and last seen in the past 40 minutes.
         let best = null, bd = 15;
         for (const tr of sc.tracks) {
@@ -95,11 +98,12 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
           if (!best.path.some(x => x.t === det.t)) best.path.push(det);
           best.path = best.path.slice(-12); best.last = det.t; if (mv) best.mv = mv;
           if (det.p > best.pmax) { best.pmax = det.p; best.vrotMax = det.vrot; }
+          if (det.warn && best.warn !== "tor") best.warn = det.warn; // rotation seen inside a tornado warning, or a severe warning tagged "tornado possible"
           if (det.raw > (best.rawMax ?? 0)) best.rawMax = det.raw;
           if (det.res > (best.resMax ?? 0)) best.resMax = det.res;
         } else {
           const pl = RankCore.describePlace(towns, det.lat, det.lon);
-          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, resMax: det.res, v: 2, vrotMax: det.vrot, mv, path: [det] }); // v 2: chances tempered by environment and storm-tracking corroboration
+          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, resMax: det.res, v: 2, vrotMax: det.vrot, mv, path: [det], ...(det.warn ? { warn: det.warn } : {}) }); // v 2: chances tempered by environment and storm-tracking corroboration
         }
       }
     }

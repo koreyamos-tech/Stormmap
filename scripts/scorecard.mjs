@@ -12,6 +12,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 const FILE = "data/scorecard.json";
 const RADIUS_KM = 40.2; // 25 miles
 const GRADE_MIN = 0.5;  // couplets are graded only when the app gave them more than a 50% tornado chance
+// A storm also counts as flagged when the scan found rotation inside an NWS tornado warning or a severe thunderstorm warning
+// tagged "tornado possible" (tr.warn): the app shows it as a flag, with its own low chance and the warning beside it.
+const isFlag = tr => tr.pmax > FLAG_MIN || !!tr.warn;
 const FLAG_MIN = 0.15;  // ...but anything over 15% is shown in Advanced as a flag (for its potential), so it still counts as "we had it flagged"
 const H = 3600e3;
 
@@ -134,10 +137,10 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
 function dayReport(sc, cp, RankCore) {
   const ent = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]; if (!ent) return;
   const [key, day] = ent, start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H, inDay = t => t >= start && t < end;
-  const flagged = (cp?.tracks || []).filter(tr => tr.pmax > FLAG_MIN && inDay(Date.parse(tr.first))).map(tr => { const best = (tr.path || []).reduce((a, b) => (b.p > (a?.p ?? -1) ? b : a), null) || {};
-    return { id: tr.id, place: tr.place, county: tr.county, first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, graded: tr.pmax > GRADE_MIN, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null }; })
+  const flagged = (cp?.tracks || []).filter(tr => isFlag(tr) && inDay(Date.parse(tr.first))).map(tr => { const best = (tr.path || []).reduce((a, b) => (b.p > (a?.p ?? -1) ? b : a), null) || {};
+    return { id: tr.id, place: tr.place, county: tr.county, first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, graded: tr.pmax > GRADE_MIN, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null, warn: tr.warn || null }; })
     .sort((a, b) => (b.hit - a.hit) || b.pmax - a.pmax).slice(0, 12);
-  const allFlag = (cp?.tracks || []).filter(tr => tr.pmax > FLAG_MIN);
+  const allFlag = (cp?.tracks || []).filter(isFlag);
   const tornadoes = (day.torInfo || []).map(r => { const caught = allFlag.some(tr => (tr.path || []).some(d => { const dt = r.t - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3; return RankCore.kmBetween([d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))], [r.lat, r.lon]) <= 16.1; }));
     return { ...r, caught }; });
@@ -205,7 +208,7 @@ function reportCard(key, day, cp, RankCore) {
   }
   const reps = day.torReps || [];
   if (reps.length && cp?.tracks) {
-    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(tr => tr.pmax > FLAG_MIN).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
+    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(isFlag).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3, pos = [d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))];
       return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }))).length;
     part("Tornadoes caught", 2 * caught / reps.length - 1, 20);

@@ -494,7 +494,7 @@
     // circulation doesn't show as red beside green. It shows as a pocket of much stronger wind right beside much weaker wind
     // of the SAME direction, across the beam. So: for every strong box (40+ kt), look at boxes 3 to 6 km away whose average
     // speed differs from it by 50+ kt, lined up across the beam in the cyclonic sense. Half the difference is the rotation.
-    if(embedded) for(const [arr, sign] of [[ins, -1], [outs, 1]]) for(const s0 of arr){ if(s0.v < 40) continue;
+    if(embedded) for(const [arr, sign] of [[ins, -1], [outs, 1]]) for(const s0 of arr){ if(s0.v < 40 || Math.hypot(s0.x, s0.y) > 100) continue; // within 100 km only: farther out the beam is too wide to trust box averages
       const X = Math.floor(s0.x / B), Y = Math.floor(s0.y / B), vs = sign * s0.v; let best = null;
       for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++){ if(!dx && !dy) continue; const a = mean.get((X + dx) + "," + (Y + dy)); if(!a || a[1] < 12) continue;
         const mw = a[0] / a[1], dv = Math.abs(vs - mw); if(dv < 50 || Math.sign(mw) === -sign && Math.abs(mw) >= 25) continue; // a strong opposite side is an ordinary couplet, handled below
@@ -525,7 +525,8 @@
       f.research = f.p; f.lowered = t.why; f.raw = t.p; f.p = calCouplet(t.p); }
     // Rotation always goes first, strongest chance first, so a busy radar full of wind and divergence finds can't push it off
     // the list (only 6 are kept per radar). Then wind, divergence and the rest.
-    const rank = f => f.kind === "cyclonic" ? 100 + f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
+    // Rotation inside an NWS tornado warning, or a severe warning tagged "tornado possible", goes ahead of other rotation.
+    const rank = f => f.kind === "cyclonic" ? 100 + f.p * 100 + (f.warn ? 100 : 0) : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
     found.sort((a, b) => rank(b) - rank(a));
     // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
     const ll0 = f => [site.lat + f.y / 111.2, site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
@@ -533,7 +534,7 @@
     const keep = [];
     for(const f of found){
       if(!inStorm(f)) continue;
-      if(f.kind === "cyclonic"){ if(f.raw < 0.03 && f.vrot < 35) continue; } // weak rotation with almost no tornado chance isn't worth listing
+      if(f.kind === "cyclonic"){ if(f.raw < 0.03 && f.vrot < 35 && !f.warn) continue; } // weak rotation with almost no tornado chance isn't worth listing (unless a warning covers it)
       else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
       else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
       if(f.kind === "cyclonic" && keep.filter(k => k.kind === "cyclonic").length >= 4) continue; // at most 4 rotation finds, leaving room for wind

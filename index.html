@@ -785,7 +785,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261205a"></script>
+<script src="rank-core.js?v=20261205b"></script>
 <script src="scan-core.js?v=20261205f"></script>
 <script>
 {
@@ -1162,7 +1162,9 @@ async function scanVelocity(site, ts){
   $("aoiList").className = "empty"; $("aoiList").textContent = `Scanning K${site.id} velocity…`; if(!aoiItems.length) $("aoiSum").textContent = "scanning…";
   if(!cellsAll.length) await loadCells().catch(() => {});
   // a newer scan (the map moved to another radar) makes this one stop downloading tiles and drop its result
-  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? velTile(url) : Promise.resolve(null), cellsAll, envTp: (la, lo) => outlooks[1]?.torn ? RankCore.torProbAt(outlooks[1].torn, la, lo) : null});
+  // Active tornado warnings, and severe warnings tagged "tornado possible": rotation found inside one is corroborated by the forecaster who issued it.
+  const warns = []; lyr.warn.eachLayer(l => { const f = l.feature, P = f && f.properties; if(!P || !f.geometry) return; if(P.phenomena === "TO") warns.push({kind: "tor", geom: f.geometry}); else if(P.phenomena === "SV" && /POSSIBLE/i.test(P.tornadotag || "")) warns.push({kind: "svr", geom: f.geometry}); });
+  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? velTile(url) : Promise.resolve(null), cellsAll, envTp: (la, lo) => outlooks[1]?.torn ? RankCore.torProbAt(outlooks[1].torn, la, lo) : null, warns, embedded: true});
   if(aoiKey !== key || vWant !== site.id) return;
   const towns = await townsReady;
   // remember which circle's description is open, so the refresh can put it back
@@ -1296,10 +1298,10 @@ function fillSnap(box, o){
 let liveFlags = [];
 function renderFlags(){
   const el = $("cpFlag"); if(!el || !V2) return;
-  const recent = (lastCouplets?.recent || []).filter(tr => (tr.pmax > 0.15 || (tr.resMax ?? 0) >= 0.5) && tr.now?.site && Date.now() - Date.parse(tr.last) < 15*60e3).map(tr => {
+  const recent = (lastCouplets?.recent || []).filter(tr => (tr.pmax > 0.15 || (tr.resMax ?? 0) >= 0.5 || tr.warn) && tr.now?.site && Date.now() - Date.parse(tr.last) < 15*60e3).map(tr => {
     const pct = Math.round((tr.now.p || tr.pmax) * 100);
     return {site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, pct, vrot: tr.now.vrot || tr.vrotMax, ft: tr.now.ft, km: tr.now.km, place: tr.place,
-      graded: tr.pmax > 0.5, title: pct >= 50 ? "High tornado chance" : pct >= 30 ? "Tornado possible" : "Rotation with potential", warn: warnAt([tr.now.lat, tr.now.lon]), when: fmtTime(new Date(tr.last)),
+      graded: tr.pmax > 0.5, title: pct >= 50 ? "High tornado chance" : pct >= 30 ? "Tornado possible" : tr.warn && tr.pmax <= 0.15 ? (tr.warn === "tor" ? "Rotation inside a tornado warning" : "Rotation in a storm the NWS says could produce a tornado") : "Rotation with potential", warn: warnAt([tr.now.lat, tr.now.lon]), when: fmtTime(new Date(tr.last)),
       why: `Cyclonic couplet seen on ${tr.sightings} radar scan${tr.sightings === 1 ? "" : "s"} since ${fmtTime(new Date(tr.first))}, with up to ${tr.vrotMax} kt of rotation. The ${Math.round(tr.pmax * 100)}% is already cut back from the research figure for being an automatic find, and for the tornado environment and whether radar storm tracking shows a mesocyclone there.`}; });
   liveFlags = liveFlags.filter(f => Date.now() - f.seen < 12*60e3);
   const pick = []; for(const c of [...liveFlags, ...recent].sort((a, b) => b.pct - a.pct)) if(pick.length < 2 && pick.every(q => kmBetween([q.lat, q.lon], [c.lat, c.lon]) > 10)) pick.push(c);
@@ -2415,7 +2417,7 @@ async function loadYday(){
   const tgt = (r.targets || []).map(p => { const h = p.hit; return `<div class="yr"><b>#${p.rank} ${esc(p.place)}</b><small>We said: chase score ${p.score}${p.tor != null ? `, tornado chance ~${o10(p.tor)}` : ""}</small>
       ${p.dest ? `<small>Destination: <b>${esc(p.dest.word)}</b> (${p.dest.mi == null ? "no reports anywhere near" : `${p.dest.mi} mi from the nearest ${esc(p.dest.of)}`}, ${p.dest.score > 0 ? "+" : p.dest.score < 0 ? "−" : ""}${Math.abs(p.dest.score)})${p.timing ? ` · Timing: peak was ${p.timing.hours < 0.25 ? "right on" : `${p.timing.hours} h off`} (${p.timing.score > 0 ? "+" : p.timing.score < 0 ? "−" : ""}${Math.abs(p.timing.score)})` : ""}</small>` : ""}
       <span class="oc ${!h ? "na" : h.tor ? "hit" : h.sev ? "hit" : "miss"}">${!h ? "Not checked yet" : h.tor ? `Tornado within 25 mi (${h.tor} report${h.tor > 1 ? "s" : ""})` : h.sev ? `${h.sev} severe report${h.sev > 1 ? "s" : ""} within 25 mi, no tornado` : `Nothing reported within 25 mi${h.nearTorMi != null ? ` (nearest tornado ${h.nearTorMi} mi)` : ""}`}</span></div>`; }).join("");
-  const flg = (r.flagged || []).map((f, i) => `<div class="yr"><b>~${Math.round(f.pmax * 100)}% tornado chance · ${esc(f.place)}</b><small>We flagged it ${esc(hm(f.first))}${f.last !== f.first ? ` to ${esc(hm(f.last))}` : ""} on K${esc(f.site)} · rotation up to ${f.vrot} kt · seen on ${f.sightings} scan${f.sightings === 1 ? "" : "s"}</small>
+  const flg = (r.flagged || []).map((f, i) => `<div class="yr"><b>~${Math.round(f.pmax * 100)}% tornado chance · ${esc(f.place)}</b><small>We flagged it ${esc(hm(f.first))}${f.last !== f.first ? ` to ${esc(hm(f.last))}` : ""} on K${esc(f.site)} · rotation up to ${f.vrot} kt · seen on ${f.sightings} scan${f.sightings === 1 ? "" : "s"}${f.warn && f.pmax <= 0.15 ? ` · flagged because it sat inside ${f.warn === "tor" ? "a tornado warning" : "a severe warning the NWS tagged tornado possible"}` : ""}</small>
       <span class="oc ${!f.checked ? "na" : f.hit ? "hit" : f.graded === false ? "na" : "miss"}">${f.graded === false ? "Under 50%, not graded · " : ""}${!f.checked ? "Not checked yet" : f.hit ? `A tornado followed${f.nearTorMi != null ? ` (${f.nearTorMi} mi from the storm's track)` : ""}` : `No tornado reported${f.nearTorMi != null ? ` (nearest ${f.nearTorMi} mi)` : ""}`}</span>
       <div class="row"><button type="button" data-snap="f${i}">Radar at the time</button>${phBtn("f" + i)}${photos(f.hit ? "tornado" : "storm", f.place)}</div><div class="snapw"></div><div class="phw"></div></div>`).join("");
   const tor = (r.tornadoes || []).map((t, i) => { const s2 = ScanCore.reportSource(t.src); return `<div class="yr"><b>Tornado · ${esc(lsrCity({city: t.city, state: t.st}))}</b><small>${esc(hm(t.t))} · ${s2.confirmed ? "✓ " : ""}${esc(s2.label)}</small>${t.remark ? `<small class="rm">${esc(t.remark)}</small>` : ""}
