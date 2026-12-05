@@ -649,6 +649,12 @@ body.v2 .rcpt .q em.fair{color:var(--ink)} body.v2 .rcpt .q em.bad{color:#9aa8c7
 .wk .w{min-width:0}.wk .w b{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wk .w small{display:block;font-size:12px;color:var(--mute);line-height:1.3}
 .wk .t{display:grid;grid-template-columns:28px 1fr 28px;align-items:center;gap:6px;font-variant-numeric:tabular-nums;font-size:14px}.wk .t i{font-style:normal;color:var(--mute);text-align:right}.wk .t b{font-weight:600}
 .wk .bar{position:relative;height:5px;border-radius:3px;background:#ffffff14}.wk .bar u{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#58b4ff,#eef3ff)}
+body .legend[open]{background:#101829fa;width:min(270px,74vw);max-height:min(62vh,460px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+.legend .kg{font:600 10.5px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#6f7ea3;margin:10px 0 4px}
+.legend .kr{display:grid;grid-template-columns:34px 1fr;gap:8px;align-items:center;padding:5px 0;font-size:12px;line-height:1.35;color:var(--mute)}
+.legend .kr b{display:block;color:var(--ink);font-size:12.5px;font-weight:600}
+.legend .ks{display:flex;align-items:center;justify-content:center;min-height:22px}.legend .ks i{display:inline-flex;margin:0;flex:none;vertical-align:0;width:auto;height:auto;border-radius:0}
+.legend .kall{display:block;width:100%;min-height:36px;margin:8px 0 4px;font-size:12.5px}.legend .kf{font-size:11.5px;color:#6f7ea3;padding:2px 0 4px}
 /* motion = live */
 body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
 body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-in-out infinite}
@@ -1414,11 +1420,55 @@ L.control.layers(null, {
   "Radar (reflectivity)": radar, "Roads": roads, "County / parish lines": bounds, "SPC Day 1 categorical": lyr.cat, "SPC tornado risk (pink)": lyr.torn,
   "Watches": lyr.watch, "Tornado / severe warnings": lyr.warn, "Storm reports": lyr.lsr, "Targets": lyr.tgt, "Storm cells (meso / TVS)": cellLyr
 }, {collapsed:true}).addTo(map);
-const legend = L.control({position:"topright"});
-legend.onAdd = () => { const d = L.DomUtil.create("details","legend"); L.DomEvent.disableClickPropagation(d);
-  d.innerHTML = '<summary>Key</summary>' + '<i style="background:#ff4fa3;opacity:.6;border:1px solid #ff6fb8"></i><span class="lgT">SPC tornado risk (darker = higher odds)</span><br><i style="background:#ff2d55"></i>Tornado warning<br><i style="background:#ffcc00"></i>Severe t-storm warning<br><i style="border:2px solid #ff3b30"></i>Tornado watch &nbsp;<i style="border:2px solid #3fb6ff"></i>Severe watch<br><i style="background:#ffb020;border-radius:50%"></i>Meso &nbsp;<i style="background:#ff2d55"></i>TVS &nbsp;<i style="background:#fff;border-radius:50%"></i>Strong cell (tap to intercept)';
-  return d; };
-legend.addTo(map);
+// The Key lists only what is marked on the map right now, each symbol drawn the way it looks on the map with one plain line
+// about what it means. "Show every symbol" lists them all. It rebuilds each time it is opened, so it is never out of date.
+let keyRiskTxt = "SPC tornado risk (darker = higher odds)", keyAll = false;
+function keyHTML(scope){
+  const has = q => !!document.querySelector(q), cnt = (l, f) => { let n = 0; l.eachLayer(x => { if(!f || f(x)) n++; }); return n; }, on = l => map.hasLayer(l) && cnt(l) > 0;
+  const sw = inner => `<span class="ks">${inner}</span>`, dot = (bg, extra = "") => sw(`<i style="width:11px;height:11px;border-radius:50%;background:${bg};border:1.5px solid #0b1222;${extra}"></i>`);
+  const ring = (c, txt = "") => sw(`<i style="width:20px;height:20px;border-radius:50%;border:2.5px solid ${c};display:flex;align-items:center;justify-content:center;font:700 10px Barlow,sans-serif;color:#fff">${txt}</i>`);
+  const box = (bg, bd) => sw(`<i style="width:16px;height:11px;border-radius:2px;background:${bg};border:${bd || "0"}"></i>`);
+  const G = [];
+  if(scope === "v"){ // the velocity map: numbered rings only
+    G.push(["Numbered rings (the number matches the Velocity finds list)", [
+      [true, ring("#ff2d55", "1"), "Rotation", "Wind toward and away from the radar side by side. This is what can become a tornado."],
+      [true, ring("#ffb020", "2"), "Damaging wind or spreading wind", "A patch of 55+ kt wind, or wind fanning out from a downburst."],
+      [true, ring("#a98bff", "3"), "Reverse rotation", "Spinning the other way. Rarely produces a tornado."],
+      [true, ring("#3fb6ff", "4"), "Winds coming together", "Often the leading edge of a storm's outflow."],
+      [true, ring("#e6eeff", "5"), "Shear", "Wind changing sharply over a short distance, without clear rotation."]]]);
+  } else {
+    G.push(["Storms", [
+      [has("#map .cell.sc"), sw(`<i style="width:22px;height:22px;border-radius:50%;border:2px dashed #ff8a1f;display:flex;align-items:center;justify-content:center"><u style="width:9px;height:9px;border-radius:50%;background:#ff8a1f"></u></i>`), "Supercell", "A strongly rotating storm (spinning ring). A yellow ring means it just formed."],
+      [has("#map .cell.tvs"), sw(`<i style="width:10px;height:10px;background:#ff2d55;transform:rotate(45deg);border-radius:2px;box-shadow:0 0 0 3px #ff2d5555"></i>`), "Tight rotation", "Radar detects a tornado vortex signature. Treat it as a possible tornado."],
+      [has("#map .cell.meso"), dot("#ffb020"), "Rotating storm", "Radar sees rotation aloft (a mesocyclone)."],
+      [has("#map .cell:not(.sc):not(.tvs):not(.meso)"), dot("#e6eeff"), "Strong storm", "A tracked storm core. Tap it to plan an intercept."],
+      [has("#map .aoiMini"), ring("#ff2d55"), "Rotation the app flagged", "The app's own velocity scan gives this 30% or more tornado chance. Tap for why."],
+      [has("#map .pathtip"), dot("#ffd84d"), "Storm headed to your spot", "Where it is now, with the time it should reach you."]]]);
+    G.push(["Reports from the ground (last 6 hours)", [
+      [has("#map .lsrT"), sw(`<i style="width:18px;height:18px;border-radius:50%;border:2px solid #ff2d55;display:flex;align-items:center;justify-content:center"><u style="width:9px;height:9px;border-radius:50%;background:#ff2d55"></u></i>`), "Tornado reported", "Someone reported a tornado here. The pulse is just to make it easy to spot."],
+      [on(lyr.lsr), sw(`<i style="width:9px;height:9px;border-radius:50%;background:#3fb6ff;border:1px solid #111"></i><i style="width:9px;height:9px;border-radius:50%;background:#ffb020;border:1px solid #111;margin-left:2px"></i><i style="width:9px;height:9px;border-radius:50%;background:#ffd166;border:1px solid #111;margin-left:2px"></i>`), "Hail, wind damage, wind gust", "Blue is hail, orange is wind damage, yellow is a measured gust. Tap for size or speed."]]]);
+    G.push(["Warnings and risk areas", [
+      [on(lyr.warn) && cnt(lyr.warn, l => l.feature?.properties?.phenomena === "TO") > 0, box("#ff2d5544", "2px solid #ff2d55"), "Tornado warning", "Issued by the National Weather Service. Act on it."],
+      [on(lyr.warn) && cnt(lyr.warn, l => l.feature?.properties?.phenomena !== "TO") > 0, box("#ffcc0044", "2px solid #ffcc00"), "Severe thunderstorm warning", "Damaging wind or large hail expected in this area."],
+      [on(lyr.watch), sw(`<i style="width:16px;height:11px;border:2px solid #ff3b30;border-radius:2px"></i>`), "Watch", "Red outline is a tornado watch, blue a severe thunderstorm watch: conditions are right, nothing is confirmed yet."],
+      [on(lyr.torn), box("#ff4fa399", "1px solid #ff6fb8"), keyRiskTxt.replace(/ \(.*\)$/, ""), "From the Storm Prediction Center. Darker means higher odds."]]]);
+    G.push(["Other marks", [
+      [has("#map .pin"), sw(`<i class="pin" style="width:20px;height:20px;font:700 11px/16px Barlow,sans-serif;transform:none">1</i>`), "Ranked target", "Today's chase targets in rank order. Tap for the reasons."],
+      [has("#map .rsite"), sw(`<i class="rsite" style="position:static;transform:none">KGWX</i>`), "Radar site", "Tap one to lock the map to that radar."],
+      [on(seaLyr), sw(`<i style="width:6px;height:6px;border-radius:50%;background:#fff36b"></i><i style="width:6px;height:6px;border-radius:50%;background:#e0a82e;margin-left:3px"></i>`), "Lightning", "Satellite-detected flashes in the last 10 minutes. Brighter is newer."],
+      [on(homeLyr) || on(lyr.me), dot("#4fb3ff", "border:2.5px solid #fff"), "Your spot", "The place the timers and alerts are for."]]]);
+  }
+  const body = G.map(([h, rows]) => { const r = rows.filter(x => keyAll || scope === "v" || x[0]); return r.length ? `<div class="kg">${esc(h)}</div>` + r.map(([, sym, nm, txt]) => `<div class="kr">${sym}<span><b>${esc(nm)}</b>${esc(txt)}</span></div>`).join("") : ""; }).join("");
+  return (body || `<div class="kr"><span>Nothing is marked on the map right now.</span></div>`) + (scope === "v" ? "" : `<button type="button" class="kall">${keyAll ? "Show only what's on the map" : "Show every symbol"}</button>`) + `<div class="kf">Tap any mark on the map for its details.</div>`;
+}
+function keyControl(m, scope){ const c = L.control({position: "topright"});
+  c.onAdd = () => { const d = L.DomUtil.create("details", "legend"); L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+    d.innerHTML = `<summary>Key</summary><div class="kb"></div>`; const fill = () => { d.querySelector(".kb").innerHTML = keyHTML(scope); };
+    d.addEventListener("toggle", () => { if(d.open) fill(); }); d.addEventListener("click", e => { if(e.target.closest(".kall")){ keyAll = !keyAll; fill(); } });
+    return d; };
+  return c.addTo(m); }
+keyControl(map, "m"); keyControl(vmap, "v");
+
 
 // ---------- state ----------
 let cat = null, torn = null, prob = null, watches = [], lsrFeed = [];
@@ -1461,7 +1511,7 @@ async function loadOutlook(){
   lyr.cat.clearLayers().addData(cat);
   lyr.torn.clearLayers().addData(torn || prob);
   lyr.cat.bringToBack();
-  const lg = document.querySelector(".legend .lgT"); if(lg) lg.textContent = torn ? "SPC tornado risk (darker = higher odds)" : "SPC Day 3 any-severe risk (no tornado lines)";
+  keyRiskTxt = torn ? "SPC tornado risk (darker = higher odds)" : "SPC Day 3 any-severe risk (no tornado lines)";
   drawDays();
   return o;
 }
