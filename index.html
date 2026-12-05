@@ -643,6 +643,12 @@ body.v2 .sc-row .r{border-radius:999px;padding:2px 9px} .r.ok{background:#5fd3c9
 body.v2 .rcpt .q em.fair{color:var(--ink)} body.v2 .rcpt .q em.bad{color:#9aa8c7}
 .truth p{margin:0 0 10px;font-size:14px;line-height:1.4}.truth .trow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 .truth .trow button{min-height:46px;font-size:14.5px}.truth .trow button:disabled{opacity:.55}.truth .tnote{color:var(--good,#5fd3c9);font-size:13.5px;margin:4px 0 6px}.truth small{color:var(--mute);font-size:12px}
+.wk-s{margin:0 0 8px;font-size:14.5px;font-weight:600;line-height:1.35}.wk-n{margin:10px 0 0;font-size:12px;color:var(--mute);line-height:1.4}
+.wk{display:grid;grid-template-columns:44px 24px minmax(0,1fr) 112px;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--hair,#ffffff0f)}
+.wk .d{font-weight:600;font-size:14px}.wk .ico{width:24px;height:24px;color:#cfe3ff}.wk.storm .ico{color:#ffd166}
+.wk .w{min-width:0}.wk .w b{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wk .w small{display:block;font-size:12px;color:var(--mute);line-height:1.3}
+.wk .t{display:grid;grid-template-columns:28px 1fr 28px;align-items:center;gap:6px;font-variant-numeric:tabular-nums;font-size:14px}.wk .t i{font-style:normal;color:var(--mute);text-align:right}.wk .t b{font-weight:600}
+.wk .bar{position:relative;height:5px;border-radius:3px;background:#ffffff14}.wk .bar u{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#58b4ff,#eef3ff)}
 /* motion = live */
 body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
 body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-in-out infinite}
@@ -730,6 +736,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
       <div class="hm-card" id="hmAlerts"></div>
       <div id="hmNow" class="v2-only"></div>
       <div id="hmHours" class="v2-only"></div>
+      <div id="hmWeek" class="v2-only"></div>
       <div id="hmDays"></div>
       <div id="hmReports" class="v2-only"></div>
       <div id="hmReady" class="v2-only"></div>
@@ -3201,7 +3208,19 @@ async function renderHomeV2(moved){
     const lbl = (t, i) => { if(!i) return "Now"; const h = +t.slice(11, 13); return (h % 12 || 12) + (h < 12 ? "a" : "p"); };
     const stormy = hrs.filter(h => h.code >= 95).length;
     $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span></div>`).join("")}</div></div>`;
-  } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; }
+    // The week ahead: one row per day with the sky, the high and low on a shared scale, rain chance, and a flag on storm days.
+    const D = wx.daily;
+    if(D?.time?.length){ const lo = Math.min(...D.temperature_2m_min), hi = Math.max(...D.temperature_2m_max), span = Math.max(1, hi - lo), todayKey = D.time[0];
+      const name = (d, i) => i === 0 ? "Today" : new Date(d + "T12:00:00").toLocaleDateString([], {weekday: "short"});
+      const storms = D.time.map((d, i) => D.weather_code[i] >= 95 ? name(d, i) : null).filter(Boolean), windy = D.time.map((d, i) => (D.wind_gusts_10m_max?.[i] || 0) >= 40 ? name(d, i) : null).filter(Boolean);
+      const head = storms.length ? `Thunderstorms possible ${storms.length > 3 ? "on several days" : storms.join(", ")}.` : "No thunderstorms in the forecast this week.";
+      $("hmWeek").innerHTML = `<div class="hm-card"><h4>The week ahead</h4><p class="wk-s">${esc(head)}${windy.length ? ` Gusty ${esc(windy.join(", "))}.` : ""}</p>
+        ${D.time.map((d, i) => { const c = D.weather_code[i], [k, word] = wxKind(c, true), tn = Math.round(D.temperature_2m_min[i]), tx = Math.round(D.temperature_2m_max[i]), pop = D.precipitation_probability_max?.[i], g = Math.round(D.wind_gusts_10m_max?.[i] || 0);
+          return `<div class="wk ${c >= 95 ? "storm" : ""}"><span class="d">${esc(name(d, i))}</span>${ico(k)}<span class="w"><b>${esc(c >= 96 ? "Storms, hail" : c >= 95 ? "Storms" : word)}</b><small>${pop != null && pop >= 15 ? `${Math.round(pop / 5) * 5}% rain` : "Dry"}${g >= 30 ? ` · gusts ${g} mph` : ""}</small></span>
+            <span class="t"><i>${tn}°</i><span class="bar"><u style="left:${((D.temperature_2m_min[i] - lo) / span * 100).toFixed(0)}%;right:${((hi - D.temperature_2m_max[i]) / span * 100).toFixed(0)}%"></u></span><b>${tx}°</b></span></div>`; }).join("")}
+        <p class="wk-n">From the forecast models (Open-Meteo), updated through the day. Days 5 to 7 are a rough guide. For severe storm risk, see "Next three days".</p></div>`;
+    } else $("hmWeek").innerHTML = "";
+  } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; }
   // 4b) Next 12 hours at a glance: one color bar
   $("hmRibbon").innerHTML = ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf, meter: meterHTML(lv1, `Severe storm risk ${tonight}`)});
   const dayLv = {}, dayValid = {};
