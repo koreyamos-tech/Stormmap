@@ -160,8 +160,7 @@ function dayReport(sc, cp, RankCore) {
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
 //  - Targets (40): credit when a tornado (or at least severe weather) happened near the morning #1 / top 5; a quiet target costs nothing.
-//  - Couplet honesty (25): Brier score of that day's couplet chances vs. what happened (0.25 = no better than a coin flip).
-//  - Tornadoes caught (25): share of the day's reported tornadoes that had a flagged couplet within 10 mi in the hour before.
+//  - Storm timers (20): arrival times. Rotation flags and tornadoes flagged are listed for the record, not graded.
 // A 85+, B 70+, C 55+, D 40+, F below.
 // How close is close. Each graded item scores from -1 (a clear miss) to +1 (spot on); a miss takes points away.
 // A target is a chance, not a promise: a pick with no tornado nearby scores 0 (it costs nothing), and one that verifies earns credit,
@@ -206,19 +205,18 @@ function reportCard(key, day, cp, RankCore) {
     part("Storm timers", sc.reduce((a, b, i) => a + b * wt[i], 0) / wt.reduce((a, b) => a + b, 0), 20);
     lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. High-confidence calls count 1.5 times, low-confidence calls half (${nc("high")} high, ${nc("medium")} medium, ${nc("low")} low today).`); }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
-  if (tracks.length) {
-    // A flag that verifies helps a lot (+1). A flag with no tornado costs more the surer the app sounded (a 90% call that busts costs the most).
-    const sc = tracks.map(tr => tr.hit ? 1 : -Math.min(1, tr.pmax * 1.2)), hits = tracks.filter(tr => tr.hit).length, avg = tracks.reduce((s2, tr) => s2 + tr.pmax, 0) / tracks.length;
-    part("Couplet flags", sc.reduce((a, b) => a + b, 0) / sc.length, 10); // a quiz, not an exam: half the weight of the other parts
-    lines.push(`Couplet flags (${pp()}): ${tracks.length} given over 50%, at an average ${Math.round(avg * 100)}% chance; a tornado followed ${hits}. A hit scores +1; a bust costs more the higher the chance we gave.`);
-  }
+  // Rotation flags are flags, not graded. A tornado the radar never showed rotation for (Dec 4, 2026: the Georgia tornadoes
+  // had no couplet in the velocity data, and Clinton MS had none before its warning) would sink the grade whatever the app
+  // did, so flags are reported here for the record but add or take away no points. Their track record still teaches the app.
+  if (tracks.length) { const hits = tracks.filter(tr => tr.hit).length, avg = tracks.reduce((s2, tr) => s2 + tr.pmax, 0) / tracks.length;
+    lines.push(`Rotation flags (not graded): ${tracks.length} given over 50%, at an average ${Math.round(avg * 100)}% chance; a tornado followed ${hits}.`); }
   const reps = day.torReps || [];
   if (reps.length && cp?.tracks) {
-    const caught = reps.filter(([lat, lon, rt]) => cp.tracks.filter(isFlag).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
+    const flagAt = ([lat, lon, rt], lo, hi) => cp.tracks.filter(isFlag).some(tr => (tr.path || []).some(d => { const dt = rt - Date.parse(d.t); if (dt < lo || dt > hi) return false;
       const m = tr.mv || [0, 0], h = dt / 3600e3, pos = [d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))];
-      return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }))).length;
-    part("Tornadoes caught", 2 * caught / reps.length - 1, 20);
-    lines.push(`Tornadoes caught (${pp()}): ${reps.length} reported; ${caught} had a couplet flagged within 10 mi in the hour before. Each one caught helps, each one missed hurts.`);
+      return RankCore.kmBetween(pos, [lat, lon]) <= 16.1; }));
+    const caught = reps.filter(r => flagAt(r, -10 * 60e3, 60 * 60e3)).length, ahead = reps.filter(r => flagAt(r, 60e3, 60 * 60e3)).length;
+    lines.push(`Tornadoes flagged (not graded): ${reps.length} reported; ${caught} had rotation flagged within 10 mi${ahead < caught ? ` (${ahead} of them before touchdown)` : " before touchdown"}. A tornado the radar showed no rotation for can't be flagged, so this is a record, not part of the grade.`);
   }
   if (!parts.length) return { grade: "–", score: null, parts, lines: lines.length ? lines : ["Nothing to grade: no targets were frozen and no couplets, timers or tornadoes."] };
   // Parts run from minus their maximum (everything missed) to plus their maximum (everything spot on); the day's score is the total, floored at 0.
