@@ -114,6 +114,11 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       }
     }
     sc.scans = (sc.scans || 0) + 1;
+    // Which radars were watched, by UTC hour (kept 36 hours), so the daily report can tell "radar showed nothing" from
+    // "the app wasn't watching that radar".
+    const hk = iso(now).slice(0, 13); sc.watched ||= {}; sc.watched[hk] = [...new Set([...(sc.watched[hk] || []), ...radars.map(r => r.id)])];
+    for (const k of Object.keys(sc.watched)) if (Date.parse(k + ":00:00Z") < now - 36 * H) delete sc.watched[k];
+    sc.sites ||= {}; for (const r of radars) sc.sites[r.id] = [+r.lat.toFixed(2), +r.lon.toFixed(2)];
     console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}; ${warned.length} for warnings) of ${score.size} with strong storms, ${found} couplets logged`);
   }
 

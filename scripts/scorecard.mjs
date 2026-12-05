@@ -141,9 +141,21 @@ function dayReport(sc, cp, RankCore) {
     return { id: tr.id, place: tr.place, county: tr.county, first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, graded: tr.pmax > GRADE_MIN, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null, warn: tr.warn || null }; })
     .sort((a, b) => (b.hit - a.hit) || b.pmax - a.pmax).slice(0, 12);
   const allFlag = (cp?.tracks || []).filter(isFlag);
-  const tornadoes = (day.torInfo || []).map(r => { const caught = allFlag.some(tr => (tr.path || []).some(d => { const dt = r.t - Date.parse(d.t); if (dt < -10 * 60e3 || dt > 60 * 60e3) return false;
-      const m = tr.mv || [0, 0], h = dt / 3600e3; return RankCore.kmBetween([d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))], [r.lat, r.lon]) <= 16.1; }));
-    return { ...r, caught }; });
+  // Why each tornado was or wasn't flagged, in plain terms for the report (the app words each kind):
+  //   ahead: flagged 1-60 min before; touchdown: rotation flagged only within minutes of touchdown; weak: radar showed rotation
+  //   nearby but below the flag line; none: a radar covering it was watched and showed no rotation; unwatched: no radar covering
+  //   it was being scanned; fixed: (from a replay review) radar showed it, the app missed it, and the app has since been fixed.
+  // A hand review in data/reviews.json (on main, from replaying the radar) overrides the automatic call.
+  const near = (tr, r, lo, hi) => (tr.path || []).some(d => { const dt = r.t - Date.parse(d.t); if (dt < lo || dt > hi) return false;
+    const m = tr.mv || [0, 0], h = dt / 3600e3; return RankCore.kmBetween([d.lat + m[1] * h / 111.2, d.lon + m[0] * h / (111.2 * Math.cos(d.lat * Math.PI / 180))], [r.lat, r.lon]) <= 16.1; });
+  const reviews = (read("data/reviews.json")?.tornadoes || []).filter(v => v.date === key);
+  const watchedNear = r => { const W = cp?.watched || {}, S = cp?.sites || {};
+    return [r.t - 60 * 60e3, r.t].some(t => (W[new Date(t).toISOString().slice(0, 13)] || []).some(id => S[id] && RankCore.kmBetween(S[id], [r.lat, r.lon]) <= 230)); };
+  const tornadoes = (day.torInfo || []).map(r => {
+    const caught = allFlag.some(tr => near(tr, r, -10 * 60e3, 60 * 60e3)), ahead = allFlag.some(tr => near(tr, r, 60e3, 60 * 60e3));
+    const rv = reviews.find(v => RankCore.kmBetween([v.lat, v.lon], [r.lat, r.lon]) <= 3 && (!v.t || Math.abs(Date.parse(v.t) - r.t) <= 15 * 60e3));
+    const why = rv ? rv.kind : ahead ? "ahead" : caught ? "touchdown" : (cp?.tracks || []).some(tr => near(tr, r, -10 * 60e3, 60 * 60e3)) ? "weak" : !cp?.watched ? "none" : watchedNear(r) ? "none" : "unwatched";
+    return { ...r, caught, why }; });
   const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => inDay(p.made)), ta = td.filter(p => p.actArrive && !p.gapArrive);
   const timers = { graded: td.filter(p => !p.gapArrive && (p.actArrive || p.status === "noshow")).length, within10: ta.filter(p => Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3).length, noshow: td.filter(p => p.status === "noshow").length };
   const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
@@ -151,8 +163,15 @@ function dayReport(sc, cp, RankCore) {
   S.push(R.severe ? `${R.tornado} tornado${R.tornado === 1 ? "" : "es"} and ${R.severe} severe report${R.severe === 1 ? "" : "s"} came in across the country.` : "No severe weather was reported anywhere.");
   if (t1?.hit) S.push(t1.hit.tor ? `The morning's #1 target, ${t1.place}, had a tornado within 25 miles.` : top.some(p => p.hit?.tor) ? `A tornado was reported within 25 miles of a top-5 target, but not the #1 pick (${t1.place}).` : t1.hit.sev ? `The #1 target, ${t1.place}, had severe weather within 25 miles but no tornado.` : R.severe ? `Nothing severe was reported near the #1 target, ${t1.place}.` : `The #1 target was ${t1.place}; with nothing reported, there was nothing to hit.`);
   else S.push("No morning target board was frozen for this day, so targets weren't graded.");
-  if (fChecked.length) S.push(`The app put ${fChecked.length} couplet${fChecked.length === 1 ? "" : "s"} over 50%; a tornado followed ${fh}.`); else S.push("No couplets were given over a 50% chance, so none were graded.");
-  if (tornadoes.length) S.push(`Of ${tornadoes.length} reported tornado${tornadoes.length === 1 ? "" : "es"}, ${caughtN} had a flag from the app in the hour before${tornadoes.length - caughtN ? `, and ${tornadoes.length - caughtN} did not` : ""}.`);
+  if (fChecked.length) S.push(`The app gave ${fChecked.length} rotating storm${fChecked.length === 1 ? "" : "s"} over a 50% tornado chance; a tornado followed ${fh}.`);
+  if (tornadoes.length) { const n = w => tornadoes.filter(t => t.why === w).length, T = tornadoes.length, pl = (x, one, many) => `${x} ${x === 1 ? one : many}`, P = [];
+    if (n("ahead")) P.push(`${n("ahead")} ${n("ahead") === 1 ? "was" : "were"} flagged before touchdown`);
+    if (n("fixed")) P.push(`${n("fixed")} showed rotation the app has since learned to flag`);
+    if (n("touchdown")) P.push(`${n("touchdown")} showed rotation only as ${n("touchdown") === 1 ? "it" : "they"} touched down`);
+    if (n("weak")) P.push(`${n("weak")} showed only weak rotation nearby`);
+    if (n("none")) P.push(`${n("none")} showed no rotation on radar beforehand`);
+    if (n("unwatched")) P.push(`${n("unwatched")} ${n("unwatched") === 1 ? "was" : "were"} on a radar the app wasn't watching`);
+    S.push(`Of ${pl(T, "reported tornado", "reported tornadoes")}, ${P.length > 1 ? P.slice(0, -1).join(", ") + " and " + P[P.length - 1] : P[0]}.`); }
   if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived)` : ""}.`);
   writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
     targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, timers }));
