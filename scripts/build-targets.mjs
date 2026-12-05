@@ -21,6 +21,8 @@ const { updateTimers } = await import("./timers.mjs");
 const { updateLearn } = await import("./learn.mjs");
 const { updateOffshore } = await import("./offshore.mjs");
 const { updateArrivals } = await import("./arrivals.mjs");
+const { spotterPositions } = await import("./spotters.mjs");
+const { updateEvolve } = await import("./evolve.mjs");
 const ScanCore = require("../scan-core.js");
 
 const UA = { "User-Agent": "Stormmap target board (github.com/koreyamos-tech/Stormmap)" };
@@ -34,6 +36,11 @@ async function fetchBytes(url, range) {
   if (!r.ok) throw new Error(`${new URL(url).host} returned ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
 }
+async function fetchText(url) {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`${new URL(url).host} returned ${r.status}`);
+  return r.text();
+}
 const inflate = b => new Uint8Array(inflateSync(b));
 const radarIO = { fetchBytes, inflate };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -44,12 +51,13 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
 // What past storm days taught the app: applied to every ranking, couplet chance and timer this job makes.
 function useLearn() { try { const l = JSON.parse(readFileSync("data/learn.json", "utf8")); RankCore.setLearn(l); ScanCore.setLearn(l); } catch { } }
 useLearn();
-function learn() { try { log("learn", (updateLearn({ RankCore }).notes || []).join(" | ")); useLearn(); } catch (e) { log("learn", `failed: ${e.message}`); } }
+function learn() { try { log("learn", (updateLearn({ RankCore }).notes || []).join(" | ")); useLearn(); } catch (e) { log("learn", `failed: ${e.message}`); }
+  try { const r = updateEvolve(); if (!r.skipped) log("evolve", JSON.stringify(r)); } catch (e) { log("evolve", `failed: ${e.message}`); } } // the day's public "how the app is evolving" note
 function publish(msg) {
   if (!STORE) return;
   mkdirSync(`${STORE}/data`, { recursive: true });
@@ -106,7 +114,7 @@ async function rankings() {
   return ok;
 }
 async function scorecard() { try { await updateScorecard({ RankCore, getJSON }); } catch (e) { log("scorecard", `failed: ${e.message}`); } }
-async function couplets() { try { await updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns }); } catch (e) { log("couplets", `failed: ${e.message}`); } }
+async function couplets() { try { const spotters = await spotterPositions({ fetchText }); await updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns, spotters }); } catch (e) { log("couplets", `failed: ${e.message}`); } }
 async function timers() { try { log("timers", JSON.stringify(await updateTimers({ RankCore, getJSON, fetchBytes, inflate, towns }))); } catch (e) { log("timers", `failed: ${e.message}`); } }
 
 // Lightning beyond radar range (deepwater Gulf): never allowed to hold up or break the rest of the job.
