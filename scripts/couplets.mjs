@@ -70,15 +70,20 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     // radar covering it is scanned this cycle. It only points the scan; it never raises a chance or touches the targets.
     const cued = [];
     if (spotters?.prev) {
-      const strong = cells.filter(c => c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE")).filter(c => lower48(c.nexrad) && !warned.includes(c.nexrad));
-      const best = new Map(); // radar -> most chasers closing in on one of its storms
-      for (const c of strong) { const n = crowdNear(spotters, c.lat, c.lon, RankCore.kmBetween)?.[0] || 0; if (n >= CROWD_MIN && n > (best.get(c.nexrad) || 0)) best.set(c.nexrad, n); }
-      for (const [id, n] of [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)) { cued.push(id); console.log(`[couplets] crowd cue: ${n} spotters/chasers closing in on a storm on K${id}`); }
+      const strong = cells.filter(c => c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE")).filter(c => lower48(c.nexrad));
+      // Several radars often see the same storm, so storms are merged (within 25 km) and each one cues only the radar nearest it.
+      const hot = [];
+      for (const c of strong) { const n = crowdNear(spotters, c.lat, c.lon, RankCore.kmBetween)?.[0] || 0; if (n < CROWD_MIN) continue;
+        const same = hot.find(h => RankCore.kmBetween([h.lat, h.lon], [c.lat, c.lon]) < 25); if (same) { if (n > same.n) Object.assign(same, { n, lat: c.lat, lon: c.lon }); } else hot.push({ n, lat: c.lat, lon: c.lon }); }
+      for (const h of hot.sort((a, b) => b.n - a.n)) {
+        const id = [...sites.values()].filter(r => lower48(r.id)).reduce((a, r) => { const d = RankCore.kmBetween([h.lat, h.lon], [r.lat, r.lon]); return d < a.d ? { id: r.id, d } : a; }, { id: null, d: Infinity }).id;
+        if (!id || cued.includes(id) || cued.length >= 4) continue; cued.push(id);
+        console.log(`[couplets] crowd cue: ${h.n} spotters/chasers closing in on a storm; nearest radar K${id}${warned.includes(id) ? " (already scanned for a warning)" : ""}`); }
     }
     const busyAll = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id) && lower48(id));
-    const crowdOnly = cued.filter(id => !busyAll.slice(0, Math.max(4, MAX_RADARS - warned.length)).includes(id)); // scanned only because of the crowd
+    const crowdOnly = cued.filter(id => !warned.includes(id) && !busyAll.slice(0, Math.max(4, MAX_RADARS - warned.length)).includes(id)); // scanned only because of the crowd
     const busy = busyAll.filter(id => !cued.includes(id));
-    const radars = [...warned, ...cued, ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length - cued.length))].map(id => sites.get(id)).filter(Boolean);
+    const radars = [...warned, ...cued.filter(id => !warned.includes(id)), ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length - cued.filter(id => !warned.includes(id)).length))].map(id => sites.get(id)).filter(Boolean);
     const f16 = d => d.toISOString().slice(0, 16) + "Z";
     let found = 0;
     for (const site of radars) {
