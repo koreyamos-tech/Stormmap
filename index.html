@@ -655,7 +655,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <header>
   <img class="logo v2-inline" src="icons/icon-192.png?v=2" alt="" width="26" height="26">
   <h1>STORMLINE</h1>
-  <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Beginner</button><button type="button" data-view="pro">Advanced</button><button type="button" data-view="photo">Photo</button><button type="button" data-view="about">About</button></div>
+  <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Basic</button><button type="button" data-view="pro">Advanced</button><button type="button" data-view="photo">Photo</button><button type="button" data-view="about">About</button></div>
   <span class="sub" id="clock">Loading…</span>
   <span class="sp"></span>
   <button id="locBtn" type="button" class="pro-only">My location</button>
@@ -670,9 +670,9 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <section id="aboutPage" aria-label="About this app">
   <h2>What Stormline is</h2>
   <p class="lead">A severe-weather app that answers three questions for one exact spot: is a storm coming here, when does it get here, and what should I do. It also gives storm chasers and photographers the tools to pick a target and stay safe doing it.</p>
-  <div class="ab pg" style="--c:#4fb3ff"><div class="k">Page 1</div><h3>Beginner: for anyone at home</h3>
+  <div class="ab pg" style="--c:#4fb3ff"><div class="k">Page 1</div><h3>Basic: for anyone at home</h3>
     <p>Plain words, no weather jargon. The top card always holds the one thing that matters right now. Three timers count down to when a storm arrives, when it passes and when you're all clear. Below that: what to expect today, the next thing to watch, the radar, and reports near you.</p>
-    <button type="button" data-open="home">Open Beginner</button></div>
+    <button type="button" data-open="home">Open Basic</button></div>
   <div class="ab pg" style="--c:#ff8a1f"><div class="k">Page 2</div><h3>Advanced: for storm chasers</h3>
     <p>Today's best chase targets ranked by weather alone, with tornado odds, shear and timing. Live supercells ranked by strength, velocity scans that flag rotation, confirmed storm reports, an escape-route line, intercept planning, and the app's full track record.</p>
     <button type="button" data-open="pro">Open Advanced</button></div>
@@ -682,9 +682,9 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
   <div class="ab"><div class="k">Trust</div><h3>It keeps score on itself</h3>
     <p>Most weather apps never tell you when they were wrong. This one does. Every target, storm timer and tornado chance is saved when it's made and graded after the storm against National Weather Service reports and radar. The full record is in the app, misses included.</p>
     <p>It also learns from that record. After every storm day it compares what it said with what happened, and once it has enough results to be sure, it adjusts. A correction has to prove itself on real storms before it's switched on, and the app lists which ones are active.</p>
-    <button type="button" data-open="home">See the record on Beginner</button></div>
+    <button type="button" data-open="home">See the record on Basic</button></div>
   <div class="ab"><div class="k">Getting started</div><h3>Basic instructions</h3>
-    <ol><li><b>Set your spot.</b> On Beginner, tap <b>Use my location</b>, or tap the map. Everything on that page is for that one spot. To move it later, tap <b>Pick a spot on the map</b>.</li>
+    <ol><li><b>Set your spot.</b> On Basic, tap <b>Use my location</b>, or tap the map. Everything on that page is for that one spot. To move it later, tap <b>Pick a spot on the map</b>.</li>
       <li><b>Put it on your Home Screen.</b> On iPhone: tap Share, then <b>Add to Home Screen</b>, and open it from the new icon. On Android or a computer, use the Install button.</li>
       <li><b>Turn on alerts.</b> In "Storm alerts on this phone", tap <b>Turn on alerts</b>. Tornado and severe storm warnings always come through. Set quiet hours for everything else.</li>
       <li><b>Read the top card first.</b> Red means act now. Orange means get ready. Everything below it is detail.</li>
@@ -772,7 +772,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
       Advanced ranks targets by chase score (weather only), and the scorecard grades the morning top 5 by that same score. Photo scores live on the Photo page and play no part in grading. Photo scores and supercell photo ratings also weigh the ground within about 6 miles: tree cover, cropland, rangeland, towns and water from Esri's Sentinel-2 10 m land-cover map (made from satellite imagery), and hills from the Copernicus elevation model. Supercells: NEXRAD storm tracking (mesocyclone strength 5+ in a 50+ dBZ core, or a TVS, within 140 mi of the radar); when each one formed is traced back through storm-tracking snapshots from the last hour. Storm reports are NWS Local Storm Reports; ✓ marks reports from trained spotters, chasers, emergency managers, police, NWS staff and weather stations. Data: SPC, NWS through Iowa Environmental Mesonet, Open-Meteo (HRRR); town names from the US-Cities-Database (MIT).
     </details>
     <button type="button" id="fbBtn" class="pro-only">Send feedback<small>Tell me what's broken, confusing or missing. Please help me make this better.</small></button>
-    <button type="button" class="modeSw pro-only" data-go="home">Switch to Beginner mode<small>Plain-language storm info for your home</small></button>
+    <button type="button" class="modeSw pro-only" data-go="home">Switch to Basic mode<small>Plain-language storm info for your home</small></button>
   </aside>
 </div>
 
@@ -3437,7 +3437,7 @@ async function checkAlertServer(){
 }
 async function alertsOn(){
   const perm = Notification.requestPermission(); // first, while the tap still counts (iPhone needs that)
-  if(!homeLoc){ alertMsg = "Set your spot first (Use my location, or tap the map on the Beginner page)."; return renderAlerts(); }
+  if(!homeLoc){ alertMsg = "Set your spot first (Use my location, or tap the map on the Basic page)."; return renderAlerts(); }
   alertMsg = "Turning on…"; renderAlerts(true);
   try {
     if(await perm !== "granted"){ alertMsg = "Notifications weren't allowed."; return renderAlerts(); }
