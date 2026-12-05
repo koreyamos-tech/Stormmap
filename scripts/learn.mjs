@@ -79,6 +79,25 @@ export function fitTor(sc) {
   const mul = clamp((Hh + 3) / (E + 3), 0.6, 1.6);
   return { n: picks.length, expected: +E.toFixed(2), hits: Hh, mul: +mul.toFixed(3), active: picks.length >= 30 && Math.abs(mul - 1) >= 0.05, need: 30 };
 }
+// Target timing: how far the morning board's peak hour was from when the nearest tornado (or, on a day with none, the
+// nearest severe report) really happened, for picks that had one within 50 mi. Learned as one shift in hours, pulled toward
+// zero until there is evidence, rounded to whole hours, capped at 3, and switched on only if it would have put the peak closer on storm days
+// held back one at a time. Measured from the raw model hour (time0), so the shift never feeds on itself.
+export function fitTiming(sc, wasActive = false) {
+  const med = a => { const x = [...a].sort((p, q) => p - q), n = x.length; return n ? (n % 2 ? x[(n - 1) / 2] : (x[n / 2 - 1] + x[n / 2]) / 2) : 0; };
+  const byDay = Object.entries(sc?.days || {}).filter(([, d]) => d.verifiedAt && d.d1?.top?.length && d.reports?.severe).map(([key, d]) => {
+    const anyTor = (d.reports?.tornado || 0) > 0;
+    return { key, off: d.d1.top.map(p => { const h = p.hit; if (!h) return null; const mi = anyTor ? h.nearTorMi : h.nearSevMi, t = anyTor ? h.nearTorT : h.nearSevT, t0 = Date.parse(p.time0 || p.time);
+      if (mi == null || mi > 50 || !t || !isFinite(t0)) return null; return clamp((t - t0) / 3600e3, -8, 8); }).filter(x => x != null) }; }).filter(d => d.off.length);
+  const shiftOf = days => { const all = days.flatMap(d => d.off), n = all.length; return Math.round(clamp(med(all) * n / (n + 8), -3, 3)) || 0; }; // whole hours, like the model's own
+  const all = byDay.flatMap(d => d.off), shift = shiftOf(byDay);
+  let errNo = 0, errSh = 0;
+  for (const d of byDay) { const s = shiftOf(byDay.filter(x => x !== d)); for (const o of d.off) { errNo += Math.abs(o); errSh += Math.abs(o - s); } }
+  const need = { days: 4, n: 10 }, enough = byDay.length >= need.days && all.length >= need.n;
+  const gain = errNo ? (errNo - errSh) / errNo : 0; // share of the hours-off removed on held-back days
+  return { n: all.length, days: byDay.length, need, shift, gain: +gain.toFixed(3), mae: all.length ? +(errNo / all.length).toFixed(2) : null,
+    active: enough && shift !== 0 && gain > (wasActive ? 0 : 0.05) };
+}
 export function fitCouplet(cp) {
   const tr = (cp?.tracks || []).filter(t => t.v === 2 && t.final && typeof t.hit === "boolean"), M = 25; // only couplets scored with the current (tempered) formula
   const EDG = [0.03, 0.08, 0.15, 0.25, 0.33, 0.5, 0.7, 1.01];
@@ -189,7 +208,7 @@ export function fitBySpeed(done, CUT = 0.9, wasOn = false) {
 }
 const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
-  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer) };
+  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer), timing: fitTiming(read("data/scorecard.json"), !!read("data/learn.json")?.timing?.active) };
   const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive2.n >= out.timer.arrive2.need ? out.timer.arrive2 : out.timer.arrive, p = out.timer.pass;
   if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
     N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
@@ -226,6 +245,10 @@ export function updateLearn({ now = Date.now() } = {}) {
       : `Reports from people: none yet. Tapping "Rain started", "Wind hit" or "Heavy rain" when a storm reaches you gives the app arrival times exact to the minute.`); }
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
+  const tg = out.timing;
+  N.push(tg.active ? `Target timing: the morning board's peak hour has been ${tg.shift > 0 ? "early" : "late"}, so it is now set ${Math.abs(tg.shift)} h ${tg.shift > 0 ? "later" : "earlier"} (${tg.n} picks over ${tg.days} storm days; on days held back for testing this cut the hours off by ${Math.round(tg.gain * 100)}%).`
+    : tg.days >= tg.need.days && tg.n >= tg.need.n ? `Target timing: ${tg.n} picks checked over ${tg.days} storm days; shifting the peak hour didn't help on days held back for testing, so it is unchanged.`
+    : `Target timing: collecting (${tg.days} of ${tg.need.days} storm days, ${tg.n} of ${tg.need.n} picks with a report within 50 mi).`);
   out.notes = N;
   writeFileSync("data/learn.json", JSON.stringify(out));
   return out;

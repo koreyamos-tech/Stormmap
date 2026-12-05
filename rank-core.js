@@ -571,6 +571,10 @@
 
   // Chase = HRRR/SPC base blended with live radar (radar counts more as the peak gets closer). Overall = 65% chase + 35% photo.
   function finalize(p, now = Date.now()) {
+    // Learned peak-hour shift (scripts/learn.mjs, fitTiming): always applied to the model's own hour (time0), so it never stacks.
+    p.time0 ??= p.time instanceof Date ? p.time.toISOString() : p.time;
+    const sh = LEARN && LEARN.timing && LEARN.timing.active ? LEARN.timing.shift : 0, t1 = new Date(Date.parse(p.time0) + sh * 3600e3);
+    p.time = p.time instanceof Date ? t1 : t1.toISOString(); p.timeShift = sh;
     const base = p.base ?? p.score, hrs = Math.max(0, (new Date(p.time).getTime() - now) / 3600000);
     let chase = base, w = 0;
     if (p.radar) {
