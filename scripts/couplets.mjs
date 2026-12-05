@@ -7,7 +7,7 @@
 // within 10 miles of the storm's projected position, from 15 minutes before the first sighting to 45 minutes after the last.
 // Re-checked a day later to catch late reports, then final. The summary groups tracks by the chance we gave, so the app can
 // show "when we said ~30%, a tornado followed X% of the time".
-import { crowdNear } from "./spotters.mjs";
+import { crowdNear, CROWD_MIN } from "./spotters.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const FILE = "data/couplets.json";
@@ -90,7 +90,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
         const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
         const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}),
-          ...(spotters ? { sn: crowdNear(spotters, f.lat, f.lon, RankCore.kmBetween) } : {}) }; // spotters/chasers within 10 and 25 mi (counts only; logged, not used yet)
+          ...(() => { const sn = crowdNear(spotters, f.lat, f.lon, RankCore.kmBetween); return sn ? { sn } : {}; })() }; // spotters/chasers closing in on this storm, and all within 25 mi (counts only; logged, not used yet)
         // Join to an open track whose projected position is within 15 km and last seen in the past 40 minutes.
         let best = null, bd = 15;
         for (const tr of sc.tracks) {
@@ -154,10 +154,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     buckets: BUCKETS.map(([lo, hi, label]) => { const g = done.filter(tr => tr.pmax > lo && tr.pmax < hi);
       return { label, n: g.length, hits: g.filter(tr => tr.hit).length, avgP: g.length ? +(g.reduce((s, tr) => s + tr.pmax, 0) / g.length).toFixed(3) : null }; })
   };
-  // Crowd check (logging only): of the checked rotation finds that had spotter counts, how often a tornado followed when
-  // 3+ spotters or chasers were within 10 mi, versus when fewer were. This is the evidence for switching the signal on later.
-  const withSn = sc.tracks.filter(tr => tr.checked && tr.sn), crowd = withSn.filter(tr => tr.sn[0] >= 3), quiet = withSn.filter(tr => tr.sn[0] < 3);
-  sc.summary.crowd = { min: 3, crowd: { n: crowd.length, hits: crowd.filter(tr => tr.hit).length }, quiet: { n: quiet.length, hits: quiet.filter(tr => tr.hit).length } };
+  // Crowd check (logging only): of the checked rotation finds that had spotter counts, how often a tornado followed when a
+  // large group (CROWD_MIN+) was closing in on the storm, versus when not. This is the evidence for switching the signal on later.
+  const withSn = sc.tracks.filter(tr => tr.checked && tr.sn), crowd = withSn.filter(tr => tr.sn[0] >= CROWD_MIN), quiet = withSn.filter(tr => tr.sn[0] < CROWD_MIN);
+  sc.summary.crowd = { min: CROWD_MIN, crowd: { n: crowd.length, hits: crowd.filter(tr => tr.hit).length }, quiet: { n: quiet.length, hits: quiet.filter(tr => tr.hit).length } };
   // Keep the file small: drop path detail from final tracks older than 30 days.
   for (const tr of sc.tracks) if (tr.final && now - Date.parse(tr.last) > 30 * 24 * H && tr.path.length > 1) tr.path = [tr.path.reduce((a, b) => b.p > a.p ? b : a)];
   sc.recent = sc.tracks.slice(-15).reverse().map(({ path, ...tr }) => ({ ...tr, lat: path[0].lat, lon: path[0].lon, sightings: path.length,
