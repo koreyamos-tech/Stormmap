@@ -16,6 +16,17 @@ const ScanCore = createRequire(import.meta.url)("../scan-core.js"); // the timer
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const sig = z => 1 / (1 + Math.exp(-z));
+// Make a list of bins non-decreasing in .cal by merging neighbours that are out of order into one weighted block (the
+// standard pool-adjacent-violators method). Each bin is visited once and blocks only ever merge, so it always finishes.
+// (The earlier hand-rolled version could bounce between two neighbours forever; on Dec 5, 2026 it froze the whole
+// background job at 7:01 AM and held up the morning report.)
+function pav(bins) {
+  const st = [];
+  for (const b of bins) { st.push({ cal: b.cal, wt: b.wt, items: [b] });
+    while (st.length > 1 && st[st.length - 2].cal > st[st.length - 1].cal) { const y = st.pop(), x = st.pop(); st.push({ cal: (x.cal * x.wt + y.cal * y.wt) / (x.wt + y.wt), wt: x.wt + y.wt, items: [...x.items, ...y.items] }); } }
+  for (const blk of st) for (const b of blk.items) { b.cal = blk.cal; if (blk.items.length > 1) b.pool = true; }
+  return bins;
+}
 const FEATS = [["cat", "SPC risk level"], ["tp", "SPC tornado area"], ["env", "HRRR storm environment"], ["lsh", "low-level wind shear"], ["dsh", "deep wind shear"], ["cape", "instability (CAPE)"], ["watch", "tornado watch in effect"]];
 const CAT = { 2: 0.5, 3: 2, 4: 4, 5: 6, 6: 8, 8: 10 };
 const rowX = r => ({ cat: CAT[r[2]] || 0, tp: r[3], env: r[5], lsh: r[8], dsh: r[7], cape: Math.min(r[6], 4000), watch: r[11], score: r[12] });
@@ -75,8 +86,7 @@ export function fitCouplet(cp) {
     const avg = g.reduce((s, t) => s + (t.rawMax ?? t.pmax), 0) / g.length, hits = g.filter(t => t.hit).length;
     bins.push({ lo: EDG[i], hi: Math.min(1, EDG[i + 1]), n: g.length, hits, avg, cal: clamp((hits + M * avg) / (g.length + M), avg * 0.5, Math.min(0.9, avg * 1.5)), wt: g.length + M }); }
   // a higher raw chance must never map to a lower corrected chance: pool neighbours that disagree
-  for (let i = 0; i + 1 < bins.length;) { if (bins[i].cal > bins[i + 1].cal) { const a = bins[i], b = bins[i + 1], wt = a.wt + b.wt, cal = (a.cal * a.wt + b.cal * b.wt) / wt; a.cal = b.cal = cal; a.pool = b.pool = true; if (i > 0) i--; else i++; } else i++; }
-  for (let i = 1; i < bins.length; i++) if (bins[i].cal < bins[i - 1].cal) bins[i].cal = bins[i - 1].cal;
+  pav(bins);
   const map = [[0, 0], ...bins.map(b => [+b.avg.toFixed(3), +b.cal.toFixed(3)])];
   const last = map[map.length - 1]; if (last[0] < 0.9) map.push([0.9, +clamp(0.9 * (last[0] ? last[1] / last[0] : 1), last[1], 0.9).toFixed(3)]);
   return { n: tr.length, hits: tr.filter(t => t.hit).length, need: 40, map, bins: bins.map(b => ({ label: `${Math.round(b.lo * 100)}–${Math.round(b.hi * 100)}%`, n: b.n, hits: b.hits, said: +b.avg.toFixed(3), now: +b.cal.toFixed(3) })),
@@ -148,8 +158,7 @@ export function fitConf(done, wasOn = false) {
   const build = xs => { let bins = [];
     for (let i = 0; i + 1 < EDG.length; i++) { const g = xs.filter(r => r.x >= EDG[i] && r.x < EDG[i + 1]); if (!g.length) continue;
       const avg = g.reduce((t, r) => t + r.x, 0) / g.length, hits = g.reduce((t, r) => t + r.y, 0); bins.push({ n: g.length, hits, avg, cal: (hits + M * avg) / (g.length + M), wt: g.length + M }); }
-    for (let i = 0; i + 1 < bins.length;) { if (bins[i].cal > bins[i + 1].cal) { const a = bins[i], b = bins[i + 1], wt = a.wt + b.wt, cal = (a.cal * a.wt + b.cal * b.wt) / wt; a.cal = b.cal = cal; if (i > 0) i--; else i++; } else i++; }
-    for (let i = 1; i < bins.length; i++) if (bins[i].cal < bins[i - 1].cal) bins[i].cal = bins[i - 1].cal;
+    pav(bins);
     return bins; };
   const at = (map, x) => { if (!map.length) return x; if (x <= map[0][0]) return map[0][1]; for (let i = 1; i < map.length; i++) if (x <= map[i][0]) { const [x0, y0] = map[i - 1], [x1, y1] = map[i]; return x1 > x0 ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1; } return map[map.length - 1][1]; };
   const toMap = bins => bins.map(b => [+b.avg.toFixed(3), +clamp(b.cal, 0.1, 0.97).toFixed(3)]);
@@ -207,6 +216,14 @@ export function updateLearn({ now = Date.now() } = {}) {
   const wn = out.timer.window; // only low-confidence calls are shown as a window
   if (wn) N.push(wn.low.active ? `Arrival windows: low-confidence calls are shown as a window, not a single minute. From ${wn.low.n} graded low-confidence timers, those storms have come anywhere from ${Math.round(wn.low.r[0] * 100)}% to ${Math.round(wn.low.r[1] * 100)}% of the countdown, so that is the window shown.`
     : `Arrival windows: low-confidence calls are shown as a window. Its width is a starting guess until 12 of those timers are graded (${wn.low.n} so far).`);
+  const ar = read("data/arrivals.json");
+  // How far ahead of the rain the wind arrives: from people's "Wind hit" taps once there are 8 that can be compared, else a starting guess.
+  { const w = ar?.by?.wind, ok = w && w.compared >= 8 && w.medianMin != null; out.timer.windLead = { min: ok ? +clamp(-w.medianMin, 0, 15).toFixed(1) : 4, n: w?.compared || 0, need: 8, active: !!ok };
+    N.push(ok ? `Wind before rain: from ${w.compared} "Wind hit" taps, the wind has been arriving about ${out.timer.windLead.min} min ahead of the heavy rain, so countdowns end that much earlier.`
+      : `Wind before rain: countdowns now end when the wind should hit, set 4 minutes ahead of the heavy rain as a starting guess. It becomes a measured number after 8 "Wind hit" taps (${w?.compared || 0} so far).`); }
+  if (ar) { const parts = [["rain", "first rain"], ["wind", "the wind"], ["core", "the heavy rain"]].filter(([k]) => ar.by?.[k]?.compared >= 3).map(([k, nm]) => `${nm} came ${Math.abs(ar.by[k].medianMin) < 1 ? "right at" : `${Math.abs(ar.by[k].medianMin)} min ${ar.by[k].medianMin < 0 ? "before" : "after"}`} the time shown (${ar.by[k].compared} reports)`);
+    N.push(ar.n ? `Reports from people: ${ar.n} "it just started here" or "it missed me" taps in the last 30 days${ar.missed ? `, ${ar.missed} of them misses` : ""}.${parts.length ? ` Typically ${parts.join("; ")}.` : " Not enough yet to compare with the timers."}`
+      : `Reports from people: none yet. Tapping "Rain started", "Wind hit" or "Heavy rain" when a storm reaches you gives the app arrival times exact to the minute.`); }
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
   out.notes = N;

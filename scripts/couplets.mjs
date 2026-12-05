@@ -62,7 +62,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       // The warning polygons themselves: rotation found inside one is corroborated by the forecaster who issued it.
       warns = (sbw.features || []).filter(f => f.geometry && f.properties?.significance === "W" && (f.properties.phenomena === "TO" || (f.properties.phenomena === "SV" && /POSSIBLE/i.test(f.properties.tornadotag || "")))).map(f => ({ kind: f.properties.phenomena === "TO" ? "tor" : "svr", geom: f.geometry })); } catch (e) { console.log(`[couplets] warnings unavailable: ${e.message}`); }
     // Warned radars first, then the busiest radars; the busiest list still gets at least 4 places on a big warning day.
-    const busy = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id));
+    // Lower 48 only: the network list also has radars in Alaska, Hawaii, Guam and Puerto Rico, which the app doesn't cover
+    // (their finds were being logged with nonsense place names thousands of miles from the nearest town).
+    const lower48 = id => { const r = sites.get(id); return r && r.lat > 24 && r.lat < 50 && r.lon > -125 && r.lon < -66; };
+    const busy = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id) && lower48(id));
     const radars = [...warned, ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length))].map(id => sites.get(id)).filter(Boolean);
     const f16 = d => d.toISOString().slice(0, 16) + "Z";
     let found = 0;
