@@ -159,13 +159,15 @@ function dayReport(sc, cp, RankCore) {
 }
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
-//  - Targets (50): did a tornado (or at least severe weather) happen within 25 mi of the morning #1 / top 5?
+//  - Targets (40): credit when a tornado (or at least severe weather) happened near the morning #1 / top 5; a quiet target costs nothing.
 //  - Couplet honesty (25): Brier score of that day's couplet chances vs. what happened (0.25 = no better than a coin flip).
 //  - Tornadoes caught (25): share of the day's reported tornadoes that had a flagged couplet within 10 mi in the hour before.
 // A 85+, B 70+, C 55+, D 40+, F below.
 // How close is close. Each graded item scores from -1 (a clear miss) to +1 (spot on); a miss takes points away.
-const destScore = mi => mi == null ? -1 : mi <= 10 ? 1 : mi <= 25 ? 0.6 : mi <= 50 ? 0.2 : mi <= 100 ? -0.4 : -1;
-const destWord = mi => mi == null ? "miss" : mi <= 10 ? "spot on" : mi <= 25 ? "close" : mi <= 50 ? "near miss" : "miss";
+// A target is a chance, not a promise: a pick with no tornado nearby scores 0 (it costs nothing), and one that verifies earns credit,
+// a little more the rarer a tornado was for a random spot in the same risk area.
+const destScore = mi => mi == null ? 0 : mi <= 10 ? 1 : mi <= 25 ? 0.6 : mi <= 50 ? 0.2 : 0;
+const destWord = mi => mi == null ? "quiet" : mi <= 10 ? "spot on" : mi <= 25 ? "close" : mi <= 50 ? "near" : "quiet";
 const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0 : h <= 5 ? -0.5 : -1;
 const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
 const timerScore = m => m == null ? -1 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
@@ -179,11 +181,14 @@ function reportCard(key, day, cp, RankCore) {
     if (anySev) {
       // Destination: distance from each pick to the nearest tornado (or, on a day with no tornadoes, the nearest severe report).
       const dist = p => anyTor ? p.hit.nearTorMi : p.hit.nearSevMi, best = picks.reduce((a, p) => destScore(dist(p)) > destScore(dist(a)) ? p : a, picks[0]), avg = 0.6 * destScore(dist(top)) + 0.4 * destScore(dist(best)); // 60% the #1 pick, 40% the best of the top 5
+      const rare = t.baseline?.tor != null ? Math.min(1.25, 1 + 0.25 * (1 - t.baseline.tor)) : 1; // up to 25% more credit when a random spot had little chance
       for (const p of picks) { p.dest = { mi: dist(p), score: destScore(dist(p)), word: destWord(dist(p)), of: anyTor ? "tornado" : "severe report" }; }
-      part("Destination", avg, 40);
-      lines.push(`Destination (${pp()}): #1 ${top.place} was ${dist(top) == null ? "nowhere near any report" : `${dist(top)} mi from the nearest ${anyTor ? "tornado" : "severe report"}`} (${destWord(dist(top))}, ${signed(destScore(dist(top)))}). ` +
-        `Top 5: ${picks.map(p => `#${p.rank} ${p.dest.mi == null ? "none" : p.dest.mi + " mi"}`).join(", ")}. Within 10 mi is spot on (+1), 25 mi close (+0.6), 50 mi a near miss (+0.2), farther is a miss (down to −1). The #1 pick is 60% of this part and the best of the top 5 is 40%${best !== top && destScore(dist(best)) > destScore(dist(top)) ? ` (best was #${best.rank}, ${destWord(dist(best))})` : ""}.` +
-        (t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a tornado within 25 mi.` : ""));
+      const where = `#1 ${top.place} was ${dist(top) == null ? "nowhere near any report" : `${dist(top)} mi from the nearest ${anyTor ? "tornado" : "severe report"}`} (${destWord(dist(top))}, ${signed(destScore(dist(top)))}). ` +
+        `Top 5: ${picks.map(p => `#${p.rank} ${p.dest.mi == null ? "none" : p.dest.mi + " mi"}`).join(", ")}.`, base = t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a tornado within 25 mi.` : "";
+      if (avg > 0) { // only counts toward the grade when a pick verified, so a quiet target never pulls the day down
+        part("Destination", Math.min(1, avg * rare), 40);
+        lines.push(`Destination (${pp()}): ${where} Within 10 mi is spot on (+1), 25 mi close (+0.6), 50 mi near (+0.2); a pick with nothing nearby scores 0, since a target is a chance, not a promise. The #1 pick is 60% of this part and the best of the top 5 is 40%${best !== top && destScore(dist(best)) > destScore(dist(top)) ? ` (best was #${best.rank}, ${destWord(dist(best))})` : ""}.${base}`);
+      } else lines.push(`Destination (not graded): ${where} No ${anyTor ? "tornado" : "severe report"} came within 50 mi of a top-5 pick. That isn't held against the board: a target is a chance, not a promise.${base}`);
       // Timing: for picks that had an event within 50 mi, how far the predicted peak hour was from when it happened.
       const timed = picks.map((p, i) => { const mi = dist(p), tt = anyTor ? p.hit.nearTorT : p.hit.nearSevT; if (mi == null || mi > 50 || !tt || !p.time) return null; const h = Math.abs(tt - Date.parse(p.time)) / 3600e3; p.timing = { hours: +h.toFixed(1), score: timeScore(h) }; return { p, w: W[i], h, mi }; }).filter(Boolean);
       if (timed.length) { const lead = timed.find(x => x.p === top) || timed.reduce((a, x) => x.mi < a.mi ? x : a); // judged on #1 when it had an event nearby, otherwise on the pick that was closest
@@ -219,6 +224,6 @@ function reportCard(key, day, cp, RankCore) {
   const score = Math.max(0, Math.round(100 * parts.reduce((s2, p) => s2 + p.pts, 0) / parts.reduce((s2, p) => s2 + p.max, 0)));
   const grade = score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F";
   const sum = parts.reduce((s2, q) => s2 + q.pts, 0), mx = parts.reduce((s2, q) => s2 + q.max, 0), helped = parts.filter(q => q.pts > 0).reduce((s2, q) => s2 + q.pts, 0), hurt = parts.filter(q => q.pts < 0).reduce((s2, q) => s2 + q.pts, 0);
-  lines.push(`Total: +${helped} earned${hurt ? `, −${Math.abs(hurt)} lost to misses` : ""} = ${sum} of ${mx} possible points, which is ${score} out of 100 (grade ${grade}).`);
+  lines.push(`Total: +${helped} earned${hurt ? `, −${Math.abs(hurt)} lost` : ""} = ${sum} of ${mx} possible points, which is ${score} out of 100 (grade ${grade}).`);
   return { grade, score, parts, lines, top: top ? top.place : null };
 }
