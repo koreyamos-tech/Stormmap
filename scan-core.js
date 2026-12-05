@@ -166,6 +166,9 @@
       if (res.clear) res.clear.at = onlyOver ? res.over.leave : now + (res.clear.at - now) * f;
       res.learned = { f, g };
     }
+    // What people feel first is the wind: the gust front runs ahead of the heavy rain. Radar can't see it, so it is placed a few
+    // minutes ahead of the rain edge: a starting guess of 4, replaced by what people's "Wind hit" taps show (scripts/learn.mjs).
+    if (res.next) { const WL = LEARN && LEARN.timer && LEARN.timer.windLead, lead = WL && WL.active ? WL.min : 4; res.next.windLead = lead; res.next.wind = Math.max(now, res.next.arrive - lead * 60e3); }
     return res;
   }
 
