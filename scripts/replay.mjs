@@ -1,6 +1,6 @@
 // Replay: run the rotation (couplet) scan over a past stretch of one radar, to find out why a tornado was or wasn't flagged.
 // Started by hand from the "Rank targets" workflow with a replay request in the form
-//   SITE START END [lat,lon;lat,lon;...]      e.g.  DGX 2026-12-04T15:50Z 2026-12-04T16:25Z 32.20,-89.84;32.22,-89.77
+//   SITE START END [lat,lon;lat,lon;...] [plain] [any]      e.g.  DGX 2026-12-04T15:50Z 2026-12-04T16:25Z 32.20,-89.84;32.22,-89.77
 // It changes nothing: it only prints what the scan saw on each radar picture, and what the velocity data looked like near each
 // listed point (the places tornadoes were reported).
 import { createRequire } from "node:module";
@@ -22,9 +22,20 @@ const f16 = t => new Date(t).toISOString().slice(0, 16) + "Z";
 const scans = ((await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${siteId}&product=N0S&start=${f16(Date.parse(start))}&end=${f16(Date.parse(end))}`)).scans || []).map(x => x.ts);
 console.log(`K${siteId} at ${site.lat.toFixed(2)},${site.lon.toFixed(2)}: ${scans.length} velocity pictures between ${start} and ${end}`);
 for (const p of pts) console.log(`  point ${p.join(",")} is ${RankCore.kmBetween([site.lat, site.lon], p).toFixed(0)} km from the radar`);
-let torn = null; try { torn = await getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson"); } catch { }
-const envTp = (lat, lon) => RankCore.torProbAt(torn, lat, lon);
-for (const p of pts) { let tp = null; try { tp = envTp(p[0], p[1]); } catch { } console.log(`  SPC tornado chance at ${p.join(",")} (today's outlook, may differ from that morning's): ${tp}`); }
+// The SPC Day 1 tornado outlook that was in force at each radar picture, from SPC's archive (issued 0100, 0600, 1300, 1630
+// and 2000 UTC), so the scan is judged on what it really knew then, not today's outlook. Falls back to today's, and says so.
+const ISSUES = ["2000", "1630", "1300", "0600", "0100"], outCache = new Map();
+async function outlookAt(ts) {
+  const t = Date.parse(ts);
+  for (const back of [0, 1]) { const d = new Date(t - back * 864e5), ymd = d.toISOString().slice(0, 10).replace(/-/g, "");
+    for (const hm of ISSUES) { const at = Date.parse(`${d.toISOString().slice(0, 10)}T${hm.slice(0, 2)}:${hm.slice(2)}:00Z`); if (at > t) continue;
+      const key = `${ymd}_${hm}`; if (!outCache.has(key)) { let g = null; try { g = await getJSON(`https://www.spc.noaa.gov/products/outlook/archive/${ymd.slice(0, 4)}/day1otlk_${key}_torn.nolyr.geojson`); } catch { } outCache.set(key, g); }
+      if (outCache.get(key)) return { torn: outCache.get(key), label: `${key.replace("_", " ")}Z outlook` }; } }
+  let g = null; try { g = await getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson"); } catch { }
+  return { torn: g, label: "TODAY's outlook (archive not found; may differ from that day's)" };
+}
+const first = await outlookAt(scans[0] || start);
+for (const p of pts) { let tp = null; try { tp = RankCore.torProbAt(first.torn, p[0], p[1]); } catch { } console.log(`  SPC tornado chance at ${p.join(",")} (${first.label}): ${tp}`); }
 
 const tileCache = new Map();
 const getTile = async url => { if (tileCache.has(url)) return tileCache.get(url); let v = null; try { const { W, H, rgba } = await RankCore.pngRGBA(await fetchBytes(url), io); v = RankCore.velFromRGBA(rgba, W * H); } catch { } tileCache.set(url, v); return v; };
@@ -50,11 +61,12 @@ for (const ts of scans) {
   let warns = [], warnNote = "warnings: archive not available";
   try { const sb = await getJSON(`https://mesonet.agron.iastate.edu/geojson/sbw.geojson?ts=${ts.slice(0, 16)}Z`); warns = (sb.features || []).filter(f => f.properties?.significance === "W" && (f.properties.phenomena === "TO" || (f.properties.phenomena === "SV" && /POSSIBLE/i.test(f.properties.tornadotag || "")))).map(f => ({ kind: f.properties.phenomena === "TO" ? "tor" : "svr", geom: f.geometry }));
     warnNote = `warnings in force: ${warns.filter(w => w.kind === "tor").length} tornado, ${warns.filter(w => w.kind === "svr").length} severe with tornado possible; points inside one: ${pts.map(p => (warns.find(w => { try { return RankCore.inGeom(p[1], p[0], w.geom); } catch { return false; } }) || {}).kind || "none").join("/")}`; } catch (e) { warnNote += ` (${e.message})`; }
-  console.log(`   ${ts} ${warnNote}`);
+  const out = await outlookAt(ts), envTp = (lat, lon) => RankCore.torProbAt(out.torn, lat, lon);
+  console.log(`   ${ts} ${warnNote}; SPC: ${out.label}`);
   let keep = []; try { keep = await RankCore.scanCouplets({ site, ts, getTile, cellsAll, envTp, warns, embedded: EMB }); } catch (e) { console.log(`${ts} scan failed: ${e.message}`); continue; }
   const kinds = {}; for (const f of keep) kinds[f.kind] = (kinds[f.kind] || 0) + 1;
   console.log(`\n== ${ts}  ${cellNote}\n   scan kept ${keep.length}: ${JSON.stringify(kinds)}`);
   for (const f of keep.filter(f => f.kind === "cyclonic").slice(0, 12)) { const d = pts.map(p => RankCore.kmBetween([f.lat, f.lon], p).toFixed(0)).join("/");
-    console.log(`   ${f.emb ? "IN-LINE " : ""}cyclonic${f.warn ? ` [${f.warn} warning]` : ""} at ${f.lat?.toFixed(3)},${f.lon?.toFixed(3)} vrot ${Math.round(f.vrot)} kt, ${f.dist?.toFixed(1)} km across, ${Math.round(f.r ?? 0)} km from radar; research ${(f.research ?? 0).toFixed(2)} -> after cuts ${(f.raw ?? 0).toFixed(3)} -> shown ${(f.p ?? 0).toFixed(3)}${pts.length ? `; km to points ${d}` : ""}${f.lowered?.length ? `; cut because: ${f.lowered.join("; ")}` : ""}`); }
+    console.log(`   ${f.emb ? "IN-LINE " : ""}cyclonic${f.warn ? ` [${f.warn} warning]` : ""} at ${f.lat?.toFixed(3)},${f.lon?.toFixed(3)} vrot ${Math.round(f.vrot)} kt, ${f.dist?.toFixed(1)} km across, ${Math.round(f.r ?? 0)} km from radar; research ${(f.research ?? 0).toFixed(2)} -> after cuts ${(f.raw ?? 0).toFixed(3)} -> shown ${(f.p ?? 0).toFixed(3)}${(f.p ?? 0) > 0.15 || f.warn ? " [FLAG: the app would flag this]" : " [not a flag]"}${pts.length ? `; km to points ${d}` : ""}${f.lowered?.length ? `; cut because: ${f.lowered.join("; ")}` : ""}`); }
   for (const p of pts) console.log(`   near ${p.join(",")}: ${await near(ts, p)}`);
 }
