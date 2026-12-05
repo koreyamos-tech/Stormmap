@@ -155,7 +155,7 @@ function dayReport(sc, cp, RankCore) {
     const caught = allFlag.some(tr => near(tr, r, -10 * 60e3, 60 * 60e3)), ahead = allFlag.some(tr => near(tr, r, 60e3, 60 * 60e3));
     const rv = reviews.find(v => RankCore.kmBetween([v.lat, v.lon], [r.lat, r.lon]) <= 3 && (!v.t || Math.abs(Date.parse(v.t) - r.t) <= 15 * 60e3));
     const why = rv ? rv.kind : ahead ? "ahead" : caught ? "touchdown" : (cp?.tracks || []).some(tr => near(tr, r, -10 * 60e3, 60 * 60e3)) ? "weak" : !cp?.watched ? "none" : watchedNear(r) ? "none" : "unwatched";
-    return { ...r, caught, why }; });
+    return { ...r, caught, why, ...(rv?.how ? { how: rv.how } : {}) }; });
   const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => inDay(p.made)), ta = td.filter(p => p.actArrive && !p.gapArrive);
   const timers = { graded: td.filter(p => !p.gapArrive && (p.actArrive || p.status === "noshow")).length, within10: ta.filter(p => Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3).length, noshow: td.filter(p => p.status === "noshow").length };
   const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
