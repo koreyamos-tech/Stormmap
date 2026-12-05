@@ -59,6 +59,7 @@ jobs:
           STORE_DIR: store
           RUN_MINUTES: "55"
           SN_FEED_URL: ${{ secrets.SN_FEED_URL }} # private Spotter Network feed; spotter counts are skipped when unset
+          YT_API_KEY: ${{ secrets.YT_API_KEY }} # YouTube Data API key for live streams under tornado warnings; skipped when unset
         run: |
           git -C store config user.name "stormmap-bot"
           git -C store config user.email "stormmap-bot@users.noreply.github.com"
