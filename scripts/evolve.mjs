@@ -48,10 +48,10 @@ function snapshot(l) {
     couplets: l.couplet?.n ?? 0, rankDays: l.rank?.days ?? 0, torPicks: l.tor?.n ?? 0,
     timers: Math.max(l.timer?.arrive?.n ?? 0, l.timer?.arrive2?.n ?? 0),
     on: { rank: !!l.rank?.active, tor: !!l.tor?.active, couplet: !!l.couplet?.active,
-      timer: !!(l.timer?.arrive?.active || l.timer?.arrive2?.active || l.timer?.pass?.active) },
+      timer: !!(l.timer?.arrive?.active || l.timer?.arrive2?.active || l.timer?.pass?.active), timing: !!l.timing?.active, crowd: !!l.crowd?.active },
   };
 }
-const NAMES = { rank: "target rankings", tor: "tornado odds", couplet: "rotation chances", timer: "storm timers" };
+const NAMES = { rank: "target rankings", tor: "tornado odds", couplet: "rotation chances", timer: "storm timers", timing: "target timing", crowd: "the chaser-crowd hint" };
 
 export function updateEvolve({ now = Date.now() } = {}) {
   const ev = read(FILE) || { days: [] };

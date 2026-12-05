@@ -101,7 +101,12 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
         const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
         const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}), ...(crowdOnly.includes(site.id) ? { cue: 1 } : {}), // found on a radar the crowd cue added
-          ...(() => { const sn = crowdNear(spotters, f.lat, f.lon, RankCore.kmBetween); return sn ? { sn } : {}; })() }; // spotters/chasers closing in on this storm, and all within 25 mi (counts only; logged, not used yet)
+          ...(() => { const sn = crowdNear(spotters, f.lat, f.lon, RankCore.kmBetween); return sn ? { sn } : {}; })() }; // spotters/chasers closing in on this storm, and all within 25 mi (counts only)
+        // Chaser-crowd hint: once verified storms show that rotation with a large group closing in produces tornadoes more
+        // (or less) often than its chance said, that learned factor is applied here (scripts/learn.mjs, fitCrowd). Off until then.
+        // p0 keeps the chance before the hint, so the app always learns from the radar-only number and never from its own boost.
+        { const cw = RankCore.getLearn()?.crowd; det.p0 = det.p;
+          if (cw?.active && det.sn && det.sn[0] >= CROWD_MIN) { const o = det.p / (1 - det.p) * cw.mul; det.p = +Math.min(0.9, o / (1 + o)).toFixed(3); det.crowd = 1; } }
         // Join to an open track whose projected position is within 15 km and last seen in the past 40 minutes.
         let best = null, bd = 15;
         for (const tr of sc.tracks) {
@@ -118,9 +123,10 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
           if (det.raw > (best.rawMax ?? 0)) best.rawMax = det.raw;
           if (det.res > (best.resMax ?? 0)) best.resMax = det.res;
           if (det.sn) best.sn = [Math.max(det.sn[0], best.sn?.[0] ?? 0), Math.max(det.sn[1], best.sn?.[1] ?? 0)];
+          if (det.p0 > (best.p0Max ?? 0)) best.p0Max = det.p0;
         } else {
           const pl = RankCore.describePlace(towns, det.lat, det.lon);
-          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, resMax: det.res, v: 2, vrotMax: det.vrot, mv, path: [det], ...(det.warn ? { warn: det.warn } : {}), ...(det.sn ? { sn: det.sn } : {}) }); // v 2: chances tempered by environment and storm-tracking corroboration
+          sc.tracks.push({ id: `${site.id}-${t}`, first: det.t, last: det.t, place: pl.place, county: pl.county, pmax: det.p, rawMax: det.raw, resMax: det.res, v: 2, vrotMax: det.vrot, mv, path: [det], ...(det.warn ? { warn: det.warn } : {}), ...(det.sn ? { sn: det.sn } : {}), p0Max: det.p0 }); // v 2: chances tempered by environment and storm-tracking corroboration
         }
       }
     }

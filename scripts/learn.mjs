@@ -98,6 +98,23 @@ export function fitTiming(sc, wasActive = false) {
   return { n: all.length, days: byDay.length, need, shift, gain: +gain.toFixed(3), mae: all.length ? +(errNo / all.length).toFixed(2) : null,
     active: enough && shift !== 0 && gain > (wasActive ? 0 : 0.05) };
 }
+// Chaser-crowd hint: among verified rotation tracks where a large group of spotters and chasers was closing in (sn[0] >= min),
+// did tornadoes follow more or less often than the radar-only chance said? Learned as one odds factor, pulled toward 1 until there
+// is evidence, capped, and switched on only if it would have scored better (log loss) on storm days held back one at a time.
+// Uses p0Max (the chance before any crowd hint), so the hint never feeds on itself. It never touches the target board.
+export function fitCrowd(cp, wasActive = false, min = 5) {
+  const tr = (cp?.tracks || []).filter(t => t.final && typeof t.hit === "boolean" && t.sn), P = t => clamp(t.p0Max ?? t.pmax, 0.01, 0.95);
+  const isC = t => t.sn[0] >= min, crowd = tr.filter(isC);
+  const mulOf = g => { const H = g.filter(t => t.hit).length, E = g.reduce((s, t) => s + P(t), 0); return clamp((H + 2) / (E + 2), 0.6, 3); };
+  const ll = (p, y) => -(y ? Math.log(p) : Math.log(1 - p));
+  const days = [...new Set(crowd.map(t => t.first.slice(0, 10)))];
+  let base = 0, adj = 0;
+  for (const d of days) { const m = mulOf(crowd.filter(t => t.first.slice(0, 10) !== d));
+    for (const t of crowd.filter(t => t.first.slice(0, 10) === d)) { const p = P(t), o = p / (1 - p) * m, q = clamp(o / (1 + o), 0.01, 0.95); base += ll(p, t.hit); adj += ll(q, t.hit); } }
+  const mul = mulOf(crowd), gain = base ? (base - adj) / base : 0, need = { tracks: 20, days: 4 };
+  return { n: tr.length, crowd: crowd.length, days: days.length, hits: crowd.filter(t => t.hit).length, expected: +crowd.reduce((s, t) => s + P(t), 0).toFixed(2), min, need,
+    mul: +mul.toFixed(3), gain: +gain.toFixed(3), active: crowd.length >= need.tracks && days.length >= need.days && Math.abs(mul - 1) >= 0.1 && gain > (wasActive ? 0 : 0.02) };
+}
 export function fitCouplet(cp) {
   const tr = (cp?.tracks || []).filter(t => t.v === 2 && t.final && typeof t.hit === "boolean"), M = 25; // only couplets scored with the current (tempered) formula
   const EDG = [0.03, 0.08, 0.15, 0.25, 0.33, 0.5, 0.7, 1.01];
@@ -208,7 +225,7 @@ export function fitBySpeed(done, CUT = 0.9, wasOn = false) {
 }
 const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
-  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer), timing: fitTiming(read("data/scorecard.json"), !!read("data/learn.json")?.timing?.active) };
+  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer), timing: fitTiming(read("data/scorecard.json"), !!read("data/learn.json")?.timing?.active), crowd: fitCrowd(read("data/couplets.json"), !!read("data/learn.json")?.crowd?.active) };
   const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive2.n >= out.timer.arrive2.need ? out.timer.arrive2 : out.timer.arrive, p = out.timer.pass;
   if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
     N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
@@ -249,6 +266,10 @@ export function updateLearn({ now = Date.now() } = {}) {
   N.push(tg.active ? `Target timing: the morning board's peak hour has been ${tg.shift > 0 ? "early" : "late"}, so it is now set ${Math.abs(tg.shift)} h ${tg.shift > 0 ? "later" : "earlier"} (${tg.n} picks over ${tg.days} storm days; on days held back for testing this cut the hours off by ${Math.round(tg.gain * 100)}%).`
     : tg.days >= tg.need.days && tg.n >= tg.need.n ? `Target timing: ${tg.n} picks checked over ${tg.days} storm days; shifting the peak hour didn't help on days held back for testing, so it is unchanged.`
     : `Target timing: collecting (${tg.days} of ${tg.need.days} storm days, ${tg.n} of ${tg.need.n} picks with a report within 50 mi).`);
+  const cw = out.crowd;
+  N.push(cw.active ? `Chaser crowds: rotation with a large group of chasers closing in has been followed by a tornado ${cw.mul > 1 ? "more" : "less"} often than its chance said, so those chances are now ${cw.mul > 1 ? "raised" : "lowered"} (${cw.crowd} verified storms; it scored better on storm days held back for testing).`
+    : cw.crowd >= cw.need.tracks && cw.days >= cw.need.days ? `Chaser crowds: ${cw.crowd} verified storms with a crowd closing in; adjusting for them didn't help on held-back days, so chances are unchanged.`
+    : `Chaser crowds: collecting (${cw.crowd} of ${cw.need.tracks} verified storms with a crowd closing in, over ${cw.days} of ${cw.need.days} days).`);
   out.notes = N;
   writeFileSync("data/learn.json", JSON.stringify(out));
   return out;
