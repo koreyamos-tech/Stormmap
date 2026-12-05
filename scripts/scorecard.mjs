@@ -164,6 +164,7 @@ function dayReport(sc, cp, RankCore) {
 const destScore = mi => mi == null ? -1 : mi <= 10 ? 1 : mi <= 25 ? 0.6 : mi <= 50 ? 0.2 : mi <= 100 ? -0.4 : -1;
 const destWord = mi => mi == null ? "miss" : mi <= 10 ? "spot on" : mi <= 25 ? "close" : mi <= 50 ? "near miss" : "miss";
 const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0 : h <= 5 ? -0.5 : -1;
+const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
 const timerScore = m => m == null ? -1 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
 function reportCard(key, day, cp, RankCore) {
   const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * 3600e3, parts = [], lines = [];
@@ -190,8 +191,11 @@ function reportCard(key, day, cp, RankCore) {
   // Storm timers made that day: arrival time accuracy. A storm that never arrived is a full miss.
   const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => p.made >= start && p.made < end && !p.gapArrive && (p.actArrive || p.status === "noshow"));
   if (td.length) { const sc = td.map(p => timerScore(p.actArrive ? Math.abs(p.actArrive - p.predArrive) / 60e3 : null)), on = sc.filter(x => x === 1).length, miss = sc.filter(x => x < 0).length;
-    part("Storm timers", sc.reduce((a, b) => a + b, 0) / sc.length, 20);
-    lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1.`); }
+    // Stakes follow the confidence the app stated when it made the call: a high-confidence call counts 1.5 times (right or wrong),
+    // a medium one once, a low one half. Saying "high" and missing costs the most; a hedged call moves the grade the least.
+    const wt = td.map(p => CONF_WT[p.conf] || 1), nc = lv => td.filter(p => p.conf === lv).length;
+    part("Storm timers", sc.reduce((a, b, i) => a + b * wt[i], 0) / wt.reduce((a, b) => a + b, 0), 20);
+    lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. High-confidence calls count 1.5 times, low-confidence calls half (${nc("high")} high, ${nc("medium")} medium, ${nc("low")} low today).`); }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
   if (tracks.length) {
     // A flag that verifies helps a lot (+1). A flag with no tornado costs more the surer the app sounded (a 90% call that busts costs the most).
