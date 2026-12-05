@@ -180,6 +180,8 @@
   }
   // How sure the arrival time is, stated when the prediction is made and graded later (scripts/timers.mjs).
   // p = the chance we expect it to land within 10 minutes. Close, strong, wide storms are easier to time than far, weak, narrow ones.
+  // What the learned confidence looks at, as numbers: [1, lead time (0 at 15 min, +1 per 10 min more, capped), weak core (under 50 dBZ), fast (40+ mph)].
+  function confX(leadMin, maxDbz, kmh) { return [1, Math.max(-1, Math.min(3, (leadMin - 15) / 10)), maxDbz < 50 ? 1 : 0, kmh >= 64 ? 1 : 0]; }
   function confidence(res, now = Date.now()) {
     const n = res && res.next; if (!n) return null;
     const lead = ((res.raw && res.raw.arrive) || n.arrive) - now, min = lead / 60e3, why = []; let p = 0.8;
@@ -189,18 +191,28 @@
     if (res.kmh > 90) { p -= 0.05; why.push("moving very fast"); }
     if (n.stalled) { p -= 0.3; why.push("not closing in right now"); } else if (n.fresh) { p -= 0.1; why.push("it just developed"); } else if (n.obsKmh != null) { p += 0.05; why.push("speed measured on two radar pictures"); }
     p = Math.max(0.3, Math.min(0.95, p));
-    // Re-fit to what graded timers really did (scripts/learn.mjs fitConf): the stated chance becomes the measured one.
-    const C = LEARN && LEARN.timer && LEARN.timer.conf, raw = +p.toFixed(2);
-    if (C && C.active && C.map && C.map.length) { const m = C.map; let q = m[m.length - 1][1];
+    const raw = +p.toFixed(2), T = LEARN && LEARN.timer, M = T && T.conf2 && T.conf2.active ? T.conf2 : null, C = T && T.conf;
+    let cut = [0.55, 0.72], model = false;
+    if (M) {
+      // Learned confidence (scripts/learn.mjs fitConf2): the measured chance that a call like this lands within 10 minutes,
+      // from how far out it is, how strong the core is and how fast the storm is moving. Replaces the rules of thumb above.
+      const x = confX(min, n.maxDbz, res.kmh); let z = 0; for (let i = 0; i < x.length; i++) z += (M.w[i] || 0) * x[i];
+      p = 1 / (1 + Math.exp(-z)); if (n.stalled) p *= 0.5; else if (n.fresh) p *= 0.8;
+      cut = M.levels || [0.65, 0.85]; model = true; why.length = 0;
+      if (min > 26) why.push("still a long way out"); else if (min > 20) why.push("a fair way out"); else why.push("close");
+      if (n.maxDbz < 50) why.push("weak core, could fall apart"); else if (n.maxDbz >= 55) why.push("strong core");
+      if (res.kmh >= 64) why.push("moving fast");
+      if (n.stalled) why.push("not closing in right now"); else if (n.fresh) why.push("it just developed");
+    } else if (C && C.active && C.map && C.map.length) { const m = C.map; let q = m[m.length - 1][1]; // older fallback: the stated chance re-fit to what graded timers did
       if (p <= m[0][0]) q = m[0][1]; else for (let i = 1; i < m.length; i++) if (p <= m[i][0]) { const a = m[i - 1], b = m[i]; q = b[0] > a[0] ? a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]) : b[1]; break; }
       if (q < p - 0.08) why.push("calls like this have missed more than expected"); p = q; }
-    const level = p >= 0.72 ? "high" : p >= 0.55 ? "medium" : "low";
-    // Not high confidence: give a window, earliest to latest likely arrival, learned from how far off calls like this have been.
+    const level = p >= cut[1] ? "high" : p >= cut[0] ? "medium" : "low";
+    // Low confidence only: give a window, earliest to latest likely arrival, learned from how far off calls like this have been.
     let window = null;
-    if (level !== "high" && !n.stalled && n.arrive > now) { const W = LEARN && LEARN.timer && LEARN.timer.window, fr = W && W[level] && W[level].r ? W[level].r : level === "medium" ? [0.6, 1.3] : [0.4, 1.4], left = n.arrive - now;
+    if (level === "low" && !n.stalled && n.arrive > now) { const W = T && T.window, fr = W && W.low && W.low.r ? W.low.r : [0.4, 1.4], left = n.arrive - now;
       let a = now + left * fr[0], b = now + left * fr[1]; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
       window = [Math.round(Math.max(now, a)), Math.round(b)]; }
-    return { p: +p.toFixed(2), raw, level, why, window };
+    return { p: +p.toFixed(2), raw, level, why, window, model };
   }
   // Biggest dangers of one storm, most serious first, as [rank, icon, text].
   // warn: the NWS warning for the spot (its parameters carry hail size, wind gust, tornado tag); ffw: flash flood warning.
@@ -244,5 +256,5 @@
     if (/broadcast|media|social/.test(l)) return { label: s, kind: "media", confirmed: false };
     return { label: s ? (/public/.test(l) ? "Public report" : s) : "Report", kind: "public", confirmed: false };
   }
-  return { setLearn, confidence, firm, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
+  return { setLearn, confidence, confX, firm, TILE, PALETTE, Z, STORM, END, inCoverage, isSupercell, reportSource, chunks, paletteLUT, decodeTile, pixelOf, radarReader, motionAt, scanLine, dangers, hailName, cellNear };
 });

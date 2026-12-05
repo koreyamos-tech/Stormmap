@@ -786,7 +786,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="rank-core.js?v=20261205a"></script>
-<script src="scan-core.js?v=20261205e"></script>
+<script src="scan-core.js?v=20261205f"></script>
 <script>
 {
 // ---------- config ----------
@@ -2486,7 +2486,7 @@ async function loadTimers(){
   if(allT.length > 8) html += `<details class="hm-sx"><summary>Show all ${allT.length} graded timers</summary><div>${allT.slice(8).map(rowT).join("")}</div></details>`;
   el.className = ""; el.innerHTML = html;
   const TH = timerHead(tj);
-  setSum("tscore", TH.n ? `${pc(TH.in5, TH.n)} of timers within 5 min` : `${(tj.open || []).length} storms being watched`);
+  setSum("tscore", TH.n ? `${pc(TH.in10, TH.n)} of timers within 10 min` : `${(tj.open || []).length} storms being watched`);
 }
 // Receipts: "We said 12:57 AM. It arrived 12:59 AM." from the timer grading, with the running accuracy and a shareable image.
 // The app's best recent call next to its worst miss (a storm that never showed counts as a miss).
@@ -2501,9 +2501,9 @@ function bestWorst(){
 // How one timer did, in the same bands the daily report card scores (scripts/scorecard.mjs → timerScore).
 function tVerdict(r){ if(!r.actArrive) return {k: "Miss", pts: -1, cls: "bad"}; const m = Math.abs(r.actArrive - r.predArrive) / 60e3;
   return m <= 3 ? {k: "Spot on", pts: 1, cls: "good"} : m <= 5 ? {k: "Close", pts: 0.7, cls: "good"} : m <= 10 ? {k: "Fair", pts: 0.3, cls: "fair"} : m <= 20 ? {k: "Off", pts: -0.5, cls: "bad"} : {k: "Miss", pts: -1, cls: "bad"}; }
-// The one headline number: timers within 5 minutes (spot on or close) out of every graded timer, no-shows included (radar-outage results left out).
+// The one headline number: timers within 10 minutes (spot on, close or fair) out of every graded timer, no-shows included (radar-outage results left out).
 function timerHead(tj){ const base = (tj?.done || []).filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow")), vs = base.map(tVerdict), cnt = k => vs.filter(v => v.k === k).length;
-  return {n: base.length, in5: cnt("Spot on") + cnt("Close"), cnt}; }
+  return {n: base.length, in10: cnt("Spot on") + cnt("Close") + cnt("Fair"), cnt}; }
 // Stakes follow the stated confidence (same weights as scripts/scorecard.mjs): high counts 1.5 times, medium once, low half.
 const CONF_WT = {high: 1.5, medium: 1, low: 0.5};
 function vChip(v, n, conf){ const p = +(v.pts * (CONF_WT[conf] || 1)).toFixed(2); return `<span class="vd ${v.cls}">${v.k}${n != null ? ` ${n}` : ` ${p > 0 ? "+" : "−"}${Math.abs(p)}`}</span>`; }
@@ -2517,8 +2517,8 @@ function renderReceipts(){
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
   const rc = r => { const v = tVerdict(r); return `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em class="${v.cls}">${r.actArrive ? `It arrived ${esc(t(r.actArrive))}.` : "It never arrived."}</em></div><small>${vChip(v, null, r.conf)}${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`; };
   // Headline: every graded timer counts, including storms that never arrived (only results with a radar outage are left out).
-  const {n: baseN, in5, cnt} = timerHead(tj);
-  $("hmDoneStat").innerHTML = `${baseN ? `<div class="racc"><b>${Math.round(in5 / baseN * 100)}%</b><span>of storm timers landed within 5 minutes<br>(${in5} of ${baseN} graded, last 30 days)</span></div>
+  const {n: baseN, in10, cnt} = timerHead(tj);
+  $("hmDoneStat").innerHTML = `${baseN ? `<div class="racc"><b>${Math.round(in10 / baseN * 100)}%</b><span>of storm timers landed within 10 minutes<br>(${in10} of ${baseN} graded, last 30 days)</span></div>
     <div class="vdrow">${[["Spot on", "good"], ["Close", "good"], ["Fair", "fair"], ["Off", "bad"], ["Miss", "bad"]].map(([k, cls]) => vChip({k, cls}, cnt(k))).join("")}</div>` : ""}${bw}`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${rows.slice(0, 3).map(rc).join("")}
@@ -2530,7 +2530,8 @@ function renderReceipts(){
       <li><b>The scale:</b> Spot on is within 3 minutes (+1). Close is within 5 (+0.7). Fair is within 10 (+0.3). Off is within 20 (−0.5). Miss is more than 20 minutes off, or the storm never reached the point within an hour after the predicted time (−1).</li>
       <li><b>Wind versus rain:</b> the countdown you see ends when the wind should hit, a few minutes ahead of the heavy rain. These receipts grade the heavy rain's arrival, because that is what radar can measure. The wind timing is checked against people's "Wind hit" taps.</li>
       <li><b>Confidence sets the stakes:</b> the points above are multiplied by 1.5 when the app said it had high confidence, and halved when it said low. So a confident call that lands earns the most, a confident call that misses costs the most, and a hedged call moves the score the least either way.</li>
-      <li><b>The headline number</b> counts only spot on and close (within 5 minutes), out of every graded timer. A storm that never arrived counts as a miss. Radar pictures come about every 5 minutes, so 5 minutes is close to the finest this can be measured.</li>
+      <li><b>The headline number</b> counts spot on, close and fair (within 10 minutes), out of every graded timer. A storm that never arrived counts as a miss.</li>
+      <li><b>Confidence levels</b> are learned from these receipts: high means calls like it have landed within 10 minutes 85% of the time or better, medium 65 to 85%, low under 65%.</li>
       <li><b>Left out:</b> a result is thrown away if the radar was unreadable for 12+ minutes around the arrival, since the true time is unknown.</li>
       <li><b>How many:</b> up to 6 new storms per check and 24 at a time, strongest first, anywhere in the lower 48. Scores cover the last 30 days.</li></ul></div></details>
     <button type="button" class="rshare">Share a receipt</button></div>`;
@@ -2546,8 +2547,8 @@ async function shareReceipt(r, A){
   g.fillStyle = "#5fd3c9"; g.fillText(`It arrived ${t(r.actArrive)}.`, 120, 510);
   const m = Math.round((r.actArrive - r.predArrive) / 60e3);
   g.fillStyle = "#94a3c4"; g.font = "500 44px Barlow, sans-serif"; g.fillText(`${m === 0 ? "Right on time" : Math.abs(m) + " min " + (m > 0 ? "later" : "earlier")} · near ${r.place}`, 120, 610);
-  const H = timerHead(timerData); if(H.n){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(H.in5 / H.n * 100)}%`, 120, 820);
-    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of storm timers within 5 minutes`, 400, 790); g.fillText(`(${H.in5} of ${H.n} graded, last 30 days)`, 400, 840); }
+  const H = timerHead(timerData); if(H.n){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(H.in10 / H.n * 100)}%`, 120, 820);
+    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of storm timers within 10 minutes`, 400, 790); g.fillText(`(${H.in10} of ${H.n} graded, last 30 days)`, 400, 840); }
   g.fillStyle = "#7aa2ff"; g.font = "600 34px Barlow, sans-serif"; g.fillText("koreyamos-tech.github.io/Stormmap", 120, 960);
   const blob = await new Promise(res => c.toBlob(res, "image/png")), file = new File([blob], "storm-receipt.png", {type: "image/png"});
   if(navigator.canShare?.({files: [file]})) return navigator.share({files: [file], text: `We said ${t(r.predArrive)}. It arrived ${t(r.actArrive)}.`});
@@ -3169,7 +3170,7 @@ async function renderHomeV2(moved){
     let tl = "";
     if(scan.over) tl += `<div class="tl now"><div class="tlh"><b>Over you now</b><span>${scan.over.open ? `passes in ${durTxt(scan.horizon)} or more` : `passes in ${cd(scan.over.leave)}`}</span></div>${dangerChips(dOver)}${scan.over.open ? "" : `<small>Should clear out around ${clock(scan.over.leave)}</small>`}</div>`;
     if(scan.next) tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Next storm behind it" : "Next storm"}</b><span>${scan.next.stalled ? "holding off for now" : win ? `arrives ${winTxt}` : `wind in ${cd(windAt)}`}</span></div>${dangerChips(dNext)}<small>${win ? `Around ${clock(scan.next.arrive)}` : `Wind around ${clock(windAt)}, heavy rain around ${clock(scan.next.arrive)}`} · lasts about ${durTxt(scan.next.dur)}${scan.next.open ? " or more" : ""}</small>${(() => { const c = ScanCore.confidence(scan); if(!c) return ""; const n = c.level === "high" ? 3 : c.level === "medium" ? 2 : 1, B = timerStats?.byConf?.[c.level];
-      return `<div class="conf"><span class="cm">${[1, 2, 3].map(i => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span><b>${c.level === "high" ? "High" : c.level === "medium" ? "Medium" : "Low"} confidence</b> in that time${c.why.length ? `: ${esc(c.why.join(", "))}` : ""}.${B && B.n >= 5 ? ` Calls like this landed within 10 minutes ${B.within10} of ${B.n} times.` : ""}${win ? " It's shown as a window because calls like this have been hard to pin to the minute." : ""}</div>`; })()}</div>`;
+      return `<div class="conf"><span class="cm">${[1, 2, 3].map(i => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span><b>${c.level === "high" ? "High" : c.level === "medium" ? "Medium" : "Low"} confidence</b> in that time${c.why.length ? `: ${esc(c.why.join(", "))}` : ""}.${c.model ? ` About ${Math.round(c.p * 10)} in 10 calls like this land within 10 minutes.` : B && B.n >= 5 ? ` Calls like this landed within 10 minutes ${B.within10} of ${B.n} times.` : ""}${win ? " It's shown as a window because calls like this have been hard to pin to the minute." : ""}</div>`; })()}</div>`;
     else if(scan.maybe) tl += `<div class="tl"><div class="tlh"><b>Possible storm</b><span>watching, no countdown yet</span></div><small>${scan.maybe.fresh ? "It just formed on radar" : scan.maybe.stalled ? "It isn't closing in right now" : "It is small or weak"}, about ${Math.max(1, Math.round((scan.maybe.arrive - Date.now()) / 60e3 * scan.kmh / 60 * 0.621))} miles upstream. The app starts a countdown only when a storm has a real core, has held together across two radar pictures and is still coming.</small></div>`;
     else if(passing) tl += `<div class="tl"><div class="tlh"><b>Storm passing close by</b><span>closest in ${cd(Date.now() + passing.t * 3600e3)}</span></div><small>${Math.round(passing.d * 0.621)} miles to your ${dirName(passing.brg)}, should pass about ${Math.round(passing.close * 0.621)} miles away${traits(passing.c) ? `. It ${traits(passing.c)}` : ""}.</small></div>`;
     else tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Nothing behind it" : "No storms lined up toward you"}</b><span>on radar</span></div><small>Nothing on radar along the path storms are taking toward you, for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles out.</small></div>`;

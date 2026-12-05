@@ -10,6 +10,8 @@
 //  4) Storm timers: whether storms arrive / pass sooner or later than first predicted.
 // Output: data/learn.json, read by the app, this job and the alerts server.
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const ScanCore = createRequire(import.meta.url)("../scan-core.js"); // the timer engine: the learned confidence uses its feature list so the two can never drift apart
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -92,8 +94,33 @@ export function fitTimer(tm, was = null) {
   const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
   out.arrive2.bySpeed = fitBySpeed(done, 0.9, !!was?.arrive2?.bySpeed?.active);
   out.conf = fitConf(done, !!was?.conf?.active);
+  out.conf2 = fitConf2(done, !!was?.conf2?.active);
   out.window = fitWindow(done, out.conf);
   return out;
+}
+// Learned confidence: the measured chance that a timer lands within 10 minutes, from the three things that have separated good
+// calls from bad ones: how far out the storm is, whether its core is weak, and whether it is moving fast. A small logistic
+// model is fit to every graded timer (a storm that never arrived is a miss). It only switches on when, on timers held back
+// from the fit (4 rotating folds), it scores better than both "every call is average" and the old rule-of-thumb confidence.
+// Levels: high = 85% or better, medium = 65 to 85%, low = under 65%.
+export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85]) {
+  const rows = done.filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow") && p.maxDbz != null && p.mph != null)
+    .map(p => ({ made: p.made, x: ScanCore.confX(((p.rawArrive ?? p.predArrive) - p.made) / 60e3, p.maxDbz, p.mph * 1.609), y: p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3 ? 1 : 0, old: p.confRaw ?? p.confP })).sort((a, b) => a.made - b.made);
+  const sig = z => 1 / (1 + Math.exp(-z)), dot = (w, x) => w.reduce((t, v, i) => t + v * x[i], 0);
+  const fit = xs => { const k = xs[0].x.length, w = new Array(k).fill(0), n = xs.length;
+    for (let it = 0; it < 1500; it++) { const g = new Array(k).fill(0); for (const r of xs) { const e = sig(dot(w, r.x)) - r.y; for (let j = 0; j < k; j++) g[j] += e * r.x[j]; }
+      for (let j = 0; j < k; j++) w[j] -= 0.08 * (g[j] + (j ? 0.5 * w[j] : 0)) / n; } // a little shrinkage on everything but the baseline
+    return w; };
+  const res = { n: rows.length, need: 100, levels: LEVELS, active: false }; if (rows.length < res.need) return res;
+  res.w = fit(rows).map(v => +v.toFixed(3));
+  let bm = 0, bc = 0, bo = 0; const lv = { high: [0, 0], medium: [0, 0], low: [0, 0] };
+  for (let k = 0; k < 4; k++) { const tr = rows.filter((_, i) => i % 4 !== k), w = fit(tr), base = tr.reduce((t, r) => t + r.y, 0) / tr.length;
+    for (const r of rows.filter((_, i) => i % 4 === k)) { const q = sig(dot(w, r.x)), L = q >= LEVELS[1] ? "high" : q >= LEVELS[0] ? "medium" : "low"; lv[L][0]++; lv[L][1] += r.y;
+      bm += (q - r.y) ** 2; bc += (base - r.y) ** 2; bo += ((r.old ?? base) - r.y) ** 2; } }
+  res.cv = { model: +(bm / rows.length).toFixed(4), constant: +(bc / rows.length).toFixed(4), old: +(bo / rows.length).toFixed(4) };
+  res.held = Object.fromEntries(Object.entries(lv).map(([k, [n, h]]) => [k, { n, hits: h }]));
+  res.active = res.cv.model <= res.cv.constant - (wasOn ? 0 : 0.005) && res.cv.model <= res.cv.old;
+  return res;
 }
 // Arrival windows for calls that aren't high confidence. For each level, how early and how late storms really came compared
 // with the countdown, as a share of the time that was left (the middle 70% of graded timers). The app shows that span as a
@@ -170,7 +197,11 @@ export function updateLearn({ now = Date.now() } = {}) {
     : bs.cv ? `Storm arrival timers, second correction: a split by measured closing speed was tested but didn't beat the single correction on held-back timers (${Math.round(bs.cv.split * 100)}% against ${Math.round(bs.cv.flat * 100)}% within 5 minutes), so it stays off.`
     : `Storm arrival timers, second correction: collecting (${bs.n[0]} and ${bs.n[1]} of 20 graded storms in each group).`);
   const cf = out.timer.conf, worst = cf && [...cf.bins].filter(b => b.n >= 5).sort((x, y) => Math.abs(y.now - y.said) - Math.abs(x.now - x.said))[0];
-  if (cf) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`
+  const c2 = out.timer.conf2, hb = c2?.held, sh = L => hb[L].n ? `${L} ${hb[L].hits} of ${hb[L].n}` : `${L} none`;
+  if (c2) N.push(c2.active ? `Timer confidence: now the measured chance that a call lands within 10 minutes, worked out from how far away the storm is, how strong its core is and how fast it is moving (${c2.n} graded timers). High means 85% or better, medium 65 to 85%, low under 65%. On timers held back for testing, calls landed within 10 minutes: ${["high", "medium", "low"].map(sh).join(", ")}.`
+    : c2.cv ? `Timer confidence: a learned version was tested on ${c2.n} graded timers but didn't beat the current labels on held-back timers, so the current labels stay.`
+    : `Timer confidence: collecting (${c2.n} of ${c2.need} graded timers before a learned version is tested).`);
+  if (cf && !(c2 && c2.active)) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`
     : cf.cv ? `Timer confidence: the stated confidence levels were checked against ${cf.n} graded timers and re-fitting them didn't score better on held-back timers, so they are unchanged.`
     : `Timer confidence: collecting (${cf.n} of ${cf.need} graded timers).`);
   const wn = out.timer.window, wl = wn && ["low", "medium"].filter(L => wn[L].active);
