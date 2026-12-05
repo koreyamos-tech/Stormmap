@@ -1532,14 +1532,22 @@ function labelRisk(d){
 let declutterT = null;
 function declutter(){ clearTimeout(declutterT); declutterT = setTimeout(() => {
   const box = $("map").getBoundingClientRect(), rect = el => { const r = el.getBoundingClientRect(); return [r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]; };
+  const zoomed = declutter.z !== map.getZoom(); declutter.z = map.getZoom();
   const hit = (a, b, pad = 4) => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
   const taken = [...document.querySelectorAll("#map .pin, #map .rctl, #map .rsel, #map .leaflet-control-zoom, #map .leaflet-control-layers, #map .legend, #map .cell, #map .aoiMini, #map .lsrT")].filter(e => e.offsetParent).map(rect);
   for(const grp of [riskLbl, catLbl]) if(map.hasLayer(grp)) grp.eachLayer(m => { const el = m.getElement()?.querySelector(".rlbl"); if(!el || !m._cands) return;
     const w = el.offsetWidth || 110, h = el.offsetHeight || 20; let ok = null;
-    for(const ll of m._cands){ const p = map.latLngToContainerPoint(ll), r = [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2];
-      if(r[0] < 6 || r[1] < 6 || r[2] > box.width - 6 || r[3] > box.height - 6) continue; // off the visible map
-      if(taken.some(t => hit(r, t))) continue; ok = [ll, r]; break; }
-    el.style.visibility = ok ? "" : "hidden"; if(ok){ m.setLatLng(ok[0]); taken.push(ok[1]); } });
+    // A tag you can see never moves while you drag the map. If a control ends up over it, it hides until there's room again.
+    // It is only given a new spot when the zoom changes and its spot no longer works, or when it has gone completely off
+    // screen (so what you see is a tag appearing, not one jumping). A new spot is the nearest free place along its outline.
+    const at = ll => { const p = map.latLngToContainerPoint(ll); return [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2]; };
+    const onScreen = (r, edge) => !(r[0] < edge || r[1] < edge || r[2] > box.width - edge || r[3] > box.height - edge), clear = (r, pad) => !taken.some(t => hit(r, t, pad));
+    let hide = false;
+    if(m._cur){ const r = at(m._cur), gone = r[2] < 0 || r[3] < 0 || r[0] > box.width || r[1] > box.height;
+      if(!gone){ if(clear(r, 0)) ok = [m._cur, r]; else if(!zoomed){ hide = true; } } }
+    if(!ok && !hide){ const from = m._cur ? map.latLngToContainerPoint(m._cur) : null, order = from ? [...m._cands].sort((a, b) => map.latLngToContainerPoint(a).distanceTo(from) - map.latLngToContainerPoint(b).distanceTo(from)) : m._cands;
+      for(const ll of order){ const r = at(ll); if(onScreen(r, 8) && clear(r, 6)){ ok = [ll, r]; break; } } }
+    el.style.visibility = ok ? "" : "hidden"; if(ok){ if(m._cur !== ok[0]){ m._cur = ok[0]; m.setLatLng(ok[0]); } taken.push(ok[1]); } });
   document.querySelectorAll("#map .rsite").forEach(el => { el.style.visibility = ""; const r = rect(el); el.style.visibility = taken.some(t => hit(r, t, 2)) ? "hidden" : ""; });
 }, 80); }
 map.on("moveend zoomend", declutter);
