@@ -655,6 +655,8 @@ body .legend[open]{background:#101829fa;width:min(270px,74vw);max-height:min(62v
 .legend .kr b{display:block;color:var(--ink);font-size:12.5px;font-weight:600}
 .legend .ks{display:flex;align-items:center;justify-content:center;min-height:22px}.legend .ks i{display:inline-flex;margin:0;flex:none;vertical-align:0;width:auto;height:auto;border-radius:0}
 .legend .kall{display:block;width:100%;min-height:36px;margin:8px 0 4px;font-size:12.5px}.legend .kf{font-size:11.5px;color:#6f7ea3;padding:2px 0 4px}
+.rlbl{position:absolute;transform:translate(-50%,-50%);padding:2px 8px;border-radius:9px;font:700 11px/1.3 Barlow,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 1px 4px #0008}
+.rlbl.t{background:#3a1430;color:#ffb3dc;border:1px solid #ff6fb8}.rlbl.c{background:#0f1a14;color:#bfe6c8;border:1px solid #5aa36a}
 /* motion = live */
 body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
 body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-in-out infinite}
@@ -1503,6 +1505,25 @@ async function setDay(d){
   rankTargets();
 }
 
+// Name tags on the outlook shapes, so nobody has to guess what a ring is. Each pink ring gets its tornado chance on its north
+// edge; each risk-level outline gets its plain name on its south edge. Tap a tag for one sentence on what it means.
+const riskLbl = L.layerGroup(), catLbl = L.layerGroup();
+function labelRisk(d){
+  riskLbl.clearLayers(); catLbl.clearLayers();
+  const when = d === 1 ? "today" : d === 2 ? "tomorrow" : "that day", tag = (ll, txt, cls, pop) => L.marker(ll, {keyboard: false, zIndexOffset: -300, icon: L.divIcon({className: "", iconSize: [0, 0], html: `<span class="rlbl ${cls}">${esc(txt)}</span>`})}).bindPopup(pop, {maxWidth: 260});
+  const edge = (g, north) => { const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : []; return polys.map(p => (p[0] || []).reduce((b, c) => !b || (north ? c[1] > b[1] : c[1] < b[1]) ? c : b, null)).filter(Boolean).map(c => [c[1], c[0]]); };
+  for(const f of ((torn || prob)?.features || [])){ const L0 = f.properties.LABEL, sig = L0 === "SIGN", v = parseFloat(L0) || 0, pct = v < 1 ? Math.round(v * 100) : Math.round(v); if(!sig && !pct) continue;
+    const what = torn ? "tornado" : "severe storm", whats = torn ? "tornadoes" : "severe storms";
+    for(const ll of edge(f.geometry, true)) tag(ll, sig ? `Strong ${whats} possible` : `${pct}% ${what} risk`, "t",
+      sig ? `<b>Hatched area</b><br>The Storm Prediction Center expects any ${whats} here ${when} could be significant${torn ? " (EF2 or stronger)" : ""}.`
+          : `<b>${pct}% ${what} risk</b><br>Storm Prediction Center outlook for ${when}: a ${pct}% chance of ${torn ? "a tornado" : "severe weather"} within 25 miles of any point inside this pink ring. Rings nest: the innermost one is the highest risk. This is a forecast area, not a warning.`).addTo(riskLbl); }
+  const CAT = {TSTM: ["Thunderstorms", "General thunderstorms expected, not severe."], MRGL: ["Marginal risk · 1 of 5", "A storm or two could turn severe."], SLGT: ["Slight risk · 2 of 5", "A few severe storms possible."], ENH: ["Enhanced risk · 3 of 5", "Numerous severe storms possible."], MDT: ["Moderate risk · 4 of 5", "Widespread severe storms likely."], HIGH: ["High risk · 5 of 5", "A major severe weather outbreak is expected."]};
+  for(const f of (cat?.features || [])){ const c = CAT[f.properties.LABEL]; if(!c) continue;
+    for(const ll of edge(f.geometry, false)) tag(ll, c[0], "c", `<b>${esc(c[0])}</b><br>Storm Prediction Center outlook for ${when}: ${esc(c[1])} This outline is a forecast area, not a warning.`).addTo(catLbl); }
+  syncRiskLbl();
+}
+function syncRiskLbl(){ for(const [src, lbl] of [[lyr.torn, riskLbl], [lyr.cat, catLbl]]){ const on = map.hasLayer(src) && view !== "home"; if(on && !map.hasLayer(lbl)) lbl.addTo(map); else if(!on && map.hasLayer(lbl)) map.removeLayer(lbl); } }
+map.on("layeradd layerremove", e => { if(e.layer === lyr.torn || e.layer === lyr.cat) syncRiskLbl(); });
 // ---------- SPC outlook ----------
 async function loadOutlook(){
   const d = curDay, o = await getOutlook(d);
@@ -1511,6 +1532,7 @@ async function loadOutlook(){
   lyr.cat.clearLayers().addData(cat);
   lyr.torn.clearLayers().addData(torn || prob);
   lyr.cat.bringToBack();
+  labelRisk(d);
   keyRiskTxt = torn ? "SPC tornado risk (darker = higher odds)" : "SPC Day 3 any-severe risk (no tornado lines)";
   drawDays();
   return o;
