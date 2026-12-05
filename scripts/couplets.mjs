@@ -66,8 +66,19 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     // Lower 48 only: the network list also has radars in Alaska, Hawaii, Guam and Puerto Rico, which the app doesn't cover
     // (their finds were being logged with nonsense place names thousands of miles from the nearest town).
     const lower48 = id => { const r = sites.get(id); return r && r.lat > 24 && r.lat < 50 && r.lon > -125 && r.lon < -66; };
-    const busy = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id) && lower48(id));
-    const radars = [...warned, ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length))].map(id => sites.get(id)).filter(Boolean);
+    // Crowd cue ("look here"): when a large group of spotters and chasers is closing in on the same strong storm, make sure the
+    // radar covering it is scanned this cycle. It only points the scan; it never raises a chance or touches the targets.
+    const cued = [];
+    if (spotters?.prev) {
+      const strong = cells.filter(c => c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE")).filter(c => lower48(c.nexrad) && !warned.includes(c.nexrad));
+      const best = new Map(); // radar -> most chasers closing in on one of its storms
+      for (const c of strong) { const n = crowdNear(spotters, c.lat, c.lon, RankCore.kmBetween)?.[0] || 0; if (n >= CROWD_MIN && n > (best.get(c.nexrad) || 0)) best.set(c.nexrad, n); }
+      for (const [id, n] of [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)) { cued.push(id); console.log(`[couplets] crowd cue: ${n} spotters/chasers closing in on a storm on K${id}`); }
+    }
+    const busyAll = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).filter(id => !warned.includes(id) && lower48(id));
+    const crowdOnly = cued.filter(id => !busyAll.slice(0, Math.max(4, MAX_RADARS - warned.length)).includes(id)); // scanned only because of the crowd
+    const busy = busyAll.filter(id => !cued.includes(id));
+    const radars = [...warned, ...cued, ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length - cued.length))].map(id => sites.get(id)).filter(Boolean);
     const f16 = d => d.toISOString().slice(0, 16) + "Z";
     let found = 0;
     for (const site of radars) {
@@ -89,7 +100,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
         // Storm motion from the nearest tracked cell (km/h toward east, north).
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
         const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
-        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}),
+        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}), ...(crowdOnly.includes(site.id) ? { cue: 1 } : {}), // found on a radar the crowd cue added
           ...(() => { const sn = crowdNear(spotters, f.lat, f.lon, RankCore.kmBetween); return sn ? { sn } : {}; })() }; // spotters/chasers closing in on this storm, and all within 25 mi (counts only; logged, not used yet)
         // Join to an open track whose projected position is within 15 km and last seen in the past 40 minutes.
         let best = null, bd = 15;
@@ -119,7 +130,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     const hk = iso(now).slice(0, 13); sc.watched ||= {}; sc.watched[hk] = [...new Set([...(sc.watched[hk] || []), ...radars.map(r => r.id)])];
     for (const k of Object.keys(sc.watched)) if (Date.parse(k + ":00:00Z") < now - 36 * H) delete sc.watched[k];
     sc.sites ||= {}; for (const r of radars) sc.sites[r.id] = [+r.lat.toFixed(2), +r.lon.toFixed(2)];
-    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}; ${warned.length} for warnings) of ${score.size} with strong storms, ${found} couplets logged`);
+    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}; ${warned.length} for warnings${crowdOnly.length ? `, ${crowdOnly.length} added by the crowd cue` : ""}) of ${score.size} with strong storms, ${found} couplets logged`);
   }
 
   // ---- 2) verify finished tracks against NWS tornado reports

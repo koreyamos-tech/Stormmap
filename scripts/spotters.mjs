@@ -2,7 +2,8 @@
 //
 // Only rotation finds on storms in motion are looked at (the couplet scan), and only people who moved closer to that storm
 // since the previous fetch count. Chasers parked and waiting in the morning, or sitting still, never count. This never
-// feeds the target board or anything else that ranks places; it is only ever read next to a radar rotation find.
+// feeds the target board or anything else that ranks places. It is read in two places: next to a radar rotation find (logged),
+// and as a "look here" cue that makes sure the radar covering a storm with a large group closing in gets scanned.
 //
 // Logging only for now. The counts are saved next to each couplet sighting and nothing changes a chance until the app has
 // learned from verified storms whether a converging crowd really means more tornadoes (the same rule as every other
