@@ -244,6 +244,7 @@ body.v2 .tops{position:sticky;top:0;z-index:5;background:var(--panel);padding:6p
 #hmDoneMore>summary{list-style:none;cursor:pointer;padding:12px 0;display:flex;justify-content:space-between;font:600 15px Barlow,sans-serif}
 #hmDoneMore>summary::-webkit-details-marker{display:none}#hmDoneMore>summary::after{content:"▸";color:var(--mute)}#hmDoneMore[open]>summary::after{content:"▾"}
 body .hm-done #hmReceipts .hm-card{background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0;margin:0 0 6px}
+.evo{border-top:1px solid var(--line);margin:4px 0 10px;padding-top:10px}.evo b.h{display:block;font-size:13.5px;margin-bottom:4px}.evo ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45;color:var(--ink)}.evo li{margin:2px 0}.evo small{display:block;color:var(--mute);font-size:12px;margin:6px 0 2px}.evo details summary{cursor:pointer;color:var(--mute);font-size:12.5px;margin-top:6px}
 .hm-done .grp{margin:6px 0 0;padding-left:0}body .hm-done .sec{margin-left:0;margin-right:0}#hmDoneMore>.sec:last-child{margin-bottom:12px}
 .racc{display:flex;align-items:center;gap:10px;margin:4px 0 8px} .racc b{font:700 34px/1 "Barlow Condensed",sans-serif;color:#5fd3c9} .racc span{font-size:13px;color:var(--mute);line-height:1.35}
 .rshare{min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px;margin-top:6px}
@@ -736,6 +737,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
         <div class="k">How has the app done?</div>
         <div id="hmDoneStat"></div>
         <div class="v" id="hmDoneSum">Every prediction gets checked against what really happened.</div>
+        <div id="hmEvolve"></div>
         <details id="hmDoneMore"><summary>See every receipt and grade</summary>
           <div id="hmReceipts" class="v2-only"></div>
           <div id="trHome"></div>
@@ -775,7 +777,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
     <div id="trPro"></div>
     <div class="grp pro-only tr-sec" id="trGrp">Track record: every grade</div>
     <details class="sec fold pro-only tr-sec"><summary><h2>Yesterday's storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
-    <details class="sec fold pro-only tr-sec"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learn" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learnEvolve"></div><div id="learn" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>Couplet track record</h2><span class="sum" id="sum-cscore"></span></summary><div id="cscore" class="empty">Loading…</div></details>
@@ -2556,6 +2558,18 @@ $("yday").addEventListener("click", async e => {
   try { if(!o) throw 0; const url = await pastSnap(o); box.innerHTML = `<img src="${url}" alt="Archived radar: reflectivity and velocity near ${esc(o.place)}">`; } catch { box.innerHTML = `<div class="snapload">The radar archive didn't have that moment.</div>`; delete box.dataset.done; }
 });
 // Self-correction: what verified storm days have taught the app (built by the background job, scripts/learn.mjs).
+// "Getting better every day": the background job writes one short public note a day on what the app learned and changed
+// (scripts/evolve.mjs). It says what, never how.
+async function loadEvolve(){
+  let ev; try { ev = await getJSON(PRE_BASE + "data/evolve.json?t=" + Date.now()); } catch { return; }
+  const days = (ev.days || []).filter(d => d.lines?.length); if(!days.length) return;
+  const when = d => { const t = new Date(d + "T12:00:00"), today = new Date(); today.setHours(12, 0, 0, 0);
+    const n = Math.round((today - t) / 864e5); return n === 0 ? "Today" : n === 1 ? "Yesterday" : t.toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"}); };
+  const list = d => `<ul>${d.lines.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  const html = `<div class="evo"><b class="h">Getting better every day</b><small>${esc(when(days[0].date))}</small>${list(days[0])}`
+    + (days.length > 1 ? `<details><summary>Earlier this week</summary>${days.slice(1, 7).map(d => `<small>${esc(when(d.date))}</small>${list(d)}`).join("")}</details>` : "") + `</div>`;
+  $("hmEvolve").innerHTML = html; $("learnEvolve").innerHTML = html;
+}
 async function loadLearn(){
   let l; try { l = await getJSON(PRE_BASE + "data/learn.json?t=" + Date.now()); } catch { setSum("learn", "collecting"); $("learn").textContent = "Collecting its first verified results."; return; }
   RankCore.setLearn(l); ScanCore.setLearn(l);
@@ -3049,8 +3063,27 @@ async function wxAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
   if(wxCache && wxCache.k === k && Date.now() - wxCache.at < 10*60e3) return wxCache.v;
   const q = new URLSearchParams({latitude: lat.toFixed(3), longitude: lon.toFixed(3), current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day",
-    hourly: "temperature_2m,precipitation_probability,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max", forecast_days: "7", forecast_hours: "13", temperature_unit: "fahrenheit", wind_speed_unit: "mph", timezone: "auto"});
-  const v = await getJSON("https://api.open-meteo.com/v1/forecast?" + q); wxCache = {k, at: Date.now(), v}; return v;
+    hourly: "temperature_2m,precipitation_probability,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max", forecast_days: "7", forecast_hours: "16", temperature_unit: "fahrenheit", wind_speed_unit: "mph", timezone: "auto"});
+  const v = issueHourly(k, await getJSON("https://api.open-meteo.com/v1/forecast?" + q)); wxCache = {k, at: Date.now(), v}; return v;
+}
+// The hourly forecast is issued every 3 hours (12, 3, 6 and 9 o'clock, local time) and stamped, instead of shifting every few
+// minutes. "Right now" and the week stay live. Each issue fetches 16 hours, so 12 hours ahead always remain until the next
+// one; the hours roll forward as they pass. The issue is remembered on this device so a reload doesn't reissue it.
+const HR_BLOCK = 3 * 3600e3, HR_KEY = "hourlyIssue";
+let hrIssue = null;
+function issueHourly(k, v){
+  const d = new Date(), blk = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(d.getHours() / 3) * 3).getTime();
+  if(!hrIssue){ try { hrIssue = JSON.parse(localStorage.getItem(HR_KEY) || "null"); } catch { } }
+  if(!hrIssue || hrIssue.k !== k || hrIssue.blk !== blk || !hrIssue.hourly?.time?.length){
+    if(!v?.hourly) return v;
+    hrIssue = {k, blk, at: Date.now(), off: v.utc_offset_seconds || 0, hourly: v.hourly};
+    try { localStorage.setItem(HR_KEY, JSON.stringify(hrIssue)); } catch { }
+  }
+  // Drop the hours already gone (keep the current one), then show 13: now plus the next 12.
+  const H = hrIssue.hourly, off = hrIssue.off * 1000, now = Date.now();
+  let i0 = H.time.findIndex(t => Date.parse(t + ":00Z") - off > now - 3600e3); if(i0 < 0) i0 = 0;
+  const hourly = Object.fromEntries(Object.entries(H).map(([key, arr]) => [key, Array.isArray(arr) ? arr.slice(i0, i0 + 13) : arr]));
+  return {...v, hourly, hourlyAt: hrIssue.at, hourlyNext: blk + HR_BLOCK};
 }
 async function aqAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
@@ -3314,7 +3347,7 @@ async function renderHomeV2(moved){
     const H = wx.hourly, hrs = H.time.map((t, i) => ({t, temp: H.temperature_2m[i], pop: H.precipitation_probability?.[i], code: H.weather_code[i], day: H.is_day?.[i]})).slice(0, 13);
     const lbl = (t, i) => { if(!i) return "Now"; const h = +t.slice(11, 13); return (h % 12 || 12) + (h < 12 ? "a" : "p"); };
     const stormy = hrs.filter(h => h.code >= 95).length;
-    $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span></div>`).join("")}</div></div>`;
+    $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span></div>`).join("")}</div>${wx.hourlyAt ? `<p class="wk-n">Forecast updated ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} · next update ${esc(new Date(wx.hourlyNext).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}. Updated every 3 hours.</p>` : ""}</div>`;
     // The week ahead: one row per day with the sky, the high and low on a shared scale, rain chance, and a flag on storm days.
     const D = wx.daily;
     if(D?.time?.length){ const lo = Math.min(...D.temperature_2m_min), hi = Math.max(...D.temperature_2m_max), span = Math.max(1, hi - lo), todayKey = D.time[0];
@@ -3703,7 +3736,7 @@ async function boot(){
   rankTargets();
   checkAlertServer();
   // Safety first: warnings, reports and storm positions load right away. Track records and discussions wait a moment so they don't compete.
-  fast(); safe(loadLearn, "learn"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
+  fast(); safe(loadLearn, "learn"); safe(loadEvolve, "evolve"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
   setTimeout(() => { safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); }, 2500);
   setTimeout(() => { safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadYday, "yday"); }, 5000);
   vSync(map, vmap, 7); updateVel();
@@ -3725,6 +3758,7 @@ every(() => loadSea(), 2*60*1000);
 every(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
 every(() => safe(loadTimers, "tscore"), 15*60*1000);
 every(() => safe(loadLearn, "learn"), 30*60*1000);
+every(() => safe(loadEvolve, "evolve"), 30*60*1000);
 every(async () => { const d = curDay, o = await safe(loadOutlook); if(o && d === curDay && o.issued?.getTime() !== lastIssue){ lastIssue = o.issued?.getTime(); setClock(o); rankTargets(); } }, 15*60*1000);
 every(async () => { await refreshPre(); rankTargets(); }, 15*60*1000);
 $("runBtn").addEventListener("click", () => { boardFresh = true; rankTargets(true); });
