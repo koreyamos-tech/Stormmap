@@ -204,17 +204,9 @@ export function updateLearn({ now = Date.now() } = {}) {
   if (cf && !(c2 && c2.active)) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`
     : cf.cv ? `Timer confidence: the stated confidence levels were checked against ${cf.n} graded timers and re-fitting them didn't score better on held-back timers, so they are unchanged.`
     : `Timer confidence: collecting (${cf.n} of ${cf.need} graded timers).`);
-  const wn = out.timer.window, wl = wn && ["low", "medium"].filter(L => wn[L].active);
-  if (wn) N.push(wl.length ? `Arrival windows: calls that aren't high confidence are shown as a window, not a single minute. From ${wl.map(L => `${wn[L].n} graded ${L}-confidence timers`).join(" and ")}, ${wl.map(L => `a ${L}-confidence storm has come anywhere from ${Math.round(wn[L].r[0] * 100)}% to ${Math.round(wn[L].r[1] * 100)}% of the countdown`).join("; ")}.`
-    : `Arrival windows: calls that aren't high confidence are shown as a window. Its width is a starting guess until enough of those timers are graded (${wn.low.n} low and ${wn.medium.n} medium so far, 12 needed).`);
-  const ar = read("data/arrivals.json");
-  // How far ahead of the rain the wind arrives: from people's "Wind hit" taps once there are 8 that can be compared, else a starting guess.
-  { const w = ar?.by?.wind, ok = w && w.compared >= 8 && w.medianMin != null; out.timer.windLead = { min: ok ? +clamp(-w.medianMin, 0, 15).toFixed(1) : 4, n: w?.compared || 0, need: 8, active: !!ok };
-    N.push(ok ? `Wind before rain: from ${w.compared} "Wind hit" taps, the wind has been arriving about ${out.timer.windLead.min} min ahead of the heavy rain, so countdowns end that much earlier.`
-      : `Wind before rain: countdowns now end when the wind should hit, set 4 minutes ahead of the heavy rain as a starting guess. It becomes a measured number after 8 "Wind hit" taps (${w?.compared || 0} so far).`); }
-  if (ar) { const parts = [["rain", "first rain"], ["wind", "the wind"], ["core", "the heavy rain"]].filter(([k]) => ar.by?.[k]?.compared >= 3).map(([k, nm]) => `${nm} came ${Math.abs(ar.by[k].medianMin) < 1 ? "right at" : `${Math.abs(ar.by[k].medianMin)} min ${ar.by[k].medianMin < 0 ? "before" : "after"}`} the time shown (${ar.by[k].compared} reports)`);
-    N.push(ar.n ? `Reports from people: ${ar.n} "it just started here" or "it missed me" taps in the last 30 days${ar.missed ? `, ${ar.missed} of them misses` : ""}.${parts.length ? ` Typically ${parts.join("; ")}.` : " Not enough yet to compare with the timers."}`
-      : `Reports from people: none yet. Tapping "Rain started", "Wind hit" or "Heavy rain" when a storm reaches you gives the app arrival times exact to the minute.`); }
+  const wn = out.timer.window; // only low-confidence calls are shown as a window
+  if (wn) N.push(wn.low.active ? `Arrival windows: low-confidence calls are shown as a window, not a single minute. From ${wn.low.n} graded low-confidence timers, those storms have come anywhere from ${Math.round(wn.low.r[0] * 100)}% to ${Math.round(wn.low.r[1] * 100)}% of the countdown, so that is the window shown.`
+    : `Arrival windows: low-confidence calls are shown as a window. Its width is a starting guess until 12 of those timers are graded (${wn.low.n} so far).`);
   N.push(p.active ? `Storm passing timers: storms have been taking ${p.f > 1 ? "longer" : "less time"} to pass than predicted, so they now run ${pct(p.f)} ${p.f > 1 ? "longer" : "shorter"} (${p.n} graded storms).`
     : `Storm passing timers: ${p.n < p.need ? `collecting (${p.n} of ${p.need} graded storms)` : "on target, no change"}.`);
   out.notes = N;
