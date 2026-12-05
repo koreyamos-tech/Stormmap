@@ -444,15 +444,23 @@
   //   - the tornado environment: SPC's tornado probability at that spot (under 2%: x0.3, 2%: x0.5, 5%: x0.8, 10%+: x1)
   //   - corroboration: NEXRAD's own storm tracking sees a mesocyclone (5+) or TVS on that storm (x1), a weak one (x0.7), or nothing (x0.4)
   //   - far from the radar (over 150 km): x0.7
-  function temperCouplet(p, { tp = null, meso = 0, tvs = false, rangeKm = 0 } = {}) {
+  //   - an NWS warning on that exact storm outranks both of those: inside a tornado warning the environment and corroboration
+  //     cuts are dropped (a forecaster has looked at it); inside a severe thunderstorm warning tagged "tornado possible" the
+  //     environment cut is capped at x0.5 and the storm counts as weakly corroborated (x0.7). Without this, a storm in a
+  //     low-risk outlook area with no tracked mesocyclone could never reach a flag, however strong its rotation: exactly
+  //     the squall-line tornadoes near Jackson MS on Dec 4, 2026, which the app missed.
+  function temperCouplet(p, { tp = null, meso = 0, tvs = false, rangeKm = 0, warn = null } = {}) {
     const why = []; let m = 0.5;
-    if (tp == null) m *= 0.7; else if (tp < 2) { m *= 0.3; why.push("SPC has almost no tornado risk here"); } else if (tp < 5) { m *= 0.5; why.push(`the tornado environment is marginal (SPC ${Math.round(tp)}%)`); } else if (tp < 10) { m *= 0.8; }
-    if (tvs || meso >= 5) { /* corroborated */ } else if (meso >= 3) { m *= 0.7; why.push("radar storm tracking shows only a weak mesocyclone"); } else { m *= 0.4; why.push("radar storm tracking shows no mesocyclone on this storm"); }
+    if (warn === "tor") { /* a tornado warning covers it: no environment cut */ }
+    else if (tp == null) m *= 0.7; else if (tp < 2) { m *= warn === "svr" ? 0.5 : 0.3; why.push("SPC has almost no tornado risk here"); } else if (tp < 5) { m *= 0.5; why.push(`the tornado environment is marginal (SPC ${Math.round(tp)}%)`); } else if (tp < 10) { m *= 0.8; }
+    if (tvs || meso >= 5 || warn === "tor") { /* corroborated */ } else if (meso >= 3 || warn === "svr") { m *= 0.7; why.push(warn === "svr" && meso < 3 ? "no tracked mesocyclone, but the NWS warning says a tornado is possible" : "radar storm tracking shows only a weak mesocyclone"); } else { m *= 0.4; why.push("radar storm tracking shows no mesocyclone on this storm"); }
     if (rangeKm > 150) { m *= 0.7; why.push("it is far from the radar"); }
     const odds = p / (1 - p) * m;
     return { p: Math.min(0.9, odds / (1 + odds)), why, mult: +m.toFixed(3) };
   }
-  async function scanCouplets({site, ts, getTile, cellsAll = [], envTp = null}) {
+  // warns = [{kind: "tor" | "svr", geom: GeoJSON geometry}]: active tornado warnings, and severe thunderstorm warnings tagged
+  // "tornado possible". embedded = also look for rotation buried in a line (one-sided: see below).
+  async function scanCouplets({site, ts, getTile, cellsAll = [], envTp = null, warns = [], embedded = false}) {
     // Tiles at zoom 8 (~0.5 km per pixel) covering 230 km around the radar.
     const Z = 8, N = 256 * 2 ** Z, mx = lon => (lon + 180) / 360 * N, my = lat => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N; };
     const ilon = x => x / N * 360 - 180, ilat = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
@@ -462,13 +470,14 @@
       jobs.push(getTile(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts.replace(/[-:TZ]/g, "").slice(0, 12)}/${Z}/${tx}/${ty}.png`).then(t => ({tx, ty, t})));
     const tiles = await Promise.all(jobs);
     // Bucket strong pixels (|v| >= 25 kt) into 3 km boxes; keep inbound and outbound separately.
-    const B = 3, bx = new Map(), qual = new Map(); // qual: per box, how much data is range folded
+    const B = 3, bx = new Map(), qual = new Map(), mean = new Map(); // qual: per box, how much data is range folded; mean: per box, sum and count of every good speed
     for(const {tx, ty, t} of tiles){ if(!t) continue;
       for(let j = 0; j < 256; j++) for(let i = 0; i < 256; i++){ const v = t[j * 256 + i]; if(isNaN(v)) continue;
         const px = tx * 256 + i + 0.5, py = ty * 256 + j + 0.5, ex = (px - cx) * kmPx, ny = (cy - py) * kmPx, r = Math.hypot(ex, ny);
         if(r < 15 || r > 230) continue; // skip ground clutter near the radar
         const k = Math.floor(ex / B) + "," + Math.floor(ny / B);
         let q = qual.get(k); if(!q){ q = {all: 0, rf: 0}; qual.set(k, q); } q.all++; if(v === 999){ q.rf++; continue; }
+        if(embedded){ let a = mean.get(k); if(!a){ a = [0, 0]; mean.set(k, a); } a[0] += v; a[1]++; }
         if(!(Math.abs(v) >= 25)) continue;
         let b = bx.get(k); if(!b){ b = {in: [], out: []}; bx.set(k, b); }
         (v < 0 ? b.in : b.out).push([ex, ny, v]); } }
@@ -481,6 +490,20 @@
     const ins = [], outs = [];
     for(const b of bx.values()){ const i = strength(b.in), o = strength(b.out); if(i) ins.push(i); if(o) outs.push(o); }
     const found = [];
+    // Rotation buried in a line. In a fast squall line the whole storm is blowing toward (or away from) the radar, so a small
+    // circulation doesn't show as red beside green. It shows as a pocket of much stronger wind right beside much weaker wind
+    // of the SAME direction, across the beam. So: for every strong box (40+ kt), look at boxes 3 to 6 km away whose average
+    // speed differs from it by 50+ kt, lined up across the beam in the cyclonic sense. Half the difference is the rotation.
+    if(embedded) for(const [arr, sign] of [[ins, -1], [outs, 1]]) for(const s0 of arr){ if(s0.v < 40) continue;
+      const X = Math.floor(s0.x / B), Y = Math.floor(s0.y / B), vs = sign * s0.v; let best = null;
+      for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++){ if(!dx && !dy) continue; const a = mean.get((X + dx) + "," + (Y + dy)); if(!a || a[1] < 12) continue;
+        const mw = a[0] / a[1], dv = Math.abs(vs - mw); if(dv < 50 || Math.sign(mw) === -sign && Math.abs(mw) >= 25) continue; // a strong opposite side is an ordinary couplet, handled below
+        const wx = (X + dx + 0.5) * B, wy = (Y + dy + 0.5) * B, lo = vs < mw ? [s0.x, s0.y] : [wx, wy], hi = vs < mw ? [wx, wy] : [s0.x, s0.y]; // lo = the side blowing more toward the radar
+        const ddx = hi[0] - lo[0], ddy = hi[1] - lo[1], dist = Math.hypot(ddx, ddy); if(dist < 1.5 || dist > 6.5) continue;
+        const mxk = (lo[0] + hi[0]) / 2, myk = (lo[1] + hi[1]) / 2, r = Math.hypot(mxk, myk), cross = (mxk / r * ddy - myk / r * ddx) / dist; if(cross > -0.7) continue; // must be across the beam, cyclonic
+        if(rfNear(mxk, myk) > 0.15) continue;
+        if(!best || dv > best.dv) best = {kind: "cyclonic", emb: true, vrot: dv / 2, dv, inV: Math.abs(Math.min(vs, mw)), outV: Math.max(vs, mw), dist, x: mxk, y: myk, r, lop: false}; }
+      if(best) found.push(best); }
     // Couplets: strong inbound and outbound within 7 km of each other.
     for(const i of ins) for(const o of outs){
       const dx = o.x - i.x, dy = o.y - i.y, dist = Math.hypot(dx, dy); if(dist > 7 || dist < 0.3) continue;
@@ -493,11 +516,12 @@
     // Damaging-wind areas: 50+ kt inbound or outbound covering a decent patch.
     for(const arr of [ins, outs]) for(const b of arr) if(b.v >= 55 && b.n >= 10 && rfNear(b.x, b.y) <= 0.15) found.push({kind: "wind", vrot: 0, dv: b.v, inV: 0, outV: 0, dist: 0, x: b.x, y: b.y, r: Math.hypot(b.x, b.y), wind: b.v});
     // Rank by a research-based tornado chance (see torChance) instead of raw speed.
-    for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 2, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1);
+    for(const f of found) if(f.kind === "cyclonic") f.p = torChance(f.vrot, Math.max(f.dist, 2, f.r * 0.0175), beamFt(f.r), site.lon > -95 && site.lat < 37) * (f.lop ? 0.5 : 1) * (f.emb ? 0.7 : 1); // buried-in-a-line finds are rougher (box averages), so they start lower
     for(const f of found) if(f.kind === "cyclonic"){ const la = site.lat + f.y / 111.2, lo = site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180));
       const near = cellsAll.map(c => [c, kmBetween([la, lo], [c[0], c[1]])]).filter(x => x[1] < 12).sort((a, b) => ((b[0][5] ? 99 : b[0][4] || 0) - (a[0][5] ? 99 : a[0][4] || 0)))[0];
       let tp = null; try { tp = envTp ? envTp(la, lo) : null; } catch { }
-      const t = temperCouplet(f.p, { tp, meso: near ? near[0][4] || 0 : 0, tvs: !!(near && near[0][5]), rangeKm: f.r });
+      const wn = warns.filter(w => { try { return inGeom(lo, la, w.geom); } catch { return false; } }), warn = wn.some(w => w.kind === "tor") ? "tor" : wn.length ? "svr" : null; f.warn = warn;
+      const t = temperCouplet(f.p, { tp, meso: near ? near[0][4] || 0 : 0, tvs: !!(near && near[0][5]), rangeKm: f.r, warn });
       f.research = f.p; f.lowered = t.why; f.raw = t.p; f.p = calCouplet(t.p); }
     const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
     found.sort((a, b) => rank(b) - rank(a));

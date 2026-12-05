@@ -11,6 +11,7 @@ const getJSON = async u => { const r = await fetch(u, { headers: UA, signal: Abo
 const fetchBytes = async u => { const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
 const io = { inflate: b => new Uint8Array(inflateSync(b)) };
 
+const EMB = !/\bplain\b/.test(process.env.REPLAY || process.argv.join(" ")); // add the word "plain" to replay the scan without the buried-in-a-line search
 const [siteId, start, end, ptsArg = ""] = (process.env.REPLAY || process.argv.slice(2).join(" ")).trim().split(/\s+/);
 if (!/^[A-Z]{3}$/.test(siteId || "") || !Date.parse(start) || !Date.parse(end)) { console.log("Replay request must look like: DGX 2026-12-04T15:50Z 2026-12-04T16:25Z 32.20,-89.84;32.22,-89.77"); process.exit(1); }
 const pts = ptsArg.split(";").map(s => s.split(",").map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
@@ -45,10 +46,15 @@ for (const ts of scans) {
     const score = new Map(); for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
     const order = [...score.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id), rank = order.indexOf(siteId);
     cellNote = `storm cells: ${cells.length} nationwide; K${siteId} had ${score.get(siteId) || 0} strong cells and ranked ${rank < 0 ? "nowhere (not scanned)" : `#${rank + 1} of ${order.length} (${rank < 8 ? "scanned" : "NOT in the 8 scanned"})`}; top 8: ${order.slice(0, 8).join(" ")}`; } catch (e) { cellNote += ` (${e.message})`; }
-  let keep = []; try { keep = await RankCore.scanCouplets({ site, ts, getTile, cellsAll, envTp }); } catch (e) { console.log(`${ts} scan failed: ${e.message}`); continue; }
+  // Warnings in force at that moment, from IEM's archive.
+  let warns = [], warnNote = "warnings: archive not available";
+  try { const sb = await getJSON(`https://mesonet.agron.iastate.edu/geojson/sbw.geojson?ts=${ts.slice(0, 16)}Z`); warns = (sb.features || []).filter(f => f.properties?.significance === "W" && (f.properties.phenomena === "TO" || (f.properties.phenomena === "SV" && /POSSIBLE/i.test(f.properties.tornadotag || "")))).map(f => ({ kind: f.properties.phenomena === "TO" ? "tor" : "svr", geom: f.geometry }));
+    warnNote = `warnings in force: ${warns.filter(w => w.kind === "tor").length} tornado, ${warns.filter(w => w.kind === "svr").length} severe with tornado possible; points inside one: ${pts.map(p => (warns.find(w => { try { return RankCore.inGeom(p[1], p[0], w.geom); } catch { return false; } }) || {}).kind || "none").join("/")}`; } catch (e) { warnNote += ` (${e.message})`; }
+  console.log(`   ${ts} ${warnNote}`);
+  let keep = []; try { keep = await RankCore.scanCouplets({ site, ts, getTile, cellsAll, envTp, warns, embedded: EMB }); } catch (e) { console.log(`${ts} scan failed: ${e.message}`); continue; }
   const kinds = {}; for (const f of keep) kinds[f.kind] = (kinds[f.kind] || 0) + 1;
   console.log(`\n== ${ts}  ${cellNote}\n   scan kept ${keep.length}: ${JSON.stringify(kinds)}`);
   for (const f of keep.filter(f => f.kind === "cyclonic").slice(0, 12)) { const d = pts.map(p => RankCore.kmBetween([f.lat, f.lon], p).toFixed(0)).join("/");
-    console.log(`   cyclonic at ${f.lat?.toFixed(3)},${f.lon?.toFixed(3)} vrot ${Math.round(f.vrot)} kt, ${f.dist?.toFixed(1)} km across, ${Math.round(f.r ?? 0)} km from radar; research ${(f.research ?? 0).toFixed(2)} -> after cuts ${(f.raw ?? 0).toFixed(3)} -> shown ${(f.p ?? 0).toFixed(3)}${pts.length ? `; km to points ${d}` : ""}${f.lowered?.length ? `; cut because: ${f.lowered.join("; ")}` : ""}`); }
+    console.log(`   ${f.emb ? "IN-LINE " : ""}cyclonic${f.warn ? ` [${f.warn} warning]` : ""} at ${f.lat?.toFixed(3)},${f.lon?.toFixed(3)} vrot ${Math.round(f.vrot)} kt, ${f.dist?.toFixed(1)} km across, ${Math.round(f.r ?? 0)} km from radar; research ${(f.research ?? 0).toFixed(2)} -> after cuts ${(f.raw ?? 0).toFixed(3)} -> shown ${(f.p ?? 0).toFixed(3)}${pts.length ? `; km to points ${d}` : ""}${f.lowered?.length ? `; cut because: ${f.lowered.join("; ")}` : ""}`); }
   for (const p of pts) console.log(`   near ${p.join(",")}: ${await near(ts, p)}`);
 }
