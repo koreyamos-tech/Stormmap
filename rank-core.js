@@ -523,7 +523,9 @@
       const wn = warns.filter(w => { try { return inGeom(lo, la, w.geom); } catch { return false; } }), warn = wn.some(w => w.kind === "tor") ? "tor" : wn.length ? "svr" : null; f.warn = warn;
       const t = temperCouplet(f.p, { tp, meso: near ? near[0][4] || 0 : 0, tvs: !!(near && near[0][5]), rangeKm: f.r, warn });
       f.research = f.p; f.lowered = t.why; f.raw = t.p; f.p = calCouplet(t.p); }
-    const rank = f => f.kind === "cyclonic" ? f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
+    // Rotation always goes first, strongest chance first, so a busy radar full of wind and divergence finds can't push it off
+    // the list (only 6 are kept per radar). Then wind, divergence and the rest.
+    const rank = f => f.kind === "cyclonic" ? 100 + f.p * 100 : f.kind === "wind" ? 14 : f.kind === "divergence" ? 12 : f.kind === "anticyclonic" ? 8 : 6;
     found.sort((a, b) => rank(b) - rank(a));
     // Only keep finds inside a storm the radars are tracking (40+ dBZ within ~10 mi); clear-air velocity is usually clutter or birds.
     const ll0 = f => [site.lat + f.y / 111.2, site.lon + f.x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
@@ -534,6 +536,7 @@
       if(f.kind === "cyclonic"){ if(f.raw < 0.03 && f.vrot < 35) continue; } // weak rotation with almost no tornado chance isn't worth listing
       else if(f.kind === "anticyclonic" || f.kind === "shear"){ if(f.vrot < 30) continue; }
       else if(f.kind === "divergence" || f.kind === "convergence"){ if(f.dv < 60) continue; }
+      if(f.kind === "cyclonic" && keep.filter(k => k.kind === "cyclonic").length >= 4) continue; // at most 4 rotation finds, leaving room for wind
       if(keep.every(k => Math.hypot(k.x - f.x, k.y - f.y) > 12)) keep.push(f);
       if(keep.length >= 6) break;
     }
