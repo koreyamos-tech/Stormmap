@@ -533,6 +533,22 @@ async function handle(req, env, ctx) {
   // Real-time radar: the newest NEXRAD Level III files for one radar, from the public NOAA/Unidata archive on AWS (files are
   // posted about a minute after each scan). /l3/list?site=SRX&p=N0G -> the newest keys (cached 15 s at the edge);
   // /l3/f/<key> -> that file (never changes, cached a day). Only radar product keys are accepted, so this is no open proxy.
+  // Health check: are the two warning sources the app uses (IEM's storm-based warnings, the NWS's own alerts) both live, and do
+  // they agree right now? Lists any active tornado / severe thunderstorm / flash flood warning one has and the other doesn't.
+  if (url.pathname === "/diag/warnings" && req.method === "GET") {
+    const now = Date.now(), t0 = Date.now(), grab = async (u, h) => { const t = Date.now(); try { const r = await fetch(u, { headers: h, signal: AbortSignal.timeout(12000) }); return { ok: r.ok, status: r.status, ms: Date.now() - t, j: r.ok ? await r.json() : null }; } catch (e) { return { ok: false, error: String(e.message || e), ms: Date.now() - t }; } };
+    const [iem, nws] = await Promise.all([grab("https://mesonet.agron.iastate.edu/geojson/sbw.py?t=" + now, { "User-Agent": UA["User-Agent"] }), grab("https://api.weather.gov/alerts/active?event=Tornado%20Warning,Severe%20Thunderstorm%20Warning,Flash%20Flood%20Warning", UA)]);
+    const PH = { "Tornado Warning": "TO", "Severe Thunderstorm Warning": "SV", "Flash Flood Warning": "FF" };
+    const I = new Map(), N = new Map();
+    for (const f of iem.j?.features || []) { const p = f.properties || {}; if (!["TO", "SV", "FF"].includes(p.phenomena) || p.significance !== "W" || ["CAN", "EXP"].includes(p.status) || !(Date.parse(p.polygon_end || p.expire) > now)) continue; I.set(`${p.wfo}.${p.phenomena}.${+p.eventid}`, { until: p.polygon_end || p.expire, status: p.status }); }
+    for (const f of nws.j?.features || []) { const a = f.properties || {}, v = ((a.parameters || {}).VTEC || []).map(String).find(x => !/^\/?[A-Z]\.(UPG|CAN|EXP)\./.test(x)) || "", m = /\.([A-Z]{4})\.([A-Z]{2})\.W\.(\d{4})\./.exec(v); if (!m || !(Date.parse(a.ends || a.expires) > now)) continue;
+      N.set(`${m[1].slice(1)}.${m[2]}.${+m[3]}`, { until: a.ends || a.expires, polygon: !!f.geometry, sent: a.sent }); }
+    const gen = iem.j?.generation_time || iem.j?.generated_at || iem.j?.valid_at || null, count = (M, ph) => [...M.keys()].filter(k => k.split(".")[1] === ph).length;
+    return json({ at: new Date(now).toISOString(), tookMs: Date.now() - t0,
+      iem: { ok: iem.ok, status: iem.status || null, error: iem.error || null, ms: iem.ms, generated: gen, ageMin: gen ? +((now - Date.parse(gen)) / 60e3).toFixed(1) : null, TO: count(I, "TO"), SV: count(I, "SV"), FF: count(I, "FF") },
+      nws: { ok: nws.ok, status: nws.status || null, error: nws.error || null, ms: nws.ms, TO: count(N, "TO"), SV: count(N, "SV"), FF: count(N, "FF"), withoutPolygon: [...N.values()].filter(x => !x.polygon).length },
+      onlyInNws: [...N.keys()].filter(k => !I.has(k)).map(k => ({ k, ...N.get(k) })), onlyInIem: [...I.keys()].filter(k => !N.has(k)).map(k => ({ k, ...I.get(k) })) }, 200, origin);
+  }
   // Backup feeds for the app when Iowa State's server is down: fetched here (these sources don't allow browsers to read them
   // directly) and passed through unchanged. Fixed list only; cached 60 s.
   if (url.pathname.startsWith("/px/") && req.method === "GET") {
