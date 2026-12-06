@@ -8,6 +8,7 @@
 // Re-checked a day later to catch late reports, then final. The summary groups tracks by the chance we gave, so the app can
 // show "when we said ~30%, a tornado followed X% of the time".
 import { crowdNear, CROWD_MIN } from "./spotters.mjs";
+import { latestN0S, tileSource, motionOf, bundledSites, nwsWarnings, compareSources } from "./l3scan.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const FILE = "data/couplets.json";
@@ -19,6 +20,9 @@ const GRADE_MIN = 0.5;
 const BUCKETS = [[GRADE_MIN, 0.70, "51–69%"], [0.70, 1.01, "70%+"]];
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+// IEM gets a short leash here: when it's down, the scan moves to the backups (NOAA radar files, NWS warnings) instead of
+// spending a minute per request waiting.
+const quick = (p, ms = 12000) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`no answer in ${ms / 1000} s`)), ms))]);
 const iso = ms => new Date(ms).toISOString();
 
 // Radars that must be scanned no matter how busy the rest of the country is: the one or two nearest every active tornado
@@ -43,23 +47,35 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
   const io = { inflate };
 
   // ---- 1) scan the radars with strong storms
-  let cellsGj, net;
+  // Normal: IEM's storm cells pick the radars, and IEM's velocity pictures are scanned. When IEM is down, the radars are picked
+  // from active NWS warnings and NOAA's own N0S files are scanned instead (scripts/l3scan.mjs). Without IEM's storm cells, rotation
+  // isn't corroborated by a tracked mesocyclone or TVS, so chances come out lower (a warning still corroborates).
+  let cellsGj = null, net = null;
   try {
     [cellsGj, net] = await Promise.all([
-      getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson"),
-      getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
+      quick(getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson"), 20000),
+      quick(getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD"))
     ]);
-  } catch (e) { console.log(`[couplets] storm cells unavailable: ${e.message}`); cellsGj = null; }
-  if (cellsGj && net) {
-    const cells = cellsGj.features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+  } catch (e) { console.log(`[couplets] IEM storm cells unavailable (${e.message}): backup mode, NOAA radar files and NWS warnings`); cellsGj = null; net = null; }
+  const iemDown = !cellsGj;
+  {
+    const cells = !cellsGj ? [] : cellsGj.features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
     const cellsAll = cells.filter(c => c.max_dbz >= 40).map(c => [c.lat, c.lon, c.drct, c.sknt, parseInt(c.meso) || 0, c.tvs && c.tvs !== "NONE" ? 1 : 0]);
     let torn = null; try { torn = await getJSON("https://www.spc.noaa.gov/products/outlook/day1otlk_torn.nolyr.geojson"); } catch { }
     const envTp = (lat, lon) => RankCore.torProbAt(torn, lat, lon);
     const score = new Map();
     for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
-    const sites = new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }]));
+    const sites = net ? new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }])) : bundledSites();
     let warned = [], warns = [];
-    try { const sbw = await getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson"); warned = warnedRadars(sbw, sites, RankCore.kmBetween).slice(0, 12);
+    try { let sbw; try { if (iemDown) throw new Error("IEM down"); sbw = await quick(getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson")); }
+      catch (e) { sbw = await nwsWarnings(u => quick(getJSON(u), 20000)); console.log(`[couplets] warnings from the NWS (IEM: ${e.message})`); }
+      // No storm cells: the radars covering active warnings stand in for "radars with strong storms".
+      if (!cellsGj) for (const f of sbw.features || []) { if (f.properties?.significance !== "W" || !f.geometry) continue;
+        const g = f.geometry, ring = g.type === "MultiPolygon" ? g.coordinates?.[0]?.[0] : g.coordinates?.[0]; if (!ring?.length) continue;
+        const lat = ring.reduce((t, c) => t + c[1], 0) / ring.length, lon = ring.reduce((t, c) => t + c[0], 0) / ring.length;
+        const n = [...sites.values()].map(r => [r.id, RankCore.kmBetween([lat, lon], [r.lat, r.lon])]).sort((a, b) => a[1] - b[1])[0];
+        if (n && n[1] <= 230) score.set(n[0], (score.get(n[0]) || 0) + 1); }
+      warned = warnedRadars(sbw, sites, RankCore.kmBetween).slice(0, 12);
       // The warning polygons themselves: rotation found inside one is corroborated by the forecaster who issued it.
       warns = (sbw.features || []).filter(f => f.geometry && f.properties?.significance === "W" && (f.properties.phenomena === "TO" || (f.properties.phenomena === "SV" && /POSSIBLE/i.test(f.properties.tornadotag || "")))).map(f => ({ kind: f.properties.phenomena === "TO" ? "tor" : "svr", geom: f.geometry })); } catch (e) { console.log(`[couplets] warnings unavailable: ${e.message}`); }
     // Warned radars first, then the busiest radars; the busiest list still gets at least 4 places on a big warning day.
@@ -86,26 +102,41 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     const radars = [...warned, ...cued.filter(id => !warned.includes(id)), ...busy.slice(0, Math.max(4, MAX_RADARS - warned.length - cued.filter(id => !warned.includes(id)).length))].map(id => sites.get(id)).filter(Boolean);
     const f16 = d => d.toISOString().slice(0, 16) + "Z";
     let found = 0;
+    let backupScans = 0, checked = false;
     for (const site of radars) {
-      let ts = null;
-      try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f16(new Date(now - 25 * MIN))}&end=${f16(new Date(now))}`);
+      let ts = null, src = "iem", l3 = null;
+      if (!iemDown) try { const j = await quick(getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f16(new Date(now - 25 * MIN))}&end=${f16(new Date(now))}`));
         ts = (j.scans || []).map(x => x.ts).pop() || null; } catch { }
-      if (!ts) continue;
-      const getTile = async url => { try { const { W, H: h, rgba } = await RankCore.pngRGBA(await fetchBytes(url), io); return RankCore.velFromRGBA(rgba, W * h); } catch { return null; } };
+      const useL3 = async why => { try { l3 = await latestN0S(site.id, now); } catch (e) { console.log(`[couplets] K${site.id} NOAA radar file unavailable: ${e.message}`); l3 = null; }
+        if (!l3) return false; ts = new Date(l3.t).toISOString(); src = "l3"; backupScans++; console.log(`[couplets] K${site.id} scanned from NOAA's N0S file (${why})`); return true; };
+      if (!ts && !(await useL3(iemDown ? "IEM down" : "no IEM scan"))) continue;
+      let iemTiles = 0;
+      const getTile = async url => { try { const { W, H: h, rgba } = await RankCore.pngRGBA(await fetchBytes(url), io); iemTiles++; return RankCore.velFromRGBA(rgba, W * h); } catch { return null; } };
       // The scanner asks for ~25 tiles at once; let at most 6 download at a time so IEM isn't hammered.
       let active = 0; const waiters = [];
       const limited = async url => { while (active >= 6) await new Promise(r => waiters.push(r)); active++;
         try { return await getTile(url); } finally { active--; waiters.shift()?.(); } };
       let keep = [];
-      try { keep = await RankCore.scanCouplets({ site, ts, getTile: limited, cellsAll, envTp, warns, embedded: true }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
+      try { keep = await RankCore.scanCouplets({ site, ts, getTile: src === "l3" ? tileSource(l3.prod) : limited, cellsAll, envTp, warns, embedded: true }); } catch (e) { console.log(`[couplets] K${site.id} scan failed: ${e.message}`); }
+      // IEM listed the scan but served none of its pictures: scan NOAA's file instead.
+      if (src === "iem" && iemTiles === 0 && (await useL3("IEM pictures unavailable"))) {
+        try { keep = await RankCore.scanCouplets({ site, ts, getTile: tileSource(l3.prod), cellsAll, envTp, warns, embedded: true }); } catch (e) { console.log(`[couplets] K${site.id} backup scan failed: ${e.message}`); } }
+      // Keep the backup honest: about once an hour, while IEM works, scan the same radar volume from both sources and log how
+      // closely they agree (per pixel and per rotation find). Logging only; nothing found here is kept.
+      if (src === "iem" && iemTiles > 0 && !checked && now - (Date.parse(sc.l3check?.last?.at) || 0) > 55 * MIN) { checked = true;
+        try { const twin = await latestN0S(site.id, now, { at: Date.parse(ts) });
+          if (twin) { const c = await compareSources({ site, ts, iemGetTile: limited, l3GetTile: tileSource(twin.prod), RankCore, scanArgs: { cellsAll, envTp, warns, embedded: true } });
+            sc.l3check = { last: { at: iso(now), ...c }, history: [...(sc.l3check?.history || []), { at: iso(now), site: c.site, pixels: c.pixels, same: c.same, within10: c.within10, finds: [c.finds.iem, c.finds.l3, c.finds.matched] }].slice(-72) };
+            console.log(`[couplets] backup check K${site.id}: ${c.pixels} pixels, ${Math.round((c.same ?? 0) * 100)}% same speed, ${Math.round((c.within10 ?? 0) * 100)}% within 10 kt; rotation finds IEM ${c.finds.iem} / NOAA ${c.finds.l3} / matched ${c.finds.matched}`); } }
+        catch (e) { console.log(`[couplets] backup check skipped: ${e.message}`); } }
       const t = Date.parse(ts);
       for (const f of keep) {
         if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.03 || f.warn)) continue;
         found++;
         // Storm motion from the nearest tracked cell (km/h toward east, north).
         const near = cellsAll.map(c => ({ c, d: RankCore.kmBetween([f.lat, f.lon], [c[0], c[1]]) })).filter(o => o.d < 16).sort((a, b) => a.d - b.d)[0]?.c;
-        const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : null;
-        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}), ...(crowdOnly.includes(site.id) ? { cue: 1 } : {}), // found on a radar the crowd cue added
+        const mv = near && near[3] > 0 ? (() => { const d = ((near[2] + 180) % 360) * Math.PI / 180, s = near[3] * 1.852; return [+(s * Math.sin(d)).toFixed(1), +(s * Math.cos(d)).toFixed(1)]; })() : src === "l3" ? motionOf(l3.prod) : null; // no tracked cell: the radar's average storm motion
+        const det = { t: iso(t), lat: +f.lat.toFixed(3), lon: +f.lon.toFixed(3), p: +f.p.toFixed(3), raw: +(f.raw ?? f.p).toFixed(3), res: +(f.research ?? f.p).toFixed(3), vrot: Math.round(f.vrot), km: +f.dist.toFixed(1), ft: f.ft, site: site.id, ...(f.warn ? { warn: f.warn } : {}), ...(f.emb ? { emb: 1 } : {}), ...(crowdOnly.includes(site.id) ? { cue: 1 } : {}), ...(src === "l3" ? { src: "l3" } : {}), // found on a radar the crowd cue added
           ...(() => { const sn = crowdNear(spotters, f.lat, f.lon, RankCore.kmBetween); return sn ? { sn } : {}; })() }; // spotters/chasers closing in on this storm, and all within 25 mi (counts only)
         // Chaser-crowd hint: once verified storms show that rotation with a large group closing in produces tornadoes more
         // (or less) often than its chance said, that learned factor is applied here (scripts/learn.mjs, fitCrowd). Off until then.
@@ -141,7 +172,8 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     const hk = iso(now).slice(0, 13); sc.watched ||= {}; sc.watched[hk] = [...new Set([...(sc.watched[hk] || []), ...radars.map(r => r.id)])];
     for (const k of Object.keys(sc.watched)) if (Date.parse(k + ":00:00Z") < now - 36 * H) delete sc.watched[k];
     sc.sites ||= {}; for (const r of radars) sc.sites[r.id] = [+r.lat.toFixed(2), +r.lon.toFixed(2)];
-    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}; ${warned.length} for warnings${crowdOnly.length ? `, ${crowdOnly.length} added by the crowd cue` : ""}) of ${score.size} with strong storms, ${found} couplets logged`);
+    if (backupScans) { sc.backup ||= {}; sc.backup[iso(now).slice(0, 13)] = (sc.backup[iso(now).slice(0, 13)] || 0) + backupScans; for (const k of Object.keys(sc.backup)) if (Date.parse(k + ":00:00Z") < now - 7 * 24 * H) delete sc.backup[k]; }
+    console.log(`[couplets] scanned ${radars.length} radars (${radars.map(r => r.id).join(" ")}; ${warned.length} for warnings${crowdOnly.length ? `, ${crowdOnly.length} added by the crowd cue` : ""}${backupScans ? `, ${backupScans} from NOAA's files` : ""}) of ${score.size} ${iemDown ? "with active warnings (IEM down)" : "with strong storms"}, ${found} couplets logged`);
   }
 
   // ---- 2) verify finished tracks against NWS tornado reports

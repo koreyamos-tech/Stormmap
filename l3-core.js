@@ -5,13 +5,15 @@
 //   153 N0B super-res reflectivity (dBZ)      154 N0G super-res base velocity (m/s, negative = toward the radar)
 //    99 N0U base velocity (m/s)                94 N0Q digital reflectivity (dBZ)
 //   161 N0C correlation coefficient (0-1.05)  159 N0X differential reflectivity (dB)
+//    56 N0S storm-relative velocity (knots, 16 levels, 1 km x 1 degree; run-length packet AF1F). The radar's average storm
+//       motion is in the header (stormMotion: knots, degrees the storms move FROM). The couplet scanner's backup source.
 // Format: NWS ICD for the RPG to Class 1 User, 2620001 (message header, product description block, symbology block).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(() => require("seek-bzip"));
   else root.L3Core = factory(() => root.L3Bz);
 })(typeof self !== "undefined" ? self : this, function (bzip) {
-  const KNOWN = new Set([94, 99, 153, 154, 159, 161]);
-  const NAMES = { 94: "N0Q", 99: "N0U", 153: "N0B", 154: "N0G", 159: "N0X", 161: "N0C" };
+  const KNOWN = new Set([56, 94, 99, 153, 154, 159, 161]);
+  const NAMES = { 56: "N0S", 94: "N0Q", 99: "N0U", 153: "N0B", 154: "N0G", 159: "N0X", 161: "N0C" };
 
   // Where the product message starts: files carry a short text (WMO) header first. The message header's first halfword
   // is the product code, and the product description block starts 18 bytes in with a -1 divider.
@@ -25,6 +27,11 @@
   // level (0-255) -> value, from the product's threshold halfwords. 0 = no signal, 1 = range folded (both null).
   function levelMap(code, dv, h) {
     const T = new Float32Array(256).fill(NaN);
+    if (code === 56) { // 16 data-level halfwords: high byte = flags (0x80: special code, 0x01: negative), low byte = value (knots)
+      for (let l = 0; l < 16; l++) { const w = dv.getUint16(h + 60 + l * 2), v = w & 0xff;
+        T[l] = w & 0x8000 ? (v === 3 ? -9999 : NaN) : (w & 0x0100 ? -v : v); }
+      return T;
+    }
     if (code === 161 || code === 159) { // scaled float encoding: value = (level - offset) / scale
       const scale = dv.getFloat32(h + 60), offset = dv.getFloat32(h + 64);
       for (let l = 2; l < 256; l++) T[l] = (l - offset) / scale;
@@ -47,8 +54,9 @@
       vcp: dv.getInt16(h + 34), time: Date.UTC(1970, 0, day, 0, 0, secs), // volume scan start (day 1 = 1 Jan 1970)
       elev: dv.getInt16(h + 58) / 10, levels: levelMap(code, dv, h),
     };
+    if (code === 56) { out.unit = "kt"; out.stormMotion = { kt: dv.getInt16(h + 100) / 10, dir: dv.getInt16(h + 102) / 10 }; }
     // The symbology block: compressed (bzip2) right after the 120-byte headers when halfword 51 says so.
-    const comp = dv.getInt16(h + 100);
+    const comp = code === 56 ? 0 : dv.getInt16(h + 100); // N0S keeps storm motion in that halfword, and is never compressed
     let sym, so;
     if (comp === 1) { const raw = bzip().decode(u8.subarray(h + 120)); sym = raw instanceof Uint8Array ? raw : new Uint8Array(raw); so = 0; }
     else { sym = u8; so = h + dv.getInt32(h + 108) * 2; }
@@ -56,6 +64,18 @@
     if (sv.getInt16(so) !== -1) throw new Error("symbology block not found");
     let p = so + 16; // block divider, id, length, layers; layer divider, layer length
     const pk = sv.getUint16(p);
+    if (pk === 0xAF1F) { // run-length radials (16 levels): each byte = run length (high 4 bits) and level (low 4 bits)
+      const firstBin = sv.getInt16(p + 2), nBins = sv.getInt16(p + 4), nRad = sv.getInt16(p + 12);
+      out.nBins = nBins; out.rangeScale = sv.getInt16(p + 10); out.gateKm = 1; out.firstKm = firstBin;
+      p += 14; const radials = [];
+      for (let r = 0; r < nRad; r++) {
+        const nh = sv.getInt16(p), az = sv.getInt16(p + 2) / 10, daz = sv.getInt16(p + 4) / 10, data = new Uint8Array(nBins);
+        let b = 0; for (let k = 0; k < nh * 2 && b < nBins; k++) { const x = sym[p + 6 + k], run = x >> 4, lev = x & 15; for (let n = 0; n < run && b < nBins; n++) data[b++] = lev; }
+        radials.push({ az, daz, data }); p += 6 + nh * 2;
+      }
+      out.radials = radials;
+      return out;
+    }
     if (pk !== 16) throw new Error("unsupported packet " + pk);
     const firstBin = sv.getInt16(p + 2), nBins = sv.getInt16(p + 4), scale = sv.getInt16(p + 10), nRad = sv.getInt16(p + 12);
     out.nBins = nBins; out.rangeScale = scale;
