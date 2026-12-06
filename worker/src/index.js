@@ -19,6 +19,7 @@
 // source of truth), "sent" / "sentS" / "sentT" (what each kind of check has sent, 2 days), "hb" (when each check last ran).
 import { generateVapid, sendPush } from "./webpush.js";
 import ScanCore from "../../scan-core.js";
+import L3Core from "../../l3-core.js";
 
 const SITE = "https://koreyamos-tech.github.io/Stormmap/";
 const FB_KEY_HASH = "e135817c6109aae8f14bc24218ad9cac8c07d049f62d42a9454dc93dd85abeb3";
@@ -39,7 +40,9 @@ const DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW"
 const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
 const bearing = (from, to) => (Math.atan2((to[1] - from[1]) * Math.cos(from[0] * Math.PI / 180), to[0] - from[0]) * 180 / Math.PI + 360) % 360;
 const clock = (ms, tz) => { try { return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz || "America/Chicago" }); } catch { return new Date(ms).toISOString().slice(11, 16) + " UTC"; } };
-async function getJSON(url, headers = UA) { const r = await fetch(url, { headers, cf: { cacheTtl: 60 } }); if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`); return r.json(); }
+// Every outside request gives up after 8 seconds: a source that accepts the connection and never answers (IEM, Dec 6 2026)
+// must not hold up a whole check.
+async function getJSON(url, headers = UA) { const r = await fetch(url, { headers, cf: { cacheTtl: 60 }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`); return r.json(); }
 function inRing(x, y, ring) { let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j];
     if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside; } return inside; }
@@ -369,19 +372,54 @@ async function zonesOf(getJ, spot) {
 // Timer corrections learned from graded storms (data/learn.json, refreshed every 30 minutes).
 let learnAt = 0;
 async function useLearn(run, now) { if (now - learnAt < 30 * 60e3) return; learnAt = now; try { ScanCore.setLearn(await run.json(DATA + "learn.json", {})); } catch { } }
+// ---------- backup storm picture (when IEM is down or behind) ----------
+// Each radar's composite reflectivity file (NCR) from NOAA's public Level III bucket: it carries the radar's own storm table
+// (the same one IEM's storm feed is built from) and a 1 km reflectivity picture, and it isn't compressed, so it's cheap to read.
+const L3B = "https://unidata-nexrad-level3.s3.amazonaws.com";
+let SITES = null; const ncrMem = new Map();
+async function radarSites(run) { if (!SITES) SITES = (await run.json(SITE + "data/nexrad.json", {})).sites.map(([id, lat, lon]) => ({ id, lat, lon })); return SITES; }
+async function ncrFor(run, site, now) {
+  const c = ncrMem.get(site); if (c && now - c.at < 100e3) return c.prod;
+  const pre = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${site}_NCR_${d.getUTCFullYear()}_${z(d.getUTCMonth() + 1)}_${z(d.getUTCDate())}_${z(d.getUTCHours())}`; };
+  const keys = [];
+  for (const t of new Date(now).getUTCMinutes() < 12 ? [now - 3600e3, now] : [now]) { run.n++; const r = await fetch(`${L3B}/?list-type=2&prefix=${pre(t)}`, { signal: AbortSignal.timeout(8000) }); if (r.ok) keys.push(...[...(await r.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1])); }
+  const key = keys.sort().pop(); if (!key) return null;
+  run.n++; const r = await fetch(`${L3B}/${key}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) return null;
+  const prod = L3Core.parse(new Uint8Array(await r.arrayBuffer())); if (prod.code !== 37 || now - prod.time > 12 * 60e3) return null; // 12+ minutes old = unknown
+  ncrMem.set(site, { at: now, prod }); if (ncrMem.size > 12) ncrMem.delete(ncrMem.keys().next().value);
+  return prod;
+}
+// Storm cells, a reflectivity reader and the picture's time for one spot, from its (up to 3) nearest radars within 230 km.
+// A point no radar covers reads as unknown (null) within 120 km of the spot, and as nothing beyond that: the backup can time a
+// storm that is close, but can't promise what's far upstream.
+export async function backupPicture(run, spot, now) {
+  const near = (await radarSites(run)).map(r => [r, km(spot, [r.lat, r.lon])]).filter(x => x[1] < 230).sort((a, b) => a[1] - b[1]).slice(0, 3);
+  const prods = []; for (const [r] of near) { try { const p = await ncrFor(run, r.id, now); if (p) prods.push({ id: r.id, p }); } catch { } if (prods.length >= 2) break; }
+  if (!prods.length) return null;
+  const dbzAt = async (la, lo) => { const order = prods.map(x => [x, km([la, lo], [x.p.lat, x.p.lon])]).sort((a, b) => a[1] - b[1]);
+    for (const [x] of order) { const v = L3Core.rasterAt(x.p, la, lo); if (v != null) return v; }
+    return km(spot, [la, lo]) > 120 ? 0 : null; };
+  return { cells: prods.flatMap(x => L3Core.stormCells(x.p, x.id)), dbzAt, at: Math.min(now, Math.max(...prods.map(x => x.p.time))), radars: prods.map(x => x.id) };
+}
 async function timerCheck(env) {
   const run = io(), subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now();
   const list = Object.values(subs).filter(s => (s.prefs || {}).timers !== false); if (!list.length) return { timers: 0 };
-  let cells; try { cells = await loadCells(run); } catch { return { timers: list.length, error: "storm data" }; }
+  // Normal: IEM's storm cells and radar mosaic. If either is down or behind, each spot is checked from NOAA's own radar files instead.
+  let cells = null, at = null, dbzAt = null, backup = false;
+  try { cells = await loadCells(run); } catch { backup = true; }
   // Only spots with a real storm (40+ dBZ) within 150 km need a radar scan. At most 4 a run (rotating) to fit the free plan's CPU budget.
-  let todo = list.filter(s => cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150));
-  if (!todo.length) return { timers: list.length, scanned: 0 };
+  let todo = backup ? list : list.filter(s => cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150));
+  if (!todo.length) { await beat(env, "timer", now); return { timers: list.length, scanned: 0 }; }
   if (todo.length > 4) { const st = Math.floor(now / 120e3) * 4 % todo.length; todo = todo.slice(st).concat(todo.slice(0, st)).slice(0, 4); }
-  const at = await radarTime(run, now); if (!at) return { timers: list.length, error: "radar stale or unreachable" };
-  await useLearn(run, now);
-  const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env), dbzAt = await radarReader(run, now);
-  const queue = []; let noted = false;
+  if (!backup) { at = await radarTime(run, now); if (at) try { dbzAt = await radarReader(run, now); } catch { dbzAt = null; } if (!at || !dbzAt) backup = true; }
+  await useLearn(run, now).catch(() => {});
+  const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env);
+  const queue = []; let noted = false, onBackup = 0;
+  const iem = { cells, at, dbzAt };
   for (const s of todo) {
+    if (backup) { const b = await backupPicture(run, s.spot, now).catch(() => null); if (!b) continue;
+      if (!b.cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150)) continue;
+      cells = b.cells; at = b.at; dbzAt = b.dbzAt; onBackup++; } else ({ cells, at, dbzAt } = iem);
     let res = null; try { res = ScanCore.firm(await ScanCore.scanLine({ lat: s.spot[0], lon: s.spot[1], cells, dbzAt, now: at })); } catch { } // no "storm arriving" alert unless the storm is solid
     if (!res || res.error) continue;
     // receipt bookkeeping: the first check with the storm overhead after an arrival alert = when it really got here
@@ -397,8 +435,20 @@ async function timerCheck(env) {
   await dropSubs(env, r.gone);
   if (r.changed || noted) await saveSent(env, "timer", sent, now);
   await beat(env, "timer", now);
-  return { timers: list.length, scanned: todo.length, pushed: r.pushed, deferred: r.deferred, fetches: run.n };
+  return { timers: list.length, scanned: todo.length, backup: onBackup, pushed: r.pushed, deferred: r.deferred, fetches: run.n };
 }
+
+// Backup for report alerts: tornado reports from SPC's preliminary list for the storm day, shaped like IEM's reports.
+// (SPC's list doesn't say who made each report, so hail and wind reports, which need a confirmed source, aren't taken from it.)
+export function parseSpcTornadoes(csv, now) {
+  const d0 = new Date(now - 12 * H), day = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()), out = []; let tor = false;
+  for (const line of String(csv).split(/\r?\n/)) { if (/^Time,/.test(line)) { tor = /F_Scale/i.test(line); continue; } if (!tor || !line.trim()) continue;
+    const c = line.split(","), hh = +c[0].slice(0, 2), mm = +c[0].slice(2, 4), lat = +c[5], lon = +c[6]; if (c.length < 8 || isNaN(hh) || !isFinite(lat) || !isFinite(lon)) continue;
+    const valid = day + ((hh < 12 ? 24 : 0) + hh) * H + mm * 60e3; if (valid > now + 10 * 60e3) continue;
+    out.push({ typetext: "TORNADO", valid: new Date(valid).toISOString(), lat, lon, city: c[2], state: c[4], source: "", magf: 0, unit: "", product_id: `SPC${c[0]}`, remark: c.slice(7).join(",").replace(/\s*\([A-Z]{3}\)\s*$/, "") }); }
+  return out;
+}
+async function spcTornadoReports(run, now) { run.n++; const r = await fetch("https://www.spc.noaa.gov/climo/reports/today.csv", { headers: { "User-Agent": UA["User-Agent"] }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error("spc " + r.status); return parseSpcTornadoes(await r.text(), now); }
 
 // ---------- checks ----------
 async function check(env, kind) {
@@ -412,7 +462,8 @@ async function check(env, kind) {
     try { torWarns = (await run.json("https://api.weather.gov/alerts/active?event=Tornado%20Warning")).features || []; } catch { }
     // storm cells only when someone needs them (couplet/TVS or supercell alerts, or approach alerts with countdowns off)
     if (list.some(s => s.prefs?.couplets || s.prefs?.supercells || (s.prefs?.timers === false && s.prefs?.approach !== false))) try { cells = await loadCells(run); } catch { }
-    if (list.some(s => s.prefs?.reports !== false)) try { lsrs = (await run.json("https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=1", {})).features.map(f => f.properties); } catch { }
+    if (list.some(s => s.prefs?.reports !== false)) try { lsrs = (await run.json("https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=1", {})).features.map(f => f.properties); }
+      catch { try { lsrs = await spcTornadoReports(run, now); } catch { } } // IEM down: tornado reports from SPC's list
     if (list.some(s => s.prefs?.couplets)) try { couplets = await run.json(DATA + "couplets.json?t=" + Math.floor(now / 60e3), {}); } catch { }
   } else {
     for (const day of [1, 2, 3]) try { const cat = await run.json(`${OUT}day${day}otlk_cat.nolyr.geojson`, {}); outlooks.push({ day, cat, valid: cat.features[0]?.properties?.VALID_ISO || String(day) }); } catch { }

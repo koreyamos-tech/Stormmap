@@ -5,7 +5,7 @@ name: Deploy alerts server
 on:
   push:
     branches: [main]
-    paths: ["worker/**", "scan-core.js", ".github/workflows/alerts.yml"]
+    paths: ["worker/**", "scan-core.js", "l3-core.js", ".github/workflows/alerts.yml"]
   workflow_dispatch:
 
 permissions:

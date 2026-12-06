@@ -7,13 +7,18 @@
 //   161 N0C correlation coefficient (0-1.05)  159 N0X differential reflectivity (dB)
 //    56 N0S storm-relative velocity (knots, 16 levels, 1 km x 1 degree; run-length packet AF1F). The radar's average storm
 //       motion is in the header (stormMotion: knots, degrees the storms move FROM). The couplet scanner's backup source.
+//    37 NCR composite reflectivity (dBZ, 16 levels of 5, 1 km grid out to 232 km; raster packet BA07/BA0F), with the radar's
+//       storm table in its graphic block (stormCells: ID, position, TVS, mesocyclone, hail, VIL, max dBZ, top, motion). This is
+//       what IEM's storm-tracking feed is made from, so it is the backup for storm cells and for storm timers.
 // Format: NWS ICD for the RPG to Class 1 User, 2620001 (message header, product description block, symbology block).
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(() => require("seek-bzip"));
+  // (the bzip2 reader is looked up only when a compressed file is read, and in a way bundlers don't follow: the alerts server
+  // bundles this file but only reads uncompressed products)
+  if (typeof module === "object" && module.exports) { const req = typeof require === "function" ? require : null; module.exports = factory(() => req("seek-bzip")); }
   else root.L3Core = factory(() => root.L3Bz);
 })(typeof self !== "undefined" ? self : this, function (bzip) {
-  const KNOWN = new Set([56, 94, 99, 153, 154, 159, 161]);
-  const NAMES = { 56: "N0S", 94: "N0Q", 99: "N0U", 153: "N0B", 154: "N0G", 159: "N0X", 161: "N0C" };
+  const KNOWN = new Set([37, 56, 94, 99, 153, 154, 159, 161]);
+  const NAMES = { 37: "NCR", 56: "N0S", 94: "N0Q", 99: "N0U", 153: "N0B", 154: "N0G", 159: "N0X", 161: "N0C" };
 
   // Where the product message starts: files carry a short text (WMO) header first. The message header's first halfword
   // is the product code, and the product description block starts 18 bytes in with a -1 divider.
@@ -27,7 +32,7 @@
   // level (0-255) -> value, from the product's threshold halfwords. 0 = no signal, 1 = range folded (both null).
   function levelMap(code, dv, h) {
     const T = new Float32Array(256).fill(NaN);
-    if (code === 56) { // 16 data-level halfwords: high byte = flags (0x80: special code, 0x01: negative), low byte = value (knots)
+    if (code === 56 || code === 37) { // 16 data-level halfwords: high byte = flags (0x80: special code, 0x01: negative), low byte = value (knots)
       for (let l = 0; l < 16; l++) { const w = dv.getUint16(h + 60 + l * 2), v = w & 0xff;
         T[l] = w & 0x8000 ? (v === 3 ? -9999 : NaN) : (w & 0x0100 ? -v : v); }
       return T;
@@ -56,7 +61,7 @@
     };
     if (code === 56) { out.unit = "kt"; out.stormMotion = { kt: dv.getInt16(h + 100) / 10, dir: dv.getInt16(h + 102) / 10 }; }
     // The symbology block: compressed (bzip2) right after the 120-byte headers when halfword 51 says so.
-    const comp = code === 56 ? 0 : dv.getInt16(h + 100); // N0S keeps storm motion in that halfword, and is never compressed
+    const comp = code === 56 || code === 37 ? 0 : dv.getInt16(h + 100); // N0S keeps storm motion in that halfword, and is never compressed
     let sym, so;
     if (comp === 1) { const raw = bzip().decode(u8.subarray(h + 120)); sym = raw instanceof Uint8Array ? raw : new Uint8Array(raw); so = 0; }
     else { sym = u8; so = h + dv.getInt32(h + 108) * 2; }
@@ -64,6 +69,22 @@
     if (sv.getInt16(so) !== -1) throw new Error("symbology block not found");
     let p = so + 16; // block divider, id, length, layers; layer divider, layer length
     const pk = sv.getUint16(p);
+    if (pk === 0xBA0F || pk === 0xBA07) { // raster: rows from the north edge, each run-length coded like the radials below
+      const nRows = sv.getInt16(p + 18); let q = p + 22; const rows = [];
+      for (let r = 0; r < nRows; r++) { const nb = sv.getInt16(q), row = new Uint8Array(nRows); let b = 0;
+        for (let k = 0; k < nb && b < nRows; k++) { const x = sym[q + 2 + k], run = x >> 4, lev = x & 15; for (let n = 0; n < run && b < nRows; n++) row[b++] = lev; }
+        rows.push(row); q += 2 + nb; }
+      out.raster = { n: nRows, resKm: 1, rows }; out.radials = [];
+      // Graphic block: pages of text packets (code 8: color, x, y, characters; code 1: x, y, characters).
+      out.text = []; const go = dv.getInt32(h + 112) * 2;
+      if (go > 0 && h + go + 10 < dv.byteLength && dv.getInt16(h + go) === -1 && dv.getInt16(h + go + 2) === 2) { let g = h + go + 10; const pages = dv.getInt16(h + go + 8);
+        for (let pg = 0; pg < pages && g + 4 <= dv.byteLength; pg++) { const end = g + 4 + dv.getInt16(g + 2); g += 4;
+          while (g + 4 <= end && g + 4 <= dv.byteLength) { const code = dv.getUint16(g), len = dv.getUint16(g + 2), skip = code === 8 ? 6 : code === 1 ? 4 : -1;
+            if (skip > 0) { let t = ""; for (let k = g + 4 + skip; k < g + 4 + len && k < dv.byteLength; k++) t += String.fromCharCode(dv.getUint8(k)); out.text.push(t); }
+            g += 4 + len; }
+          g = end; } }
+      return out;
+    }
     if (pk === 0xAF1F) { // run-length radials (16 levels): each byte = run length (high 4 bits) and level (low 4 bits)
       const firstBin = sv.getInt16(p + 2), nBins = sv.getInt16(p + 4), nRad = sv.getInt16(p + 12);
       out.nBins = nBins; out.rangeScale = sv.getInt16(p + 10); out.gateKm = 1; out.firstKm = firstBin;
@@ -104,6 +125,27 @@
     const r = rad[Math.round(((azDeg % 360) + 360) % 360 * 10) % 3600]; if (!r) return null;
     const bin = Math.floor((kmGround - prod.firstKm) / prod.gateKm); if (bin < 0 || bin >= r.data.length) return null;
     const v = prod.levels[r.data[bin]]; return Number.isNaN(v) ? null : v;
+  }
+
+  // Composite reflectivity (NCR) at a point: dBZ, 0 = nothing there, null = outside this radar's picture.
+  function rasterAt(prod, lat, lon) {
+    const R = prod.raster; if (!R) return null;
+    const x = (lon - prod.lon) * 111.32 * Math.cos((lat + prod.lat) / 2 * Math.PI / 180), y = (lat - prod.lat) * 110.574;
+    if (Math.hypot(x, y) > R.n / 2 * R.resKm - 2) return null;
+    const c = Math.floor(x / R.resKm + R.n / 2), r = Math.floor(R.n / 2 - y / R.resKm); if (r < 0 || c < 0 || r >= R.n || c >= R.n) return null;
+    const v = prod.levels[R.rows[r][c]]; return Number.isNaN(v) || v < 5 ? 0 : v;
+  }
+  // The radar's storm table (NCR graphic block) as storm cells, with the same field names as IEM's nexrad_attr feed.
+  // Lines look like: "    M0  309/  8 TVS    13   30/ 30/ 0.75    30  65 10.2 >18.1  226/ 16  " (range in nautical miles).
+  function stormCells(prod, siteId) {
+    const out = [], D = Math.PI / 180, num = x => { const v = parseFloat(String(x).replace(/[<>]/g, "")); return Number.isFinite(v) ? v : 0; };
+    for (const line of prod.text || []) {
+      const m = /^\s*([A-Z]\d)\s+(\d+)\/\s*(\d+)\s+(TVS|ETVS|NONE)\s+(\S+)\s+(?:(\S+?)\/\s*(\S+?)\/\s*(\S+)|UNKNOWN)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(?:(\d+)\/\s*(\d+)|NEW)/.exec(line); if (!m) continue;
+      const az = +m[2], km = +m[3] * 1.852, lat = prod.lat + km * Math.cos(az * D) / 110.574, lon = prod.lon + km * Math.sin(az * D) / (111.32 * Math.cos((prod.lat + lat) / 2 * D));
+      out.push({ nexrad: siteId, storm_id: m[1], azimuth: az, range: +m[3], tvs: m[4], meso: m[5], posh: num(m[6] || 0), poh: num(m[7] || 0), max_size: num(m[8] || 0), vil: num(m[9]), max_dbz: num(m[10]),
+        max_dbz_height: num(m[11]), top: num(m[12]), drct: m[13] ? +m[13] : 0, sknt: m[14] ? +m[14] : 0, lat: +lat.toFixed(4), lon: +lon.toFixed(4), valid: new Date(prod.time).toISOString() });
+    }
+    return out;
   }
 
   // ---------- colors ----------
@@ -182,5 +224,5 @@
     return { w: W, h: H, rgba: new Uint8ClampedArray(renderGrid(prod, latRows, lonCols, { rangeKm, minVal }).buffer), bounds: [[lat0 - dLat, lon0 - dLon], [lat0 + dLat, lon0 + dLon]] };
   }
 
-  return { parse, at, groundKm, render, renderGrid, setRefColor, NAMES };
+  return { parse, at, rasterAt, stormCells, groundKm, render, renderGrid, setRefColor, NAMES };
 });
