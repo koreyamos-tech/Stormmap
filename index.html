@@ -33,6 +33,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 #vpanel{flex:2 1 0;min-height:0;position:relative;border-top:2px solid #2a3550;display:flex}
 #vmap{flex:1;min-width:0;background:#0a0e14}
 .vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Barlow,sans-serif;pointer-events:none}
+.vchip .vauto{margin-left:6px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font:inherit;font-weight:700;pointer-events:auto;cursor:pointer}
 .vchip i{display:inline-block;width:70px;height:7px;border-radius:4px;margin-left:8px;vertical-align:1px;background:linear-gradient(90deg,#02fc02,#06c501,#068f03,#7c977b,#987777,#a20000,#d80000,#fe0000)}
 #aoi{width:330px;overflow-y:auto;background:var(--panel);border-left:1px solid var(--line);padding:10px 12px}
 #aoi h3{font:700 16px/1.1 "Barlow Condensed",sans-serif;margin:0 0 6px}
@@ -1127,12 +1128,14 @@ const aoiMain = L.layerGroup().addTo(map), aoiV = L.layerGroup().addTo(vmap);
 function vSync(from, to, minZ){ if(vSyncing) return; vSyncing = true; to.setView(from.getCenter(), Math.max(from.getZoom(), minZ), {animate:false}); vSyncing = false; }
 map.on("move moveend zoomend", () => vSync(map, vmap, 7));
 vmap.on("move", () => vSync(vmap, map, 0));
-vmap.on("moveend", () => { clearTimeout(velMoveT); velMoveT = setTimeout(() => updateVel(), 500); }); // wait for the map to settle before picking a radar
+vmap.on("moveend", () => { clearTimeout(velMoveT); velMoveT = setTimeout(() => { updateVel(); if(lockedSite()) showV(); }, 400); }); // wait for the map to settle before picking a radar
 for(const m of [map, vmap]) m.on("dragstart", () => { vStick = 0; });
 function showV(){
   vLayers.forEach((l, k) => l.setOpacity(k === vIdx ? 0.92 : 0));
   const t = vTimes[vIdx], last = vTimes[vTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
-  $("vchip").innerHTML = vSite ? `K${vSite} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
+  const lk = lockedSite(), c = vmap.getCenter(), far = lk && kmBetween([c.lat, c.lng], [lk.lat, lk.lon]) > 230;
+  if(far){ $("vchip").innerHTML = `K${lk.id} is locked and too far from this view · <button type="button" class="vauto">Switch to Auto</button>`; $("vchip").querySelector(".vauto").addEventListener("click", () => setRadar(null)); return; }
+  $("vchip").innerHTML = vSite ? `K${vSite}${lk ? " (locked)" : ""} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
 }
 async function updateVel(force){
   if(view !== "pro") return; // velocity panel is Advanced-only
@@ -1151,20 +1154,26 @@ async function updateVel(force){
   // Display: NOAA's super-res (250 m) velocity in standard green/red. Scan: IEM's storm-relative velocity (has readable colors).
   // Both lookups start together, and the scan for couplets starts the moment its own list arrives: it doesn't wait for NOAA's display layer.
   vWant = site.id;
+  if(site.id !== vSite) $("vchip").innerHTML = `Loading K${site.id} velocity…`; // say right away which radar is coming, instead of leaving the old one up
   const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
   startScan();
-  try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 7000))]); if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-V_N); if(!scans.length) scans = t.slice(-1); } } catch {}
+  try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 3500))]); /* NOAA's list can be slow: after 3.5 s use IEM's frames instead */ if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-V_N); if(!scans.length) scans = t.slice(-1); } } catch {}
   if(!og) scans = srv;
   const key = site.id + "|" + (og ? "og" : "iem") + "|" + scans.join(",");
   if(key === vKey) return;
   const stamp = Date.now(), tk = ts => ts.replace(/[-:TZ]/g, "").slice(0, 12);
+  // Newest picture first: only it loads now, and the older animation frames start loading once it has finished, so the
+  // current velocity shows as fast as possible. Phones skip double-resolution tiles (4x the downloads for little gain).
   const layers = (scans.length ? scans : [null]).map(ts => og
-    ? L.tileLayer.wms(`https://opengeo.ncep.noaa.gov/geoserver/${og}/ows`, {className: "rlay", layers: `${og}_sr_bvel`, format: "image/png", transparent: true, version: "1.1.1", time: ts, detectRetina: true, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap)
+    ? L.tileLayer.wms(`https://opengeo.ncep.noaa.gov/geoserver/${og}/ows`, {className: "rlay", layers: `${og}_sr_bvel`, format: "image/png", transparent: true, version: "1.1.1", time: ts, detectRetina: !PHONE, maxZoom: 16, keepBuffer: 0, opacity: 0})
     : L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${ts ? tk(ts) : "0"}/{z}/{x}/{y}.png?t=${stamp}`,
-    {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0}).addTo(vmap));
+    {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0}));
+  const newest = layers[layers.length - 1]; newest.addTo(vmap);
+  let older = false; const addOlder = () => { if(older || vKey !== key) return; older = true; layers.slice(0, -1).forEach(l => l.addTo(vmap)); };
+  newest.once("load", addOlder); setTimeout(addOlder, 8000); // even if a tile never answers
   vOg = !!og;
   vLayers.forEach(l => vmap.removeLayer(l));
   vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key;
