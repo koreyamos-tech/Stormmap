@@ -946,7 +946,9 @@ const FRAME_MIN = PHONE ? [40,30,20,10,0] : [50,45,40,35,30,25,20,15,10,5,0];
 const HD = (window.devicePixelRatio || 1) >= 1.5;
 const rOpts = (native, extra) => Object.assign({className: "rlay", tileSize: HD ? 128 : 256, maxNativeZoom: HD ? native - 1 : native, maxZoom: 16, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS via IEM"}, extra);
 const FRAMES = FRAME_MIN.map(m => m ? "-m" + String(m).padStart(2, "0") + "m" : "");
-const STOPS = [[5,25,45,95,.08],[12,30,60,125,.3],[15,35,75,150,.5],[20,40,105,200,.8],[25,55,140,240,.9],[30,90,180,255,.95],[35,140,215,255,1],[40,190,240,255,1],[45,110,120,255,1],[50,135,80,240,1],[55,180,70,230,1],[60,235,80,200,1],[65,255,150,215,1],[72,255,255,255,1]];
+// "Aurora" (Dec 2026): ordinary rain stays cool and see-through (deep blue to teal), the storms that matter turn warm
+// (yellow 40, orange 45, coral red 50, magenta 55), and hail cores go violet to white-hot. [dBZ, r, g, b, opacity]
+const STOPS = [[5,40,50,120,.06],[12,45,70,170,.25],[18,50,110,230,.55],[24,40,170,250,.8],[30,30,215,220,.9],[35,90,230,160,.95],[40,235,235,90,1],[45,255,180,60,1],[50,255,105,70,1],[55,240,50,120,1],[60,200,60,220,1],[65,240,170,255,1],[70,255,255,255,1]];
 function rcolor(dbz){
   if(dbz < STOPS[0][0]) return [0,0,0,0];
   for(let i=1;i<STOPS.length;i++){ const a = STOPS[i-1], b = STOPS[i];
@@ -1488,7 +1490,7 @@ const bounds = L.layerGroup().addTo(map);
   } catch(e){ console.error("county outlines", e); }
 })();
 const rctl = L.DomUtil.create("div", "rctl", $("map"));
-const barStops = STOPS.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round((s[0]-5)/67*100)}%`).join(",");
+const barStops = STOPS.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round((s[0]-5)/65*100)}%`).join(",");
 const VBAR = "linear-gradient(90deg,#00ff00,#008f00,#2a5a2a,#777,#5a2a2a,#a00000,#ff2020)";
 rctl.innerHTML = `<button id="rPlay" type="button" aria-label="Pause radar loop">❚❚</button><span class="t" id="rTime">--</span><span class="ago" id="rAgo"></span><span class="stale" id="rStale" hidden></span><span class="bar" id="rBar" title="5 to 70+ dBZ" style="background:linear-gradient(90deg,${barStops})"></span>`;
 L.DomEvent.disableClickPropagation(rctl);
@@ -3699,7 +3701,7 @@ function renderLearn(level){
     <details class="hm-sx" ${level >= 7 ? "open" : ""}><summary>What should I do?</summary><div><ul>${todo}</ul></div></details>
     <details class="hm-sx"><summary>Watch vs. warning</summary><div><b>Watch</b> = conditions are right for dangerous storms in the area over the next several hours. Be ready.<br><b>Warning</b> = it's happening or about to, for your area. Act now.</div></details>
     <details class="hm-sx"><summary>What do the risk levels mean?</summary><div><ul>${[3,4,5,6,8].map(k => `<li><b>${LEVELS[k][0]}:</b> ${LEVELS[k][2]}</li>`).join("")}</ul>Even a low level can bring one dangerous storm. A higher level means more storms and more intense ones.</div></details>
-    <details class="hm-sx"><summary>Reading the radar</summary><div>The map shows rain and storms right now, looping over the last hour so you can see which way they move. Light blue is light rain; bright blue to purple is heavy rain; pink and white are the strongest cores, often with hail. Red outlines are tornado warnings, yellow outlines are severe thunderstorm warnings.</div></details>
+    <details class="hm-sx"><summary>Reading the radar</summary><div>The map shows rain and storms right now, looping over the last hour so you can see which way they move. Blue and teal are ordinary rain; yellow and orange are heavy rain and stronger storms; red and magenta are the strongest cores; violet and white mean very intense cores, often with hail. Red outlines are tornado warnings, yellow outlines are severe thunderstorm warnings.</div></details>
     <details class="hm-sx"><summary>How far ahead is this?</summary><div>Warnings come live from the National Weather Service. Risk levels come from the Storm Prediction Center's outlooks for today, tomorrow and the day after. Storm motion comes from the radar's own tracking and is updated every couple of minutes.</div></details></div>`;
 }
 
