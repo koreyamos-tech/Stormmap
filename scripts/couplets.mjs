@@ -8,10 +8,13 @@
 // Re-checked a day later to catch late reports, then final. The summary groups tracks by the chance we gave, so the app can
 // show "when we said ~30%, a tornado followed X% of the time".
 import { crowdNear, CROWD_MIN } from "./spotters.mjs";
-import { latestN0S, tileSource, motionOf, bundledSites, nwsWarnings, compareSources } from "./l3scan.mjs";
+import { latestN0S, tileSource, motionOf, bundledSites, nwsWarnings, compareSources, scanD } from "./l3scan.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const FILE = "data/couplets.json";
+// Shadow log: every couplet the live detector ("A") and the super-res shadow detector ("D", see scanD) find on the same radar
+// scans, graded against tornado reports a day later and folded into running counts. Nothing here is shown or alerted on.
+const SHADOW = "data/couplet-shadow.json";
 const H = 3600e3, MIN = 60e3;
 const HIT_KM = 16.1;      // 10 miles
 const MAX_RADARS = 8;
@@ -44,6 +47,7 @@ export function warnedRadars(sbw, sites, kmBetween) {
 
 export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns, spotters = null, now = Date.now() }) {
   const sc = read(FILE) || { started: iso(now), radiusMi: 10, tracks: [], scans: 0 };
+  const SH = read(SHADOW) || { started: iso(now), about: "A = live detector, D = super-res shadow detector, same radar scans. dets: [variant, minute, radar, lat, lon, vrot kt, chance before calibration, motion E, motion N]", dets: [], gradedTo: null, summary: {} };
   const io = { inflate };
 
   // ---- 1) scan the radars with strong storms
@@ -130,6 +134,12 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
             console.log(`[couplets] backup check K${site.id}: ${c.pixels} pixels, ${Math.round((c.same ?? 0) * 100)}% same speed, ${Math.round((c.within10 ?? 0) * 100)}% within 10 kt; rotation finds IEM ${c.finds.iem} / NOAA ${c.finds.l3} / matched ${c.finds.matched}`); } }
         catch (e) { console.log(`[couplets] backup check skipped: ${e.message}`); } }
       const t = Date.parse(ts);
+      if (process.env.SHADOW !== "0") try {
+        const d = await scanD({ site, ts, n0s: src === "l3" ? l3.prod : null, RankCore, scanArgs: { cellsAll, envTp, warns } });
+        if (d) { const m = Math.round(t / MIN), mv = d.mv || [0, 0], add = (v, f) => SH.dets.push([v, m, site.id, +f.lat.toFixed(3), +f.lon.toFixed(3), Math.round(f.vrot), +(f.raw ?? f.p).toFixed(3), mv[0], mv[1]]);
+          for (const f of keep) if (f.kind === "cyclonic" && (f.raw ?? f.p) >= 0.03) add("A", f);
+          for (const f of d.finds) if (f.kind === "cyclonic" && (f.raw ?? f.p) >= 0.03) add("D", f); }
+      } catch (e) { console.log(`[couplets] K${site.id} shadow scan skipped: ${e.message}`); }
       for (const f of keep) {
         if (f.kind !== "cyclonic" || !((f.raw ?? f.p) >= 0.03 || f.warn)) continue;
         found++;
@@ -205,6 +215,31 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       console.log(`[couplets] checked ${due.length} tracks against ${tor.length} tornado reports`);
     } catch (e) { console.log(`[couplets] tornado reports unavailable: ${e.message}`); }
   }
+
+  // ---- 2b) grade the shadow log (a day later, like final tracks): each sighting is a hit if a tornado was reported within
+  // 10 miles of where the storm was (projected along its motion) from 15 min before to 45 min after; and for each tornado
+  // report, whether each detector had rotation at 30%+ / 50%+ within 10 miles in the 30 minutes before it.
+  { const cutoff = now - 26 * H, due = SH.dets.filter(d => d[1] * MIN < cutoff);
+    if (due.length) try {
+      const t0 = Math.min(...due.map(d => d[1] * MIN)) - 45 * MIN, t1 = cutoff + 45 * MIN, tor = [];
+      for (let a = t0; a < t1; a += 24 * H) { const gj = await quick(getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${iso(a).slice(0, 16)}Z&ets=${iso(Math.min(t1, a + 24 * H)).slice(0, 16)}Z`), 30000);
+        for (const f of gj.features) if (f.properties.typetext === "TORNADO") tor.push({ t: Date.parse(f.properties.valid), lat: f.properties.lat, lon: f.properties.lon }); }
+      const at = (d, t) => { const dt = Math.max(-0.75, Math.min(0.75, (t - d[1] * MIN) / H)); return [d[3] + d[8] * dt / 111.2, d[4] + d[7] * dt / (111.2 * Math.cos(d[3] * Math.PI / 180))]; };
+      const S = SH.summary, P = [[0, 0.1, "<10%"], [0.1, 0.3, "10-29%"], [0.3, 0.5, "30-49%"], [0.5, 0.7, "50-69%"], [0.7, 2, "70%+"]], V = [[0, 40, "<40 kt"], [40, 50, "40-49 kt"], [50, 60, "50-59 kt"], [60, 70, "60-69 kt"], [70, 999, "70+ kt"]];
+      for (const v of ["A", "D"]) S[v] ||= { sightings: 0, hits: 0, byChance: P.map(b => [b[2], 0, 0]), bySpeed: V.map(b => [b[2], 0, 0]), tornadoes: 0, caught30: 0, caught50: 0 };
+      for (const d of due) { const hit = tor.some(r => r.t >= d[1] * MIN - 15 * MIN && r.t <= d[1] * MIN + 45 * MIN && RankCore.kmBetween(at(d, r.t), [r.lat, r.lon]) <= HIT_KM), s = S[d[0]]; if (!s) continue;
+        s.sightings++; if (hit) s.hits++;
+        const bp = P.findIndex(b => d[6] >= b[0] && d[6] < b[1]), bv = V.findIndex(b => d[5] >= b[0] && d[5] < b[1]);
+        if (bp >= 0) { s.byChance[bp][1]++; if (hit) s.byChance[bp][2]++; } if (bv >= 0) { s.bySpeed[bv][1]++; if (hit) s.bySpeed[bv][2]++; } }
+      // tornado reports whose 30-minute lead window is now fully graded, counted once
+      const from = SH.gradedTo ? Date.parse(SH.gradedTo) : t0 + 45 * MIN, to = cutoff - 5 * MIN;
+      for (const r of tor) { if (!(r.t > from && r.t <= to)) continue;
+        for (const v of ["A", "D"]) { const lead = SH.dets.filter(d => d[0] === v && d[1] * MIN >= r.t - 30 * MIN && d[1] * MIN <= r.t + 5 * MIN && RankCore.kmBetween(at(d, r.t), [r.lat, r.lon]) <= HIT_KM);
+          S[v].tornadoes++; if (lead.some(d => d[6] >= 0.3)) S[v].caught30++; if (lead.some(d => d[6] >= 0.5)) S[v].caught50++; } }
+      SH.gradedTo = iso(Math.max(from, to)); SH.dets = SH.dets.filter(d => d[1] * MIN >= cutoff); SH.summary.updated = iso(now);
+      console.log(`[couplets] shadow graded ${due.length} sightings; A ${S.A.hits}/${S.A.sightings} hit, tornadoes caught at 50%+ A ${S.A.caught50}/${S.A.tornadoes} vs D ${S.D.caught50}/${S.D.tornadoes}`);
+    } catch (e) { console.log(`[couplets] shadow grading waits: ${e.message}`); } }
+  writeFileSync(SHADOW, JSON.stringify(SH));
 
   // ---- 3) summary: how often a tornado followed, grouped by the chance we gave
   const graded = sc.tracks.filter(tr => tr.pmax > GRADE_MIN), done = graded.filter(tr => tr.checked);

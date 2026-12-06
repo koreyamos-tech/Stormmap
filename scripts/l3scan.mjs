@@ -130,3 +130,16 @@ export async function compareSources({ site, ts, iemGetTile, l3GetTile, RankCore
   return { site: site.id, ts, pixels: both, same: both ? +(same / both).toFixed(3) : null, within10: both ? +(near / both).toFixed(3) : null, iemOnly, l3Only,
     finds: { iem: fi.length, l3: fl.length, matched, vrot: { iem: fi.map(f => Math.round(f.vrot)), l3: fl.map(f => Math.round(f.vrot)) } } };
 }
+
+// Shadow detector "D" (being graded, not shown): the radar's super-res base velocity (N0G, 250 m x 0.5 deg) made storm-relative
+// with the radar's own storm motion (from its N0S file), read at real speeds with the one-gate rule. In the Dec 4-6, 2026 study
+// (scripts/study-couplets.mjs) it separated tornadic from non-tornadic couplets better than the live detector; the shadow log
+// checks that on every storm day before anything switches. Returns null when the radar's N0G or N0S file isn't there.
+export async function scanD({ site, ts, n0s = null, RankCore, scanArgs = {} }) {
+  const t = Date.parse(ts), nearest = list => list.sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+  const gk = nearest(await listL3(site.id, "N0G", t - 120e3, t + 120e3)); if (!gk || Math.abs(gk.t - t) > 90e3) return null;
+  let s = n0s; if (!s) { const sk = nearest(await listL3(site.id, "N0S", t - 120e3, t + 120e3)); if (!sk || Math.abs(sk.t - t) > 90e3) return null; s = await getL3(sk.key); }
+  const g = await getL3(gk.key), mv = motionOf(s);
+  const finds = await RankCore.scanCouplets({ site, ts, getTile: srmTileSource(g, mv, { binned: false }), gateRule: { gateKm: g.gateKm, beamDeg: 0.5 }, embedded: true, ...scanArgs });
+  return { finds, mv };
+}
