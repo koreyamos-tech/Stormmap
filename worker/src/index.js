@@ -477,7 +477,7 @@ async function handle(req, env, ctx) {
   }
   if (url.pathname === "/l3/list" && req.method === "GET") {
     const site = url.searchParams.get("site") || "", p = url.searchParams.get("p") || "";
-    if (!/^[A-Z]{3}$/.test(site) || !/^N0[BGCQUSX]$/.test(p)) return json({ error: "site and p please" }, 400, origin);
+    if (!/^[A-Z]{3}$/.test(site) || !/^[A-Z0-9]{3}$/.test(p)) return json({ error: "site and p please" }, 400, origin);
     const ck = new Request(`https://l3.cache/list/${site}/${p}`), hit = await caches.default.match(ck);
     if (hit) return new Response(hit.body, { headers: { "Content-Type": "application/json", ...cors(origin) } });
     const now = Date.now(), pre = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${site}_${p}_${d.getUTCFullYear()}_${z(d.getUTCMonth() + 1)}_${z(d.getUTCDate())}_${z(d.getUTCHours())}`; };
@@ -490,7 +490,7 @@ async function handle(req, env, ctx) {
   }
   if (url.pathname.startsWith("/l3/f/") && req.method === "GET") {
     const key = url.pathname.slice(6);
-    if (!/^[A-Z]{3}_N0[BGCQUSX]_\d{4}(_\d\d){5}$/.test(key)) return new Response("Not found", { status: 404, headers: cors(origin) });
+    if (!/^[A-Z]{3}_[A-Z0-9]{3}_\d{4}(_\d\d){5}$/.test(key)) return new Response("Not found", { status: 404, headers: cors(origin) });
     const ck = new Request(`https://l3.cache/f/${key}`); let r = await caches.default.match(ck);
     if (!r) { const up = await fetch(`https://unidata-nexrad-level3.s3.amazonaws.com/${key}`); if (!up.ok) return new Response("Not found", { status: 404, headers: cors(origin) });
       r = new Response(await up.arrayBuffer(), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=86400, immutable" } }); ctx.waitUntil(caches.default.put(ck, r.clone())); }
