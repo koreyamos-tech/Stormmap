@@ -1,4 +1,4 @@
-// Target Board alerts server (Cloudflare Worker + KV).
+// Stormline alerts server (Cloudflare Worker + KV).
 //
 // Phones sign up from the app with their spot and the alerts they want. Every 2 minutes this checks each spot for:
 //   - NWS warnings and watches (tornado, severe thunderstorm, flash flood)                      [Beginner, on by default]
@@ -21,7 +21,7 @@ import ScanCore from "../../scan-core.js";
 const SITE = "https://koreyamos-tech.github.io/Stormmap/";
 const FB_KEY_HASH = "e135817c6109aae8f14bc24218ad9cac8c07d049f62d42a9454dc93dd85abeb3";
 const ORIGINS = ["https://koreyamos-tech.github.io"];
-const UA = { "User-Agent": "Target Board alerts (github.com/koreyamos-tech/Stormmap)", Accept: "application/geo+json, application/json" };
+const UA = { "User-Agent": "Stormline alerts (github.com/koreyamos-tech/Stormmap)", Accept: "application/geo+json, application/json" };
 const DATA = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/data/data/";
 const OUT = "https://www.spc.noaa.gov/products/outlook/";
 const MAX_SUBS = 200; // free plan: about 40 pushes per 2-minute run; raise with Workers Paid

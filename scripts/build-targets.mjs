@@ -26,7 +26,7 @@ const { updateEvolve } = await import("./evolve.mjs");
 const { updateStreams } = await import("./streams.mjs");
 const ScanCore = require("../scan-core.js");
 
-const UA = { "User-Agent": "Stormmap target board (github.com/koreyamos-tech/Stormmap)" };
+const UA = { "User-Agent": "Stormline (github.com/koreyamos-tech/Stormmap)" };
 async function getJSON(url) {
   const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(60000) });
   if (!r.ok) { const e = new Error(`${new URL(url).host} returned ${r.status}`); e.status = r.status; throw e; }

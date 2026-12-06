@@ -14,7 +14,7 @@ const FILE = "data/offshore.json";
 const BUCKET = "https://noaa-goes19.s3.amazonaws.com/"; // GOES-East
 export const BOX = { s: 17, n: 31.5, w: -98.5, e: -79 };
 const WINDOW = 15 * 60e3, SHOW = 10 * 60e3, CELL = 0.1, MAX_PTS = 2500;
-const UA = { "User-Agent": "TargetBoard/1.0 (github.com/koreyamos-tech/Stormmap)" };
+const UA = { "User-Agent": "Stormline/1.0 (github.com/koreyamos-tech/Stormmap)" };
 
 const seen = new Map(); // file key -> { t, pts: [[lat, lon], ...] } for files already read during this run
 let h5 = null;
