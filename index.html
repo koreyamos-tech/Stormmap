@@ -1119,7 +1119,7 @@ setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
 // Colors -> speeds, the tornado-chance model and the couplet scan live in rank-core.js (shared with the scorecard job).
 const vBin = v => Math.abs(v) >= 55 ? "50+ kt" : `${Math.abs(v) - 5}–${Math.abs(v) + 4} kt`;
 const V_N = PHONE ? 5 : 10;
-let vOg = false, vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "", vStick = 0;
+let vPh = null, vOg = false, vSite = null, vLayers = [], vTimes = [], vIdx = 0, vKey = "", vSyncing = false, aoiKey = "", vStick = 0;
 let vWant = null, velMoveT = null;
 let aoiItems = [], aoiHide = []; // aoiHide: circles you removed from the maps (until the app is reopened)
 document.addEventListener("click", e => { const b = e.target.closest("[data-circ]"); if(!b) return;
@@ -1168,7 +1168,13 @@ async function updateVel(force){
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
-  startScan();
+  // Something to look at right away: IEM's newest velocity picture (pre-made tiles, fast) while NOAA's super-res is drawn on demand.
+  if(site.id !== vSite && srv.length && vWant === site.id){ if(vPh) vmap.removeLayer(vPh);
+    vPh = L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${srv[srv.length - 1].replace(/[-:TZ]/g, "").slice(0, 12)}/{z}/{x}/{y}.png`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0.92}).addTo(vmap);
+    vLayers.forEach(l => l.setOpacity(0)); $("vchip").innerHTML = `K${site.id} velocity · ${new Date(srv[srv.length - 1]).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} · sharper picture loading…`; }
+  // The rotation scan waits until the picture is up (or 6 s), so its ~25 tile downloads don't hold up what you're looking at.
+  let scanned = false; const scanSoon = () => { if(scanned) return; scanned = true; startScan(); };
+  if(vPh) vPh.once("load", () => setTimeout(scanSoon, 300)); setTimeout(scanSoon, 6000);
   try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 3500))]); /* NOAA's list can be slow: after 3.5 s use IEM's frames instead */ const fresh = t.filter(x => Date.parse(x) > end - 70*60000); if(fresh.length && Date.parse(fresh[fresh.length - 1]) > end - 20*60000){ og = ogSite; scans = fresh.slice(-V_N); } } catch {} /* stale NOAA feed: use IEM's */
   if(!og) scans = srv;
   const key = site.id + "|" + (og ? "og" : "iem") + "|" + scans.join(",");
@@ -1182,7 +1188,8 @@ async function updateVel(force){
     {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0}));
   const newest = layers[layers.length - 1]; newest.addTo(vmap);
   let older = false; const addOlder = () => { if(older || vKey !== key) return; older = true; layers.slice(0, -1).forEach(l => l.addTo(vmap)); };
-  newest.once("load", addOlder); setTimeout(addOlder, 8000); // even if a tile never answers
+  newest.once("load", () => { addOlder(); if(vPh && vKey === key){ vmap.removeLayer(vPh); vPh = null; } scanSoon(); }); setTimeout(addOlder, 8000); // even if a tile never answers
+  setTimeout(() => { if(vPh && vKey === key){ vmap.removeLayer(vPh); vPh = null; } }, 15000); // NOAA never finished: drop the stand-in anyway
   vOg = !!og;
   vLayers.forEach(l => vmap.removeLayer(l));
   vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key;
