@@ -1,0 +1,134 @@
+// Level III radar decoder: reads one NEXRAD Level III product file (as the NWS sends it) into radials of real values.
+// Used by the app (with bzip.js loaded first for decompression) and by Node scripts/tests.
+//
+// Products handled (all "digital radial" products, packet 16):
+//   153 N0B super-res reflectivity (dBZ)      154 N0G super-res base velocity (m/s, negative = toward the radar)
+//    99 N0U base velocity (m/s)                94 N0Q digital reflectivity (dBZ)
+//   161 N0C correlation coefficient (0-1.05)  159 N0X differential reflectivity (dB)
+// Format: NWS ICD for the RPG to Class 1 User, 2620001 (message header, product description block, symbology block).
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory(() => require("seek-bzip"));
+  else root.L3Core = factory(() => root.L3Bz);
+})(typeof self !== "undefined" ? self : this, function (bzip) {
+  const KNOWN = new Set([94, 99, 153, 154, 159, 161]);
+  const NAMES = { 94: "N0Q", 99: "N0U", 153: "N0B", 154: "N0G", 159: "N0X", 161: "N0C" };
+
+  // Where the product message starts: files carry a short text (WMO) header first. The message header's first halfword
+  // is the product code, and the product description block starts 18 bytes in with a -1 divider.
+  function findStart(dv) {
+    for (let o = 0; o < Math.min(200, dv.byteLength - 120); o++) {
+      const code = dv.getInt16(o); if (KNOWN.has(code) && dv.getInt16(o + 18) === -1 && dv.getInt16(o + 30) === code) return o;
+    }
+    return -1;
+  }
+
+  // level (0-255) -> value, from the product's threshold halfwords. 0 = no signal, 1 = range folded (both null).
+  function levelMap(code, dv, h) {
+    const T = new Float32Array(256).fill(NaN);
+    if (code === 161 || code === 159) { // scaled float encoding: value = (level - offset) / scale
+      const scale = dv.getFloat32(h + 60), offset = dv.getFloat32(h + 64);
+      for (let l = 2; l < 256; l++) T[l] = (l - offset) / scale;
+    } else { // minimum value, increment (both x10) and number of levels
+      const min = dv.getInt16(h + 60) / 10, inc = dv.getInt16(h + 62) / 10, n = dv.getInt16(h + 64);
+      for (let l = 2; l < Math.min(256, n + 2); l++) T[l] = min + (l - 2) * inc;
+    }
+    T[1] = -9999; // range folded: a value no display range includes, so it can be painted purple
+    return T;
+  }
+
+  function parse(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const h = findStart(dv); if (h < 0) throw new Error("not a supported Level III product");
+    const code = dv.getInt16(h + 30);
+    const day = dv.getInt16(h + 40), secs = dv.getInt32(h + 42);
+    const out = {
+      code, name: NAMES[code], lat: dv.getInt32(h + 20) / 1000, lon: dv.getInt32(h + 24) / 1000, heightFt: dv.getInt16(h + 28),
+      vcp: dv.getInt16(h + 34), time: Date.UTC(1970, 0, day, 0, 0, secs), // volume scan start (day 1 = 1 Jan 1970)
+      elev: dv.getInt16(h + 58) / 10, levels: levelMap(code, dv, h),
+    };
+    // The symbology block: compressed (bzip2) right after the 120-byte headers when halfword 51 says so.
+    const comp = dv.getInt16(h + 100);
+    let sym, so;
+    if (comp === 1) { const raw = bzip().decode(u8.subarray(h + 120)); sym = raw instanceof Uint8Array ? raw : new Uint8Array(raw); so = 0; }
+    else { sym = u8; so = h + dv.getInt32(h + 108) * 2; }
+    const sv = new DataView(sym.buffer, sym.byteOffset, sym.byteLength);
+    if (sv.getInt16(so) !== -1) throw new Error("symbology block not found");
+    let p = so + 16; // block divider, id, length, layers; layer divider, layer length
+    const pk = sv.getUint16(p);
+    if (pk !== 16) throw new Error("unsupported packet " + pk);
+    const firstBin = sv.getInt16(p + 2), nBins = sv.getInt16(p + 4), scale = sv.getInt16(p + 10), nRad = sv.getInt16(p + 12);
+    out.nBins = nBins; out.rangeScale = scale;
+    out.gateKm = code === 94 ? 1 : 0.25; // super-res and N0U/N0C: 250 m bins; N0Q: 1 km
+    out.firstKm = firstBin * out.gateKm;
+    p += 14; const radials = [];
+    for (let r = 0; r < nRad; r++) {
+      const nb = sv.getInt16(p), az = sv.getInt16(p + 2) / 10, daz = sv.getInt16(p + 4) / 10;
+      radials.push({ az, daz, data: sym.subarray(p + 6, p + 6 + nb) });
+      p += 6 + nb + (nb & 1);
+    }
+    out.radials = radials;
+    return out;
+  }
+
+  // Ground distance (km) along the beam for a slant range at this tilt (4/3 earth radius model; tiny at 0.5 degrees).
+  const RE = 6371 * 4 / 3;
+  function groundKm(slantKm, elevDeg) {
+    const e = elevDeg * Math.PI / 180, hgt = Math.sqrt(slantKm * slantKm + RE * RE + 2 * slantKm * RE * Math.sin(e)) - RE;
+    return RE * Math.asin(slantKm * Math.cos(e) / (RE + hgt));
+  }
+
+  // Value at a point: azimuth (degrees from north) and ground range (km) from the radar. null = no data.
+  function at(prod, azDeg, kmGround) {
+    const rad = prod._byAz || (prod._byAz = (() => { const a = new Array(3600); for (const r of prod.radials) { const s = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for (let k = 0; k < n; k++) a[(s + k) % 3600] = r; } return a; })());
+    const r = rad[Math.round(((azDeg % 360) + 360) % 360 * 10) % 3600]; if (!r) return null;
+    const bin = Math.floor((kmGround - prod.firstKm) / prod.gateKm); if (bin < 0 || bin >= r.data.length) return null;
+    const v = prod.levels[r.data[bin]]; return Number.isNaN(v) ? null : v;
+  }
+
+  // ---------- colors ----------
+  const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const ramp = stops => v => { if (v <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (v <= stops[i][0]) { const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (v - a) / (b - a); return ca.map((c, k) => Math.round(c + (cb[k] - c) * f)); } return stops[stops.length - 1][1]; };
+  // Velocity, knots: standard green toward the radar, red away; brighter with speed, gray near zero.
+  const VEL = ramp([[-100, hex("#c0fff0")], [-70, hex("#02fc02")], [-40, hex("#06c501")], [-10, hex("#068f03")], [-1, hex("#7c977b")], [1, hex("#987777")], [10, hex("#a20000")], [40, hex("#d80000")], [70, hex("#fe0000")], [100, hex("#ffc0e0")]]);
+  // Reflectivity, dBZ: the NWS steps.
+  const DBZ = [[5, "#04e9e7"], [10, "#019ff4"], [15, "#0300f4"], [20, "#02fd02"], [25, "#01c501"], [30, "#008e00"], [35, "#fdf802"], [40, "#e5bc00"], [45, "#fd9500"], [50, "#fd0000"], [55, "#d40000"], [60, "#bc0000"], [65, "#f800fd"], [70, "#9854c6"], [75, "#fdfdfd"]].map(([v, c]) => [v, hex(c)]);
+  // Correlation coefficient: low values (purple/blue) inside a storm can mean debris; near 1 (pink/white) is plain rain.
+  const CC = ramp([[0.2, hex("#16165c")], [0.45, hex("#0b33c4")], [0.65, hex("#00aaff")], [0.75, hex("#33cc33")], [0.85, hex("#ffff00")], [0.9, hex("#ff9900")], [0.95, hex("#ff0000")], [0.97, hex("#bb0055")], [1.0, hex("#ffccff")], [1.05, hex("#ffffff")]]);
+  // level byte -> RGBA (packed little-endian Uint32), per product: 0 = transparent.
+  function lut(prod) {
+    const L = new Uint32Array(256), put = (l, [r, g, b], a = 255) => { L[l] = (a << 24 | b << 16 | g << 8 | r) >>> 0; };
+    for (let l = 1; l < 256; l++) { const v = prod.levels[l]; if (Number.isNaN(v)) continue;
+      if (v === -9999) { if (prod.code === 154 || prod.code === 99) put(l, [119, 0, 125], 200); continue; } // range folded: purple
+      if (prod.code === 154 || prod.code === 99) put(l, VEL(v * 1.94384));
+      else if (prod.code === 161) { if (v >= 0.2) put(l, CC(v)); }
+      else if (prod.code === 153 || prod.code === 94) { if (v >= 5) { let c = DBZ[0][1]; for (const [t, cc] of DBZ) if (v >= t) c = cc; put(l, c); } }
+    }
+    return L;
+  }
+
+  // Paint the product into a W-wide RGBA image whose rows are spaced in Web Mercator, so a map image overlay with the returned
+  // bounds lines every gate up with the map. rangeKm: how far out to draw. Returns {w, h, rgba (Uint8ClampedArray), bounds}.
+  function render(prod, { W = 1600, rangeKm = 230 } = {}) {
+    const D = Math.PI / 180, lat0 = prod.lat, lon0 = prod.lon, kmLat = 110.574, kmLon = 111.32 * Math.cos(lat0 * D);
+    const dLat = rangeKm / kmLat, dLon = rangeKm / kmLon, merc = la => Math.log(Math.tan(Math.PI / 4 + la * D / 2));
+    const yN = merc(lat0 + dLat), yS = merc(lat0 - dLat), H = Math.round(W * (yN - yS) / (2 * dLon * D));
+    const byAz = new Array(3600); for (const r of prod.radials) { const s0 = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for (let k = 0; k < n; k++) byAz[(s0 + k) % 3600] = r; }
+    for (let k = 0, last = null; k < 7200; k++) { const q = k % 3600; if (byAz[q]) last = byAz[q]; else if (last) byAz[q] = last; } // close rounding gaps between radials
+    const L = lut(prod), out = new Uint32Array(W * H), g = prod.gateKm, f0 = prod.firstKm;
+    const dx = new Float64Array(W); for (let i = 0; i < W; i++) dx[i] = (-dLon + (i + 0.5) / W * 2 * dLon);
+    for (let j = 0; j < H; j++) {
+      const lat = 2 * Math.atan(Math.exp(yN - (j + 0.5) / H * (yN - yS))) / D - 90, ky = (lat - lat0) * kmLat, kx = 111.32 * Math.cos((lat + lat0) / 2 * D), row = j * W;
+      for (let i = 0; i < W; i++) {
+        const x = dx[i] * kx, rk = Math.sqrt(x * x + ky * ky); if (rk > rangeKm) continue;
+        let az = Math.atan2(x, ky) / D; if (az < 0) az += 360;
+        const r = byAz[Math.round(az * 10) % 3600]; if (!r) continue;
+        const b = ((rk - f0) / g) | 0; if (b < 0 || b >= r.data.length) continue;
+        const c = L[r.data[b]]; if (c) out[row + i] = c;
+      }
+    }
+    return { w: W, h: H, rgba: new Uint8ClampedArray(out.buffer), bounds: [[lat0 - dLat, lon0 - dLon], [lat0 + dLat, lon0 + dLon]] };
+  }
+
+  return { parse, at, groundKm, render, NAMES };
+});

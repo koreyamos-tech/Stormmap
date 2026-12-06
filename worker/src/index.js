@@ -410,6 +410,30 @@ async function handle(req, env, ctx) {
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Stormline feedback</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1020;color:#eef3ff;margin:0;padding:18px;max-width:720px}h1{font-size:22px}.i{border:1px solid #233150;border-radius:12px;padding:10px 14px;margin:10px 0;background:#141e34}.i p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}small{color:#94a3c4}</style><h1>Target Board feedback (${fb.items.length})</h1>${rows || "<p>Nothing yet.</p>"}`, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
   }
   if (url.pathname === "/vapid") return json({ publicKey: (await vapidKeys(env)).publicKey }, 200, origin);
+  // Real-time radar: the newest NEXRAD Level III files for one radar, from the public NOAA/Unidata archive on AWS (files are
+  // posted about a minute after each scan). /l3/list?site=SRX&p=N0G -> the newest keys (cached 15 s at the edge);
+  // /l3/f/<key> -> that file (never changes, cached a day). Only radar product keys are accepted, so this is no open proxy.
+  if (url.pathname === "/l3/list" && req.method === "GET") {
+    const site = url.searchParams.get("site") || "", p = url.searchParams.get("p") || "";
+    if (!/^[A-Z]{3}$/.test(site) || !/^N0[BGCQUSX]$/.test(p)) return json({ error: "site and p please" }, 400, origin);
+    const ck = new Request(`https://l3.cache/list/${site}/${p}`), hit = await caches.default.match(ck);
+    if (hit) return new Response(hit.body, { headers: { "Content-Type": "application/json", ...cors(origin) } });
+    const now = Date.now(), pre = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return `${site}_${p}_${d.getUTCFullYear()}_${z(d.getUTCMonth() + 1)}_${z(d.getUTCDate())}_${z(d.getUTCHours())}`; };
+    const keys = [];
+    for (const t of [now - 3600e3, now]) { try { const r = await fetch(`https://unidata-nexrad-level3.s3.amazonaws.com/?list-type=2&prefix=${pre(t)}`); if (r.ok) keys.push(...[...(await r.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1])); } catch { } }
+    const toT = k => { const m = k.match(/_(\d{4})_(\d\d)_(\d\d)_(\d\d)_(\d\d)_(\d\d)$/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0; };
+    const out = { site, p, files: [...new Set(keys)].sort().slice(-10).map(k => ({ key: k, t: toT(k) })), at: now };
+    ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=15" } })));
+    return json(out, 200, origin);
+  }
+  if (url.pathname.startsWith("/l3/f/") && req.method === "GET") {
+    const key = url.pathname.slice(6);
+    if (!/^[A-Z]{3}_N0[BGCQUSX]_\d{4}(_\d\d){5}$/.test(key)) return new Response("Not found", { status: 404, headers: cors(origin) });
+    const ck = new Request(`https://l3.cache/f/${key}`); let r = await caches.default.match(ck);
+    if (!r) { const up = await fetch(`https://unidata-nexrad-level3.s3.amazonaws.com/${key}`); if (!up.ok) return new Response("Not found", { status: 404, headers: cors(origin) });
+      r = new Response(await up.arrayBuffer(), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=86400, immutable" } }); ctx.waitUntil(caches.default.put(ck, r.clone())); }
+    return new Response(r.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=86400, immutable", ...cors(origin) } });
+  }
   if (url.pathname === "/scan" && req.method === "GET") { // diagnostics: the radar timeline for any spot (no personal data); cached 60 s
     const lat = +(+url.searchParams.get("lat")).toFixed(2), lon = +(+url.searchParams.get("lon")).toFixed(2), now = Date.now();
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: "lat and lon please" }, 400, origin);

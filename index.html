@@ -33,7 +33,7 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 #vpanel{flex:2 1 0;min-height:0;position:relative;border-top:2px solid #2a3550;display:flex}
 #vmap{flex:1;min-width:0;background:#0a0e14}
 .vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Barlow,sans-serif;pointer-events:none}
-.vchip b{font-weight:600}.vchip b.vold{color:#ff8a1f}
+.vchip b{font-weight:600}.vchip b.vlive{color:#0b1222;background:#5fd3c9;border-radius:5px;padding:0 5px;margin-right:2px;font-weight:800}.l3img{image-rendering:pixelated}.vchip b.vold{color:#ff8a1f}
 .vbeta{margin:8px 12px 2px;font:600 12px/1.35 Barlow,sans-serif;color:#ffb36b;background:#ff8a1f14;border:1px solid #ff8a1f44;border-radius:8px;padding:5px 9px}
 .vchip .vauto{margin-left:6px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font:inherit;font-weight:700;pointer-events:auto;cursor:pointer}
 .vchip i{display:inline-block;width:70px;height:7px;border-radius:4px;margin-left:8px;vertical-align:1px;background:linear-gradient(90deg,#02fc02,#06c501,#068f03,#7c977b,#987777,#a20000,#d80000,#fe0000)}
@@ -812,6 +812,8 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="rank-core.js?v=20261205c"></script>
 <script src="scan-core.js?v=20261206b"></script>
+<script src="bzip.js?v=20261206a"></script>
+<script src="l3-core.js?v=20261206a"></script>
 <script>
 {
 // ---------- config ----------
@@ -1023,7 +1025,7 @@ function showFrame(i){
     hiLayers.forEach((l, k) => l.setOpacity(k === hiIdx ? 0.9 : 0));
     const t = hiTimes[hiIdx], last = hiTimes[hiTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
     $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
-    $("rAgo").textContent = V2 && view === "home" ? (ago ? `-${ago} min` : "radar") : `K${hiSite} ${hiKey.includes("|og|") ? "super-res" : "hi-res"}` + (ago ? ` · -${ago} min` : "");
+    $("rAgo").textContent = V2 && view === "home" ? (ago ? `-${ago} min` : hiKey.startsWith("l3|") ? "live" : "radar") : `K${hiSite} ${hiKey.startsWith("l3|") ? "live super-res" : hiKey.includes("|og|") ? "super-res" : "hi-res"}` + (ago ? ` · -${ago} min` : "");
     radarAge(last, hiTimes); return; }
   const mins = FRAME_MIN[i];
   const t = rValid ? new Date(rValid.getTime() - mins*60000) : null; radarAge(rValid);
@@ -1069,6 +1071,27 @@ const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.p
 let lockSite = (() => { try { return localStorage.getItem("tb-radar") || null; } catch { return null; } })();
 const lockedSite = () => view === "pro" && lockSite && nexrad ? nexrad.find(n => n.id === lockSite) || null : null;
 function dropHi(){ hiLayers.forEach(l => radar.removeLayer(l)); hiLayers = []; hiTimes = []; }
+// ---------- real-time radar: NEXRAD Level III files, read and drawn on the phone ----------
+// The map pictures used before (NOAA's on-demand tiles, IEM's tiles) arrive 5-10 min after a scan. The radar's own Level III
+// files are public about a minute after each scan (fetched through the app's server, which only passes radar files), and
+// l3-core.js decodes and paints them gate by gate. Used first whenever the newest file is under 12 min old; the older picture
+// sources stay as the fallback.
+const L3W = PHONE ? 1400 : 2200;
+const CanvasOverlay = L.ImageOverlay.extend({ _initImage(){ const el = this._image = this._url; L.DomUtil.addClass(el, "leaflet-image-layer");
+  if(this._zoomAnimated) L.DomUtil.addClass(el, "leaflet-zoom-animated"); if(this.options.className) L.DomUtil.addClass(el, this.options.className);
+  el.onselectstart = L.Util.falseFn; el.onmousemove = L.Util.falseFn; } });
+async function l3Load(site, p, maxAgeMin = 12){
+  await alertsReady; if(!alertWorker || !window.L3Core || !window.L3Bz) return null;
+  const ls = await getJSON(`${alertWorker}/l3/list?site=${site}&p=${p}`), f = ls.files?.[ls.files.length - 1];
+  if(!f || Date.now() - f.t > maxAgeMin*60e3) return null;
+  const r = await fetch(`${alertWorker}/l3/f/${f.key}`); if(!r.ok) return null;
+  return {key: f.key, t: f.t, prod: L3Core.parse(new Uint8Array(await r.arrayBuffer()))};
+}
+function l3Layer(l3, rangeKm, opacity){
+  const img = L3Core.render(l3.prod, {W: L3W, rangeKm}), cv = document.createElement("canvas"); cv.width = img.w; cv.height = img.h;
+  cv.getContext("2d").putImageData(new ImageData(img.rgba, img.w, img.h), 0, 0);
+  return new CanvasOverlay(cv, img.bounds, {opacity, className: "l3img", interactive: false});
+}
 // Radars go down (maintenance, outages): KSGF sent nothing all day on Dec 6 while the app kept showing its empty picture.
 // A radar counts as down when NOAA answers and its newest scan is over 20 min old; then the next nearest radar is used.
 // A slow or failed answer isn't held against a radar (unknown is not down). Down radars are remembered for 10 minutes.
@@ -1094,6 +1117,11 @@ async function updateHiRes(force){
   const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
   let scans = [], og = null;
   const prod = velMode ? "N0S" : "N0B", ogSite = "k" + site.id.toLowerCase();
+  const l3Hi = velMode ? null : l3Load(site.id, "N0B").catch(() => null);
+  // Live radar first (reflectivity only; velocity mode keeps its tiles): the newest super-res reflectivity file itself.
+  if(!velMode){ const l3 = await Promise.race([l3Hi, new Promise(r => setTimeout(() => r(null), 5000))]);
+    if(l3){ if(hiKey !== "l3|" + l3.key){ const lay = l3Layer(l3, 300, 0).addTo(radar); dropHi(); hiLayers = [lay]; hiTimes = [new Date(l3.t)]; hiSite = site.id; hiKey = "l3|" + l3.key; hiIdx = 0;
+      if(!natParked){ rLayers.forEach(l => radar.removeLayer(l)); natParked = true; } showFrame(rIdx); if(view === "pro") renderSites(); } return; } }
   // True super-res (250 m) from NOAA; IEM's ~1 km single-site images only as a fallback.
   // NOAA only if it answers within 3.5 s and its newest scan is under 20 min old: a radar NOAA has stopped updating (Dec 6: KSGF
   // was 3.5 days old) falls back to IEM's copy of the same radar instead of showing an old picture.
@@ -1128,6 +1156,7 @@ map.on("moveend", () => updateHiRes());
 // Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
 map.on("zoomend", () => { const f = map.getZoom() >= 7 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.05 + pct/120, 0.22) * f}); } }); });
 setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
+setInterval(() => { if(hiSite && hiKey.startsWith("l3|") && !document.hidden) updateHiRes(true); }, 45e3); // live radar: pick up each new scan
 // ---------- velocity panel: loop + automatic couplet / area-of-interest scan ----------
 // IEM's storm-relative velocity (N0S) uses 13 fixed colors: 6 greens (toward the radar), 6 reds (away), purple = range folded.
 // Each color is a 10-kt bin, so every pixel gives an approximate speed (bin middle, in knots; negative = inbound).
@@ -1160,8 +1189,17 @@ function showV(){
   const lk = lockedSite(), c = vmap.getCenter(), far = lk && kmBetween([c.lat, c.lng], [lk.lat, lk.lon]) > 230;
   if(far){ $("vchip").innerHTML = `K${lk.id} is locked and too far from this view · <button type="button" class="vauto">Switch to Auto</button>`; $("vchip").querySelector(".vauto").addEventListener("click", () => setRadar(null)); return; }
   const age = last ? Math.round((Date.now() - last) / 60e3) : null; // how far the newest picture is behind live
-  $("vchip").innerHTML = vSite ? `K${vSite}${lk ? " (locked)" : ""} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}${age != null ? ` <b class="${age > 8 ? "vold" : ""}">(newest ${age} min old)</b>` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
+  $("vchip").innerHTML = vSite ? `K${vSite}${lk ? " (locked)" : ""} ${vLive ? "<b class=\"vlive\">LIVE</b> super-res velocity" : vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit", ...(vLive ? {second: "2-digit"} : {})}) : "--"}${ago ? ` · -${ago} min` : ""}${age != null ? ` <b class="${age > 8 ? "vold" : ""}">(newest ${age} min old)</b>` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
 }
+let vLive = false, vL3 = null;
+function showL3Vel(site, l3){
+  const lay = l3Layer(l3, 230, 0.92).addTo(vmap);
+  if(vPh){ vmap.removeLayer(vPh); vPh = null; } vLayers.forEach(l => vmap.removeLayer(l));
+  vLayers = [lay]; vTimes = [new Date(l3.t)]; vIdx = 0; vSite = site.id; vOg = true; vLive = true; vL3 = l3.key; vKey = "l3|" + l3.key; showV();
+}
+// Live velocity: check for a new scan every 40 s (storm-mode scans come every 1.5-2 min).
+setInterval(async () => { if(view !== "pro" || !vLive || !vSite || document.hidden) return; const site = nexrad?.find(n => n.id === vSite); if(!site) return;
+  const l3 = await l3Load(site.id, "N0G").catch(() => null); if(l3 && l3.key !== vL3 && vSite === site.id) showL3Vel(site, l3); else showV(); }, 40e3);
 async function updateVel(force){
   if(view !== "pro") return; // velocity panel is Advanced-only
   await nexradReady; if(!nexrad) return;
@@ -1177,6 +1215,7 @@ async function updateVel(force){
   // Display: NOAA's super-res (250 m) velocity in standard green/red. Scan: IEM's storm-relative velocity (has readable colors).
   // Both lookups start together, and the scan for couplets starts the moment its own list arrives: it doesn't wait for NOAA's display layer.
   vWant = site.id;
+  const l3P = l3Load(site.id, "N0G").catch(() => null);
   if(site.id !== vSite) $("vchip").innerHTML = `Loading K${site.id} velocity…`; // say right away which radar is coming, instead of leaving the old one up
   const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
@@ -1189,6 +1228,9 @@ async function updateVel(force){
   // The rotation scan waits until the picture is up (or 6 s), so its ~25 tile downloads don't hold up what you're looking at.
   let scanned = false; const scanSoon = () => { if(scanned) return; scanned = true; startScan(); };
   if(vPh) vPh.once("load", () => setTimeout(scanSoon, 300)); setTimeout(scanSoon, 6000);
+  // Live radar first: the newest super-res velocity file itself (about a minute behind the radar).
+  const l3 = await Promise.race([l3P, new Promise(r => setTimeout(() => r(null), 5000))]);
+  if(l3 && vWant === site.id){ if(force || vL3 !== l3.key) showL3Vel(site, l3); scanSoon(); return; }
   try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 3500))]); /* NOAA's list can be slow: after 3.5 s use IEM's frames instead */ const fresh = t.filter(x => Date.parse(x) > end - 70*60000); if(fresh.length && Date.parse(fresh[fresh.length - 1]) > end - 20*60000){ og = ogSite; scans = fresh.slice(-V_N); } } catch {} /* stale NOAA feed: use IEM's */
   if(!og) scans = srv;
   const key = site.id + "|" + (og ? "og" : "iem") + "|" + scans.join(",");
@@ -1206,7 +1248,7 @@ async function updateVel(force){
   setTimeout(() => { if(vPh && vKey === key){ vmap.removeLayer(vPh); vPh = null; } }, 15000); // NOAA never finished: drop the stand-in anyway
   vOg = !!og;
   vLayers.forEach(l => vmap.removeLayer(l));
-  vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key;
+  vLayers = layers; vTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()]; vIdx = layers.length - 1; vSite = site.id; vKey = key; vLive = false; vL3 = null;
   showV();
 }
 // Read a 256px tile into speeds (NaN = no data / range folded).
