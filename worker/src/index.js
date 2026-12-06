@@ -462,6 +462,19 @@ async function handle(req, env, ctx) {
   // Real-time radar: the newest NEXRAD Level III files for one radar, from the public NOAA/Unidata archive on AWS (files are
   // posted about a minute after each scan). /l3/list?site=SRX&p=N0G -> the newest keys (cached 15 s at the edge);
   // /l3/f/<key> -> that file (never changes, cached a day). Only radar product keys are accepted, so this is no open proxy.
+  // Backup feeds for the app when Iowa State's server is down: fetched here (these sources don't allow browsers to read them
+  // directly) and passed through unchanged. Fixed list only; cached 60 s.
+  if (url.pathname.startsWith("/px/") && req.method === "GET") {
+    const name = url.pathname.slice(4), px = { spcreports: ["https://www.spc.noaa.gov/climo/reports/today.csv", "text/csv"],
+      mds: ["https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/spc_mesoscale_discussion/MapServer/0/query?where=1%3D1&outFields=*&f=geojson", "application/json"] }[name];
+    if (!px) return json({ error: "not found" }, 404, origin);
+    const ck = new Request(`https://px.cache/${name}`), hit = await caches.default.match(ck);
+    if (hit) return new Response(hit.body, { headers: { "Content-Type": px[1], ...cors(origin) } });
+    let body; try { const r = await fetch(px[0], { headers: { "User-Agent": UA["User-Agent"] }, signal: AbortSignal.timeout(15000) }); if (!r.ok) return json({ error: "source returned " + r.status }, 502, origin); body = await r.text(); }
+    catch (e) { return json({ error: "source didn't answer" }, 502, origin); }
+    ctx.waitUntil(caches.default.put(ck, new Response(body, { headers: { "Content-Type": px[1], "Cache-Control": "max-age=60" } })));
+    return new Response(body, { headers: { "Content-Type": px[1], ...cors(origin) } });
+  }
   if (url.pathname === "/l3/list" && req.method === "GET") {
     const site = url.searchParams.get("site") || "", p = url.searchParams.get("p") || "";
     if (!/^[A-Z]{3}$/.test(site) || !/^N0[BGCQUSX]$/.test(p)) return json({ error: "site and p please" }, 400, origin);

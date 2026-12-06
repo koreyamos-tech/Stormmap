@@ -816,7 +816,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <script src="rank-core.js?v=20261205c"></script>
 <script src="scan-core.js?v=20261206b"></script>
 <script src="bzip.js?v=20261206a"></script>
-<script src="l3-core.js?v=20261206c"></script>
+<script src="l3-core.js?v=20261206d"></script>
 <script>
 {
 // ---------- config ----------
@@ -1486,12 +1486,13 @@ function renderFlags(){
     card.querySelector('[data-a="map"]').addEventListener("click", () => goTo([c.lat, c.lon], "rotation"));
     card.querySelector('[data-a="share"]').addEventListener("click", () => coupletSnap(c).then(u => shareSnap(u, c.kind === "sc" ? `${c.title} near ${c.place} (K${c.site}, ${c.when})` : `${c.title}: ~${c.pct}% tornado chance near ${c.place} (K${c.site}, ${c.when})`)).catch(() => {})); });
 }
+const usAtlas = getJSON("https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json").catch(() => null); // county shapes: outlines, and the backup watch areas
 // ---------- county / parish and state outlines ----------
 map.createPane("bounds"); map.getPane("bounds").style.zIndex = 350; map.getPane("bounds").style.pointerEvents = "none";
 const bounds = L.layerGroup().addTo(map);
 (async () => {
   try {
-    const us = await getJSON("https://cdn.jsdelivr.net/npm/us-atlas@3.0.1/counties-10m.json");
+    const us = await usAtlas; if(!us) throw new Error("no county shapes");
     const counties = topojson.mesh(us, us.objects.counties, (a, b) => a !== b && (a.id / 1000 | 0) === (b.id / 1000 | 0));
     const states = topojson.mesh(us, us.objects.states, (a, b) => a !== b);
     const r = L.canvas({pane: "bounds"});
@@ -1738,8 +1739,22 @@ function spcAt(lon, lat){
 }
 
 // ---------- watches / warnings / reports / MDs ----------
+// Backup for watches when IEM is down: the NWS's active watch alerts list the counties in each watch, so the watch area is
+// drawn from those counties' shapes. (Hail and gust numbers aren't in that feed.)
+async function nwsWatches(){
+  const [gj, us] = await Promise.all([getJSONt("https://api.weather.gov/alerts/active?event=Tornado%20Watch,Severe%20Thunderstorm%20Watch", 20000), usAtlas]);
+  if(!us) throw new Error("watch areas need the county map, which didn't load");
+  const by = new Map();
+  for(const f of gj.features || []){ const a = f.properties || {}, m = /\.(TO|SV)\.A\.(\d{4})\./.exec(String(((a.parameters || {}).VTEC || [])[0] || "")); if(!m) continue;
+    const k = m[1] + m[2]; let w = by.get(k); if(!w){ w = {type: m[1] === "TO" ? "TOR" : "SVR", number: +m[2], expire: a.ends || a.expires, pds: false, fips: new Set()}; by.set(k, w); }
+    if(/PARTICULARLY DANGEROUS SITUATION/i.test(a.description || "")) w.pds = true;
+    if(Date.parse(a.ends || a.expires) > Date.parse(w.expire)) w.expire = a.ends || a.expires;
+    for(const s of (a.geocode || {}).SAME || []) w.fips.add(String(s).slice(-5)); }
+  return {type: "FeatureCollection", features: [...by.values()].map(w => { const geoms = us.objects.counties.geometries.filter(g => w.fips.has(String(g.id).padStart(5, "0"))); if(!geoms.length) return null;
+    return {type: "Feature", geometry: topojson.merge(us, geoms), properties: {type: w.type, number: w.number, expire: w.expire, is_pds: w.pds, backup: true, spcurl: `https://www.spc.noaa.gov/products/watch/ww${String(w.number).padStart(4, "0")}.html`}}; }).filter(Boolean)};
+}
 async function loadWatches(){
-  const gj = await getJSON(SRC.watch);
+  let gj; try { gj = await getJSONt(SRC.watch, 8000); } catch(e){ gj = await nwsWatches(); } // IEM slow or down: the NWS feed
   watches = gj.features.filter(f => new Date(f.properties.expire) > new Date());
   lyr.watch.clearLayers().addData({type:"FeatureCollection", features:watches});
   lyr.watch.eachLayer(l => { const p = l.feature.properties;
@@ -1747,7 +1762,7 @@ async function loadWatches(){
   $("watches").className = watches.length ? "" : "empty";
   $("watches").innerHTML = watches.length ? watches.map(f => { const p = f.properties;
     return `<div class="item"><b>${p.is_pds ? "PDS " : ""}${p.type === "TOR" ? "Tornado" : "Severe T-storm"} Watch #${esc(p.number)}</b> until ${esc(fmtTime(new Date(p.expire)))}<br>
-      <span class="status">Hail up to ${esc(p.max_hail_size)}" · gusts to ${esc(p.max_wind_gust_knots)} kt</span> · <a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC</a></div>`; }).join("") : "No active watches.";
+      <span class="status">${p.backup ? "From the NWS county list" : `Hail up to ${esc(p.max_hail_size)}" · gusts to ${esc(p.max_wind_gust_knots)} kt`}</span> · <a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC</a></div>`; }).join("") : "No active watches.";
   setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
 let warnReady = false, lastCouplets = null, warnSig = null;
@@ -1891,7 +1906,8 @@ const trunc = (t, n) => { t = String(t || "").trim(); return t.length > n ? t.sl
 let lsrConf = (() => { try { return localStorage.getItem("tb-lsr-conf") === "1"; } catch { return false; } })();
 // Backup for storm reports when IEM is down: SPC's preliminary reports for the storm day (tornado, wind, hail), last 6 hours.
 async function spcReports(){
-  const r = await fetch("https://www.spc.noaa.gov/climo/reports/today.csv?t=" + Date.now(), {signal: AbortSignal.timeout(20000)}); if(!r.ok) throw new Error("spc.noaa.gov returned " + r.status);
+  await alertsReady; if(!alertWorker) throw new Error("storm reports are unavailable (Iowa State's server is down)"); // SPC doesn't let browsers read its list directly, so it comes through the app's server
+  const r = await fetch(alertWorker + "/px/spcreports", {signal: AbortSignal.timeout(20000)}); if(!r.ok) throw new Error("the backup report list returned " + r.status);
   const now = Date.now(), d0 = new Date(now - 12 * 3600e3), day = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()); // the storm day starts 12Z
   const split = line => { const out = []; let cur = "", q = false; for(const ch of line){ if(ch === '"'){ q = !q; continue; } if(ch === "," && !q){ out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
   const feats = []; let kind = null;
@@ -1931,12 +1947,20 @@ function drawLSR(){
 }
 $("lsrs").addEventListener("click", e => { const b = e.target.closest(".lsrf button"); if(!b) return;
   lsrConf = b.dataset.c === "1"; try { localStorage.setItem("tb-lsr-conf", lsrConf ? "1" : "0"); } catch {} drawLSR(); });
+// Backup for mesoscale discussions when IEM is down: NOAA's map service (number, expiry and link; no summary line).
+async function mdsBackup(){
+  await alertsReady; if(!alertWorker) throw new Error("discussions are unavailable (Iowa State's server is down)");
+  const gj = await getJSONt(alertWorker + "/px/mds", 20000);
+  return {mcds: (gj.features || []).map(f => { const p = f.properties || {}, num = +(/MD (\d+)/.exec(p.name || "") || [])[1], m = /Till (\d\d)(\d\d) UTC/.exec(p.folderpath || ""), base = p.idp_filedate || Date.now();
+    let exp = Date.now() + 3600e3; if(m){ const d = new Date(base); exp = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), +m[1], +m[2]); if(exp < base - 3600e3) exp += 86400e3; }
+    return {product_num: num, concerning: "", utc_expire: new Date(exp).toISOString(), spcurl: String(p.popupinfo || "").replace(/^http:/, "https:")}; }).filter(m => m.product_num)};
+}
 async function loadMDs(){
-  const js = await getJSON(SRC.mcd);
+  let js; try { js = await getJSONt(SRC.mcd, 8000); } catch(e){ js = await mdsBackup(); }
   const now = new Date();
   const act = js.mcds.filter(m => new Date(m.utc_expire) > now).sort((a,b) => b.product_num - a.product_num);
   $("mds").className = act.length ? "" : "empty";
-  $("mds").innerHTML = act.length ? act.map(m => `<div class="item"><b>MD #${esc(m.product_num)}</b> · ${esc(m.concerning)}<br>
+  $("mds").innerHTML = act.length ? act.map(m => `<div class="item"><b>MD #${esc(m.product_num)}</b>${m.concerning ? " · " + esc(m.concerning) : ""}<br>
     <span class="status">Until ${esc(fmtTime(new Date(m.utc_expire)))}${m.watch_confidence != null ? " · watch likely " + esc(m.watch_confidence) + "%" : ""}${m.most_prob_tornado ? " · tornado " + esc(m.most_prob_tornado) : ""}</span>
     · <a href="${esc(m.spcurl)}" target="_blank" rel="noopener">Read</a></div>`).join("") : "No active discussions.";
   setSum("mds", act.length ? `${act.length} active` : "none");
@@ -2235,8 +2259,13 @@ let lastPicks = [];
 let cells = [], cellsAll = [], cellsFeed = [], cellsReady = false, supercells = [], cellsAt = 0; // cellsAll: every tracked storm (40+ dBZ), used to check velocity finds sit in a real storm
 const icpt = L.DomUtil.create("div", "icpt", $("map"));
 L.DomEvent.disableClickPropagation(icpt); L.DomEvent.disableScrollPropagation(icpt);
+// Storm tracking (cells, mesocyclones, hail) comes only from IEM. When it's down, the storm timers switch to backup radar
+// (backupScan: NOAA's own radar files) and everything that needs tracked storms says it's unavailable instead of "none".
+let cellsBackup = false;
 async function loadCells(){
-  const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now());
+  let gj; try { gj = await getJSONt("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now(), 12000); cellsBackup = false; }
+  catch(e){ if(Date.now() - cellsAt > 10*60e3){ cellsReady = false; cellsFeed = []; cellsAll = []; cellsBackup = true; }
+    throw new Error("storm tracking comes from Iowa State's server, which isn't answering. Storm timers are running on backup radar."); }
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const kept = [];
   cellsFeed = gj.features.map(f => ({...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); cellsReady = true; cellsAt = Date.now(); // everything, for the Beginner page
@@ -3434,9 +3463,25 @@ async function readerNow(){ // one tile cache per 5-minute radar frame (zoom 8, 
       at: getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json?_=" + stamp).then(j => Date.parse(j.meta.valid) || null).catch(() => null)}); }
   return radarReaders.get(stamp);
 }
+// Backup when IEM is down: the same timeline engine, fed from NOAA's own radar files for the (up to 3) radars nearest the spot.
+// Reflectivity comes from each radar's super-res file (N0B), storm motion from the radar's own storm-relative velocity header
+// (N0S: the average motion of the storms it is tracking). A radar tracking no storms gives no motion: same as "no storms near".
+async function backupScan(lat, lon){
+  await nexradReady; if(!nexrad) return {error: "radar"};
+  const near = nexrad.map(n => [n, kmBetween([lat, lon], [n.lat, n.lon])]).filter(x => x[1] < 300).sort((a, b) => a[1] - b[1]).slice(0, 3);
+  const got = (await Promise.all(near.map(async ([n]) => { try { const [b, s] = await Promise.all([l3Load(n.id, "N0B"), l3Load(n.id, "N0S", 20).catch(() => null)]); return b ? {n, b: b.prod, t: b.prod.time || b.t, sm: s?.prod?.stormMotion || null} : null; } catch { return null; } }))).filter(Boolean);
+  if(!got.length) return {error: "radar"};
+  const sm = got.find(g => g.sm && g.sm.kt > 0)?.sm; if(!sm) return null;
+  const D = Math.PI / 180, dbzAt = async (la, lo) => { let best = null, bd = 230;
+    for(const g of got){ const d = kmBetween([la, lo], [g.b.lat, g.b.lon]); if(d < bd){ bd = d; best = g; } } if(!best) return null; // no radar covers this point: unknown
+    const x = (lo - best.b.lon) * 111.32 * Math.cos((la + best.b.lat) / 2 * D), y = (la - best.b.lat) * 110.574, v = L3Core.at(best.b, (Math.atan2(x, y) / D + 360) % 360, Math.hypot(x, y));
+    return v == null || v < 5 ? 0 : v; };
+  return ScanCore.scanLine({lat, lon, cells: [{lat, lon, drct: sm.dir, sknt: sm.kt}], dbzAt, now: Math.min(Math.max(...got.map(g => g.t)), Date.now())});
+}
 // The same engine (scan-core.js) runs the lock-screen countdown alerts and the timer grading, so all three agree.
 async function stormScan(lat, lon){
   if(!ScanCore.inCoverage(lat, lon)) return {error: "coverage"};
+  if(cellsBackup) return backupScan(lat, lon);
   if(!canRadar) return {error: "radar"};          // this browser can't read radar tiles: unknown, never "clear"
   const rd = await readerNow(); if(!rd) return {error: "radar"};
   const at = await rd.at;
@@ -3596,7 +3641,7 @@ async function renderHomeV2(moved){
       `<b>${mi}</b><small>mi</small>`, `${dirName(tr.brg)} of you`, "Know where you'd go: the lowest floor, a small interior room away from windows. If a tornado warning is issued or you hear a roar, go there right away."); }
   else if(sw){ inTop.add(sw); top = ansHTML("orange", "Severe thunderstorm warning" + tail(sw), "Get indoors, away from windows", [dOver ? danger(dOver) + "." : "Damaging wind and large hail are likely.", passTxt].filter(Boolean).join(" "), left(sw), "left in warning", "Bring pets in, and keep your phone with you in case a tornado warning follows."); }
   else if(ffwA){ inTop.add(ffwA); top = ansHTML("orange", "Flash flood warning" + tail(ffwA), "Flooding is happening or about to", passTxt, left(ffwA), "left in warning", "Stay away from low spots and creeks, and never drive into water on the road: turn around, don't drown."); }
-  else if(!cellsReady) top = ansHTML("info", "Checking the radar", "Looking for storms near you…", noWarn, ico("eye"), "");
+  else if(!cellsReady && !cellsBackup) top = ansHTML("info", "Checking the radar", "Looking for storms near you…", noWarn, ico("eye"), "");
   else if(scanErr) top = ansHTML("info", scanErr === "coverage" ? "Outside radar coverage" : "Radar is running behind", scanErr === "coverage" ? "Storm timers cover the lower 48 states" : "Storm timers will be back in a moment", noWarn + " Warnings come straight from the National Weather Service.", ico("eye"), "");
   else if(scan?.over) top = ansHTML(dOver[0][0] >= 65 ? "orange" : "yellow", "Storm over you now", danger(dOver), [heavy ? `Heaviest part coming: ${heavyWord}, arriving around ${clock(heavy)}.` : "", nextTxt, noWarn].filter(Boolean).join(" "), scan.over.open ? `<b>${Math.round(scan.horizon / 3600e3)}</b><small>hr+</small>` : cd(scan.over.leave, "big"), "until it passes", "Stay inside, away from windows. Lightning can strike miles from the rain, so wait 30 minutes after the last thunder before going back out.");
   else if(scan?.next && scan.next.arrive - Date.now() < 60*60e3) top = ansHTML(dNext[0][0] >= 65 || scan.next.arrive - Date.now() < 30*60e3 ? "orange" : "yellow", "Storm on the way", danger(dNext), `${win ? `Hard to time: most likely between ${winAnd}. ` : `Wind first, heavy rain around ${clock(scan.next.arrive)}. `}Lasts about ${durTxt(scan.next.dur)}${scan.next.open ? " or more" : ""}. ${nextHeavy}${noWarn}`, cd(windAt, "big"), win ? "at the earliest" : "until the wind hits", goIn);
@@ -3651,13 +3696,13 @@ async function renderHomeV2(moved){
     const txt = coming ? `<b>Headed your way.</b> ${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph. Closest in <b>${cd(Date.now() + S.t * 3600e3)}</b> (about ${clock(Date.now() + S.t * 3600e3)}).`
       : `${Math.round(S.d * 0.621)} miles to your ${dirName(S.brg)}, moving ${c.sknt ? `${dirName(mv)} at ${Math.round(c.sknt * 1.15)} mph` : "slowly"}. ${S.t > 0 && S.close < 40 ? `It should pass about ${Math.round(S.close * 0.621)} miles from you.` : "It isn't heading straight for you."}`;
     $("hmStorm").innerHTML = `<div class="hm-card"><h4>${coming ? "Storm headed your way" : "Nearest strong storm"}</h4><div class="storm2">${compassSVG(S.brg, S.d * 0.621, mv)}<div class="t">${txt}${tr ? ` It ${tr}.` : ""}${scan?.slow ? " Storms around you are barely moving, so arrival times are hard to call: watch the radar." : ""}</div></div></div>`; }
-  else $("hmStorm").innerHTML = `<div class="hm-card"><h4>Nearest strong storm</h4><div class="storm2">${compassSVG(0, 0, 0, true)}<div class="t">${cellsReady ? "No strong storms within 100 miles right now." : "Checking for storms…"}</div></div></div>`;
+  else $("hmStorm").innerHTML = `<div class="hm-card"><h4>Nearest strong storm</h4><div class="storm2">${compassSVG(0, 0, 0, true)}<div class="t">${cellsReady ? "No strong storms within 100 miles right now." : cellsBackup ? "Storm tracking is down right now (Iowa State's server isn't answering). The timers and warnings still work." : "Checking for storms…"}</div></div></div>`;
   // Three timers, colored like the storm they count down to. A time that has just passed reads "now", never "none".
   const tmr = (label, t, open, none, nowTxt, col, note) => !t
     ? `<div class="tmr zero"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${none}</div></div>`
     : t > Date.now() ? `<div class="tmr" style="--tc:${col}" data-t="${Math.round(t)}" data-done="${nowTxt}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}</div><div class="n">${note || clock(t) + (open ? " or later" : "")}</div></div>`
     : `<div class="tmr" style="--tc:${col}"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${nowTxt}</div></div>`;
-  const timers = scan?.slow || !cellsReady || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
+  const timers = scan?.slow || (!cellsReady && !cellsBackup) || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
     : `<div class="tmrs">${(okUntil && !scan?.over ? tmr("Outside OK", okUntil, false, "", "head inside now", LVL.clear, `until ${clock(okUntil)}`) : passing?.clip ? tmr("Storm passes", passing.leave, false, "", "passing now", LVL.severe, clock(passing.leave)) : tmr("Storm passes", scan?.over?.leave, scan?.over?.open, passing ? "not over you" : scan?.nowDbz >= 20 ? "light rain now" : "none overhead", "passing now", lvCol(dOver)))}${!windAt && passing?.clip ? tmr("Next storm", passing.arrive, false, "", "arriving now", LVL.severe, `~${Math.max(1, Math.round(passing.close * 0.621))} mi track · ${clock(passing.arrive)}`) : !windAt && heavy ? tmr("Heaviest part coming", heavy, false, "", "heaviest part arriving", lvCol(dOver), clock(heavy)) : !windAt && passing ? (() => { const at = Date.now() + passing.t * 3600e3; // a storm passing close by, not headed straight over: count down to its closest pass
         return tmr("Closest pass", at, false, "", "passing now", LVL.storms, `~${Math.round(passing.close * 0.621)} mi ${dirName(passing.brg)} · ${clock(at)}`); })()
       : tmr("Next storm", windAt, false, "none lined up", win ? "could arrive any minute" : "arriving now", lvCol(dNext), win ? winShort : null)}${(passing && !scan?.clear ? tmr("All clear", passing.clearAt, false, "", "clearing now", LVL.clear, `once it's past · ${clock(passing.clearAt)}`) : scan?.over && scan.clear && !scan.clear.open && !scan.over.open && Math.abs(scan.clear.at - scan.over.leave) < 2*60e3
@@ -3667,7 +3712,7 @@ async function renderHomeV2(moved){
   const fKey = tw || eww ? (tw || eww).id || String(endOf(tw || eww)) : null; focusOn = !!fKey && focusOff !== fKey;
   const fBtn = !fKey ? "" : `<button type="button" class="focusBtn" data-f="${focusOn ? "off" : "on"}" data-k="${esc(fKey)}">${focusOn ? "Show the map and everything else" : "Back to the simple warning view"}</button>`;
   // When a storm is close but not headed over the spot, the timers have nothing to count down to: say why, in plain words.
-  const tNote = scan?.over || windAt || scan?.slow || !cellsReady || scanErr ? ""
+  const tNote = cellsBackup ? "Storm tracking is down right now, so these timers are running on backup radar (NOAA's own radar files)." : scan?.over || windAt || scan?.slow || !cellsReady || scanErr ? ""
     : passing?.clip ? `Storm tracking puts this storm's path within about ${Math.max(1, Math.round(passing.close * 0.621))} mile${Math.round(passing.close * 0.621) > 1 ? "s" : ""} of you, so it's counted as coming over you. These times come from its tracked motion and firm up as it gets closer.`
     : passing ? `The storm to your ${dirName(passing.brg)} should pass about ${Math.round(passing.close * 0.621)} miles away, not over you. "Closest pass" shows when it will be nearest, and "All clear" when it's past. If it turns toward you, the timers switch on their own.`
     : near && near.d < 40 ? `A strong storm is ${Math.round(near.d * 0.621)} miles to your ${dirName(near.brg)}, but it isn't heading over your spot, so there's nothing to count down. If that changes, the timers switch on their own.` : "";
