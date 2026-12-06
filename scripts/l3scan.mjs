@@ -55,7 +55,7 @@ export async function latestN0S(site, now = Date.now(), { maxAgeMin = 25, at = n
   const r = await fetch(`${BUCKET}/${f.key}`, { headers: UA, signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`Level III file returned ${r.status}`);
   const prod = L3Core.parse(new Uint8Array(await r.arrayBuffer())); if (prod.code !== 56) throw new Error("not an N0S file");
-  return { key: f.key, t: prod.time || f.t, prod };
+  return { key: f.key, keyT: f.t, t: prod.time || f.t, prod };
 }
 
 // The detector's getTile(url): IEM tile URLs (".../{z}/{x}/{y}.png") are answered from the N0S product instead. Each pixel takes
@@ -135,10 +135,12 @@ export async function compareSources({ site, ts, iemGetTile, l3GetTile, RankCore
 // with the radar's own storm motion (from its N0S file), read at real speeds with the one-gate rule. In the Dec 4-6, 2026 study
 // (scripts/study-couplets.mjs) it separated tornadic from non-tornadic couplets better than the live detector; the shadow log
 // checks that on every storm day before anything switches. Returns null when the radar's N0G or N0S file isn't there.
-export async function scanD({ site, ts, n0s = null, RankCore, scanArgs = {} }) {
-  const t = Date.parse(ts), nearest = list => list.sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
-  const gk = nearest(await listL3(site.id, "N0G", t - 120e3, t + 120e3)); if (!gk || Math.abs(gk.t - t) > 90e3) return null;
-  let s = n0s; if (!s) { const sk = nearest(await listL3(site.id, "N0S", t - 120e3, t + 120e3)); if (!sk || Math.abs(sk.t - t) > 90e3) return null; s = await getL3(sk.key); }
+// keyT: the N0S file's own key time when the caller read it from the bucket (files of one scan share a key time to the minute);
+// otherwise the scan time, with a wider tolerance since IEM's times are rounded.
+export async function scanD({ site, ts, n0s = null, keyT = null, RankCore, scanArgs = {} }) {
+  const t = keyT ?? Date.parse(ts), tol = keyT != null ? 90e3 : 150e3, nearest = list => list.sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+  const gk = nearest(await listL3(site.id, "N0G", t - tol - 30e3, t + tol + 30e3)); if (!gk || Math.abs(gk.t - t) > tol) return null;
+  let s = n0s; if (!s) { const sk = nearest(await listL3(site.id, "N0S", t - tol - 30e3, t + tol + 30e3)); if (!sk || Math.abs(sk.t - t) > tol) return null; s = await getL3(sk.key); }
   const g = await getL3(gk.key), mv = motionOf(s);
   const finds = await RankCore.scanCouplets({ site, ts, getTile: srmTileSource(g, mv, { binned: false }), gateRule: { gateKm: g.gateKm, beamDeg: 0.5 }, embedded: true, ...scanArgs });
   return { finds, mv };

@@ -139,7 +139,7 @@
   // Lines look like: "    M0  309/  8 TVS    13   30/ 30/ 0.75    30  65 10.2 >18.1  226/ 16  " (range in nautical miles).
   function stormCells(prod, siteId) {
     const out = [], D = Math.PI / 180, num = x => { const v = parseFloat(String(x).replace(/[<>]/g, "")); return Number.isFinite(v) ? v : 0; };
-    for (const line of prod.text || []) {
+    for (const raw of prod.text || []) { const line = String(raw).replace(/([<>])\s+/g, "$1"); // "< 2.8" -> "<2.8"
       const m = /^\s*([A-Z]\d)\s+(\d+)\/\s*(\d+)\s+(TVS|ETVS|NONE)\s+(\S+)\s+(?:(\S+?)\/\s*(\S+?)\/\s*(\S+)|UNKNOWN)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(?:(\d+)\/\s*(\d+)|NEW)/.exec(line); if (!m) continue;
       const az = +m[2], km = +m[3] * 1.852, lat = prod.lat + km * Math.cos(az * D) / 110.574, lon = prod.lon + km * Math.sin(az * D) / (111.32 * Math.cos((prod.lat + lat) / 2 * D));
       out.push({ nexrad: siteId, storm_id: m[1], azimuth: az, range: +m[3], tvs: m[4], meso: m[5], posh: num(m[6] || 0), poh: num(m[7] || 0), max_size: num(m[8] || 0), vil: num(m[9]), max_dbz: num(m[10]),

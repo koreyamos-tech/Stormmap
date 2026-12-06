@@ -1099,7 +1099,7 @@ const CanvasOverlay = L.ImageOverlay.extend({ _initImage(){ const el = this._ima
 const l3Cache = new Map(), L3N = PHONE ? 6 : 10;
 async function l3Get(key){
   if(l3Cache.has(key)) return l3Cache.get(key);
-  const r = await fetch(`${alertWorker}/l3/f/${key}`); if(!r.ok) throw new Error("radar file " + r.status);
+  const r = await fetch(`${alertWorker}/l3/f/${key}`, {signal: AbortSignal.timeout(15000)}); if(!r.ok) throw new Error("radar file " + r.status);
   const prod = L3Core.parse(new Uint8Array(await r.arrayBuffer())); l3Cache.set(key, prod);
   if(l3Cache.size > 40) l3Cache.delete(l3Cache.keys().next().value);
   return prod;
@@ -1907,17 +1907,20 @@ let lsrConf = (() => { try { return localStorage.getItem("tb-lsr-conf") === "1";
 // Backup for storm reports when IEM is down: SPC's preliminary reports for the storm day (tornado, wind, hail), last 6 hours.
 async function spcReports(){
   await alertsReady; if(!alertWorker) throw new Error("storm reports are unavailable (Iowa State's server is down)"); // SPC doesn't let browsers read its list directly, so it comes through the app's server
-  const r = await fetch(alertWorker + "/px/spcreports", {signal: AbortSignal.timeout(20000)}); if(!r.ok) throw new Error("the backup report list returned " + r.status);
-  const now = Date.now(), d0 = new Date(now - 12 * 3600e3), day = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()); // the storm day starts 12Z
+  const now = Date.now(), d0 = new Date(now - 12 * 3600e3), today = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()); // the storm day starts 12Z
+  // SPC's list starts over at 12Z, so for the six hours after that the earlier reports come from yesterday's list. For the first
+  // half hour after 12Z today's list is skipped: it can still hold yesterday's rows, which would read as brand new.
+  const lists = [...(now - (today + 12 * 3600e3) < 6 * 3600e3 ? [["/px/spcreports_y", today - 86400e3]] : []), ...(now - (today + 12 * 3600e3) < 30 * 60e3 ? [] : [["/px/spcreports", today]])];
+  const texts = await Promise.all(lists.map(async ([path, day]) => { const r = await fetch(alertWorker + path, {signal: AbortSignal.timeout(20000)}); if(!r.ok){ if(day === today) throw new Error("the backup report list returned " + r.status); return ["", day]; } return [await r.text(), day]; }));
   const split = line => { const out = []; let cur = "", q = false; for(const ch of line){ if(ch === '"'){ q = !q; continue; } if(ch === "," && !q){ out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
   const feats = []; let kind = null;
-  for(const line of (await r.text()).split(/\r?\n/)){ if(!line.trim()) continue;
+  for(const [text, day] of texts) for(const line of text.split(/\r?\n/)){ if(!line.trim()) continue;
     if(/^Time,/.test(line)){ kind = /F_Scale/i.test(line) ? "TORNADO" : /Speed/i.test(line) ? "WIND" : /Size/i.test(line) ? "HAIL" : null; continue; }
     const c = split(line); if(!kind || c.length < 8) continue; const hh = +c[0].slice(0, 2), mm = +c[0].slice(2, 4); if(isNaN(hh)) continue;
     const valid = day + ((hh < 12 ? 24 : 0) + hh) * 3600e3 + mm * 60e3; if(valid > now + 10 * 60e3 || now - valid > 6 * 3600e3) continue;
     const lat = +c[5], lon = +c[6]; if(!isFinite(lat) || !isFinite(lon)) continue;
     const mag = kind === "HAIL" ? +c[1] / 100 : kind === "WIND" ? (+c[1] || 0) : 0, typetext = kind === "TORNADO" ? "TORNADO" : kind === "HAIL" ? "HAIL" : mag ? "TSTM WND GST" : "TSTM WND DMG";
-    feats.push({type: "Feature", geometry: {type: "Point", coordinates: [lon, lat]}, properties: {typetext, magf: mag || null, unit: kind === "WIND" ? "MPH" : "INCH", city: c[2], county: c[3], state: c[4], lat, lon, valid: new Date(valid).toISOString(), source: "", remark: String(c[7] || "").replace(/\s*\([A-Z]{3}\)\s*$/, "")}}); }
+    feats.push({type: "Feature", geometry: {type: "Point", coordinates: [lon, lat]}, properties: {typetext, magf: mag || null, unit: kind === "WIND" ? "MPH" : "INCH", city: c[2], county: c[3], state: c[4], lat, lon, valid: new Date(valid).toISOString(), source: "SPC preliminary report", remark: String(c[7] || "").replace(/\s*\([A-Z]{3}\)\s*$/, "")}}); }
   return {type: "FeatureCollection", spc: true, features: feats};
 }
 async function loadLSR(){
@@ -1953,7 +1956,7 @@ async function mdsBackup(){
   const gj = await getJSONt(alertWorker + "/px/mds", 20000);
   return {mcds: (gj.features || []).map(f => { const p = f.properties || {}, num = +(/MD (\d+)/.exec(p.name || "") || [])[1], m = /Till (\d\d)(\d\d) UTC/.exec(p.folderpath || ""), base = p.idp_filedate || Date.now();
     let exp = Date.now() + 3600e3; if(m){ const d = new Date(base); exp = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), +m[1], +m[2]); if(exp < base - 3600e3) exp += 86400e3; }
-    return {product_num: num, concerning: "", utc_expire: new Date(exp).toISOString(), spcurl: String(p.popupinfo || "").replace(/^http:/, "https:")}; }).filter(m => m.product_num)};
+    return {product_num: num, concerning: "", utc_expire: new Date(exp).toISOString(), spcurl: (u => /^https:\/\/www\.spc\.noaa\.gov\//.test(u) ? u : "https://www.spc.noaa.gov/products/md/")(String(p.popupinfo || "").replace(/^http:/, "https:"))}; }).filter(m => m.product_num)};
 }
 async function loadMDs(){
   let js; try { js = await getJSONt(SRC.mcd, 8000); } catch(e){ js = await mdsBackup(); }
@@ -2270,12 +2273,13 @@ async function cellsFromRadars(){
   for(const p of [homeLoc || userLoc, [c.lat, c.lng]]) if(p) nexrad.map(n => [n.id, kmBetween(p, [n.lat, n.lon])]).filter(x => x[1] < 460).sort((a, b) => a[1] - b[1]).slice(0, 6).forEach(x => ids.add(x[0]));
   const prods = (await Promise.all([...ids].map(id => l3Load(id, "NCR").then(r => r && r.prod.raster ? {id, p: r.prod} : null).catch(() => null)))).filter(Boolean);
   if(!prods.length) return null;
+  const me = homeLoc || userLoc; if(me && !prods.some(x => kmBetween(me, [x.p.lat, x.p.lon]) < 230)) return null; // no radar that covers your spot answered: unknown, not "no storms"
   return {type: "FeatureCollection", features: prods.flatMap(x => L3Core.stormCells(x.p, x.id)).map(k => ({type: "Feature", geometry: {type: "Point", coordinates: [k.lon, k.lat]}, properties: k}))};
 }
 async function loadCells(){
   let gj; try { gj = await getJSONt("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now(), 12000); cellsBackup = false; }
   catch(e){ gj = await cellsFromRadars().catch(() => null); cellsBackup = true; // IEM down: the radars' own storm tables, for the radars near you and the map
-    if(!gj){ if(Date.now() - cellsAt > 10*60e3){ cellsReady = false; cellsFeed = []; cellsAll = []; }
+    if(!gj){ if(Date.now() - cellsAt > 10*60e3){ cellsReady = false; cellsFeed = []; cellsAll = []; cells = []; supercells = []; }
       throw new Error("storm tracking isn't available right now (Iowa State's server and the backup radar files both failed). Warnings still work."); } }
   // Keep the cells worth chasing: strong cores, mesocyclones, TVS, or real hail.
   const kept = [];
@@ -3482,7 +3486,7 @@ async function backupScan(lat, lon){
   const near = nexrad.map(n => [n, kmBetween([lat, lon], [n.lat, n.lon])]).filter(x => x[1] < 300).sort((a, b) => a[1] - b[1]).slice(0, 3);
   const got = (await Promise.all(near.map(async ([n]) => { try { const [b, s] = await Promise.all([l3Load(n.id, "N0B"), l3Load(n.id, "N0S", 20).catch(() => null)]); return b ? {n, b: b.prod, t: b.prod.time || b.t, sm: s?.prod?.stormMotion || null} : null; } catch { return null; } }))).filter(Boolean);
   if(!got.length) return {error: "radar"};
-  const sm = got.find(g => g.sm && g.sm.kt > 0)?.sm, cells = cellsReady ? cellsFeed : sm ? [{lat, lon, drct: sm.dir, sknt: sm.kt}] : null; if(!cells) return null; // tracked storms when IEM has them, else the radar's own storm motion
+  const sm = got.find(g => g.sm && g.sm.kt > 0)?.sm, cells = cellsReady ? cellsFeed : sm ? [{lat, lon, drct: sm.dir, sknt: sm.kt}] : null; if(!cells) return {error: "radar"}; // no storm tracking and no storm motion: unknown, never "clear" // tracked storms when IEM has them, else the radar's own storm motion
   const D = Math.PI / 180, dbzAt = async (la, lo) => { let best = null, bd = 230;
     for(const g of got){ const d = kmBetween([la, lo], [g.b.lat, g.b.lon]); if(d < bd){ bd = d; best = g; } } if(!best) return null; // no radar covers this point: unknown
     const x = (lo - best.b.lon) * 111.32 * Math.cos((la + best.b.lat) / 2 * D), y = (la - best.b.lat) * 110.574, v = L3Core.at(best.b, (Math.atan2(x, y) / D + 360) % 360, Math.hypot(x, y));
@@ -3495,7 +3499,7 @@ async function backupScan(lat, lon){
 let timersOnBackup = false;
 const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r({error: "radar"}), ms))]);
 async function stormScan(lat, lon){
-  if(!ScanCore.inCoverage(lat, lon)) return {error: "coverage"};
+  if(!ScanCore.inCoverage(lat, lon)){ timersOnBackup = false; return {error: "coverage"}; }
   if(!cellsBackup){ const r = await within(iemScan(lat, lon).catch(() => ({error: "radar"})), 20000); if(!r?.error){ timersOnBackup = false; return r; } }
   const b = await within(backupScan(lat, lon).catch(() => ({error: "radar"})), 20000); timersOnBackup = !b?.error; return b;
 }
@@ -3696,7 +3700,7 @@ async function renderHomeV2(moved){
       return `<div class="conf"><span class="cm">${[1, 2, 3].map(i => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span><b>${c.level === "high" ? "High" : c.level === "medium" ? "Medium" : "Low"} confidence</b> in that time${c.why.length ? `: ${esc(c.why.join(", "))}` : ""}.${c.model ? ` About ${Math.round(c.p * 10)} in 10 calls like this land within 10 minutes.` : B && B.n >= 5 ? ` Calls like this landed within 10 minutes ${B.within10} of ${B.n} times.` : ""}${win ? " It's shown as a window because calls like this have been hard to pin to the minute." : ""}</div>`; })()}</div>`;
     else if(scan.maybe) tl += `<div class="tl"><div class="tlh"><b>Possible storm</b><span>watching, no countdown yet</span></div><small>${scan.maybe.fresh ? "It just formed on radar" : scan.maybe.stalled ? "It isn't closing in right now" : "It is small or weak"}, about ${Math.max(1, Math.round((scan.maybe.arrive - Date.now()) / 60e3 * scan.kmh / 60 * 0.621))} miles upstream. The app starts a countdown only when a storm has a real core, has held together across two radar pictures and is still coming.</small></div>`;
     else if(passing) tl += `<div class="tl"><div class="tlh"><b>Storm passing close by</b><span>closest in ${cd(Date.now() + passing.t * 3600e3)}</span></div><small>${Math.round(passing.d * 0.621)} miles to your ${dirName(passing.brg)}, should pass about ${Math.round(passing.close * 0.621)} miles away${traits(passing.c) ? `. It ${traits(passing.c)}` : ""}.</small></div>`;
-    else tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Nothing behind it" : "No storms headed for your spot"}</b><span>on radar</span></div><small>Storms are moving in from the ${dirName(scan.from)}. Nothing storm-strength is on that line for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles, so nothing is on course to pass over you. This isn't a count of storms near you: ${near ? `the nearest strong storm is ${Math.round(near.d * 0.621)} miles to your ${dirName(near.brg)}${coming ? "." : ", and it isn't on a path over your spot."}` : "storms and showers off that line can still be close by, so check the map."}</small></div>`;
+    else tl += `<div class="tl"><div class="tlh"><b>${scan.over ? "Nothing behind it" : "No storms headed for your spot"}</b><span>on radar</span></div><small>${scan.over ? `Nothing else on radar along the path storms are taking toward you, for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles out.` : `Storms are moving in from the ${dirName(scan.from)}. Nothing storm-strength is on that line for about ${Math.round(scan.horizon / 3600e3 * scan.kmh * 0.621)} miles, so nothing is on course to pass over you. This isn't a count of storms near you: ${near ? `the nearest strong storm is ${Math.round(near.d * 0.621)} miles to your ${dirName(near.brg)}${coming ? "." : ", and it isn't on a path over your spot."}` : "storms and showers off that line can still be close by, so check the map."}`}</small></div>`;
     // Towns the next storm crosses on its way to you, with times: easier to picture than miles and bearings.
     try { const T = townsData?.towns; if(T && scan.next && scan.kmh > 10){ const fr = scan.from * Math.PI / 180, ue = Math.sin(fr), un = Math.cos(fr), dist = Math.max(0, (scan.raw?.arrive ?? scan.next.arrive) - Date.now()) / 3600e3 * scan.kmh + 8, here = RankCore.describePlace(townsData, lat, lon).place;
         const on = []; for(const t of T){ const dy = (t[3] - lat) * 111.2; if(Math.abs(dy) > dist + 10) continue; const dx = (t[4] - lon) * 111.2 * k, along = dx * ue + dy * un, cross = Math.abs(dx * un - dy * ue);
@@ -3720,7 +3724,7 @@ async function renderHomeV2(moved){
     ? `<div class="tmr zero"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${none}</div></div>`
     : t > Date.now() ? `<div class="tmr" style="--tc:${col}" data-t="${Math.round(t)}" data-done="${nowTxt}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}</div><div class="n">${note || clock(t) + (open ? " or later" : "")}</div></div>`
     : `<div class="tmr" style="--tc:${col}"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${nowTxt}</div></div>`;
-  const timers = scan?.slow || (!cellsReady && !cellsBackup) || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
+  const timers = scan?.slow || (!cellsReady && !cellsBackup) || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${scanErr && cellsBackup ? "radar unavailable" : !cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
     : `<div class="tmrs">${(okUntil && !scan?.over ? tmr("Outside OK", okUntil, false, "", "head inside now", LVL.clear, `until ${clock(okUntil)}`) : passing?.clip ? tmr("Storm passes", passing.leave, false, "", "passing now", LVL.severe, clock(passing.leave)) : tmr("Storm passes", scan?.over?.leave, scan?.over?.open, passing ? "not over you" : scan?.nowDbz >= 20 ? "light rain now" : "none overhead", "passing now", lvCol(dOver)))}${!windAt && passing?.clip ? tmr("Next storm", passing.arrive, false, "", "arriving now", LVL.severe, `~${Math.max(1, Math.round(passing.close * 0.621))} mi track · ${clock(passing.arrive)}`) : !windAt && heavy ? tmr("Heaviest part coming", heavy, false, "", "heaviest part arriving", lvCol(dOver), clock(heavy)) : !windAt && passing ? (() => { const at = Date.now() + passing.t * 3600e3; // a storm passing close by, not headed straight over: count down to its closest pass
         return tmr("Closest pass", at, false, "", "passing now", LVL.storms, `~${Math.round(passing.close * 0.621)} mi ${dirName(passing.brg)} · ${clock(at)}`); })()
       : tmr("Next storm", windAt, false, "none lined up", win ? "could arrive any minute" : "arriving now", lvCol(dNext), win ? winShort : null)}${(passing && !scan?.clear ? tmr("All clear", passing.clearAt, false, "", "clearing now", LVL.clear, `once it's past · ${clock(passing.clearAt)}`) : scan?.over && scan.clear && !scan.clear.open && !scan.over.open && Math.abs(scan.clear.at - scan.over.leave) < 2*60e3

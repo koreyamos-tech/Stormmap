@@ -82,21 +82,31 @@ const hazardHelp = ev => { const h = HAZARD_HELP.find(([re]) => re.test(ev)); re
 // every 15-30 minutes as a storm moves in, so warnings are tracked by their VTEC event (office, type, number), which stays the same
 // through every update. An update alerts again only when the danger goes up (level below).
 export function vtecKey(a) {
-  const m = /\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./.exec(String(((a.parameters || {}).VTEC || [])[0] || ""));
+  const all = ((a.parameters || {}).VTEC || []).map(String), live = all.find(v => !/^\/?[A-Z]\.(UPG|CAN|EXP)\./.test(v)) || all[0] || ""; // skip an event this message upgrades, cancels or expires
+  const m = /\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./.exec(live);
   return m ? `${m[1]}.${m[2]}${m[3]}.${m[4]}` : a.id;
 }
-// 0 = as issued, 1 = tornado confirmed, 2 = "considerable" tornado / "destructive" thunderstorm tag, 3 = tornado emergency.
+// 0 = as issued, 1 = tornado confirmed, 2 = "considerable" tornado or flash flood / "destructive" thunderstorm tag,
+// 3 = tornado emergency or flash flood emergency. (Headlines aren't used: they carry sender names like "Emergency Management".)
 export function dangerLevel(a) {
   const p = a.parameters || {}, tag = k => String((p[k] || [])[0] || "").toUpperCase();
-  if (/TORNADO EMERGENCY/i.test(a.description || "") || /emergency/i.test(a.headline || "") || tag("tornadoDamageThreat") === "CATASTROPHIC") return 3;
-  if (tag("tornadoDamageThreat") === "CONSIDERABLE" || tag("thunderstormDamageThreat") === "DESTRUCTIVE") return 2;
+  if (/TORNADO EMERGENCY|FLASH FLOOD EMERGENCY/i.test(a.description || "") || tag("tornadoDamageThreat") === "CATASTROPHIC" || tag("flashFloodDamageThreat") === "CATASTROPHIC") return 3;
+  if (tag("tornadoDamageThreat") === "CONSIDERABLE" || tag("thunderstormDamageThreat") === "DESTRUCTIVE" || tag("flashFloodDamageThreat") === "CONSIDERABLE") return 2;
   return tag("tornadoDetection") === "OBSERVED" ? 1 : 0;
 }
 // The highest level already alerted for this warning on this phone (-1 = none). Also honors alerts sent under the old per-message keys.
+// The sent store, grouped by phone once per run (it used to be scanned in full for every alert for every phone).
+const SENT_IDX = new WeakMap();
+function sentFor(sent, id) {
+  if (!sent || typeof sent !== "object") return [];
+  let idx = SENT_IDX.get(sent);
+  if (!idx) { idx = new Map(); for (const e of Object.entries(sent)) { const sid = e[0].slice(e[0].lastIndexOf(":") + 1); let a = idx.get(sid); if (!a) idx.set(sid, a = []); a.push(e); } SENT_IDX.set(sent, idx); }
+  return idx.get(id) || [];
+}
 function sentLevel(sent, prefix, vk, a, sub) {
   let lv = -1; const old = new Set([a.id, ...(a.references || []).map(r => r.identifier || r["@id"])].filter(Boolean).map(id => `${prefix}${id}:${sub.id}`));
-  for (const [k, v] of Object.entries(sent || {})) {
-    if (!k.endsWith(":" + sub.id) || !(v.ok || (v.tries || 0) >= 3)) continue;
+  for (const [k, v] of sentFor(sent, sub.id)) {
+    if (v.skip || !(v.ok || (v.tries || 0) >= 3)) continue; // an alert held back for quiet hours or the cap was never shown: not "already told"
     if (k.startsWith(`${prefix}${vk}:L`)) lv = Math.max(lv, +k.slice(prefix.length + vk.length + 2, prefix.length + vk.length + 3) || 0);
     else if (old.has(k)) lv = Math.max(lv, 0);
   }
@@ -117,7 +127,7 @@ export function warningAlerts(alerts, sub, sent = {}) {
       out.push({ key, urgent: true, ttl: 1800, title: lv >= 2 ? `${upd ? "Upgraded: d" : "D"}estructive Severe Thunderstorm Warning` : "Severe Thunderstorm Warning",
         body: lv >= 2 ? `Destructive wind or very large hail expected at your spot${until}. Get to an interior room away from windows now.` : `Damaging wind and large hail possible at your spot${until}. Get indoors, away from windows.` });
     else if (ev === "Flash Flood Warning" && p.warnings !== false)
-      out.push({ key, urgent: true, ttl: 3600, title: lv >= 2 || /emergency/i.test(a.headline || "") ? "FLASH FLOOD EMERGENCY" : "Flash Flood Warning", body: `Flooding is happening or about to${until}. Never drive into water on the road.` });
+      out.push({ key, urgent: true, ttl: 3600, title: lv >= 3 ? "FLASH FLOOD EMERGENCY" : lv >= 2 ? "Flash Flood Warning: considerable damage threat" : "Flash Flood Warning", body: `Flooding is happening or about to${until}. Never drive into water on the road.` });
     else if (p.hazards !== false && isHazard(ev)) { const [help, urgent] = hazardHelp(ev);
       out.push({ key, urgent, ttl: 3 * 3600, title: `${ev} for your spot`, body: `${help}${until ? ` In effect${until}.` : ""}` }); }
     else if ((ev === "Tornado Watch" || ev === "Severe Thunderstorm Watch") && p.watches !== false)
@@ -131,8 +141,8 @@ export function warningAlerts(alerts, sub, sent = {}) {
 // shelter), and after one goes out, nothing for 30 minutes unless a new one is less than half as far away, or a tornado is
 // confirmed within 25 mi. Everything else passes through untouched.
 export function calmNearby(msgs, sub, sent, mine, now = Date.now()) {
-  const underTor = (mine || []).some(a => a.event === "Tornado Warning");
-  const recent = Object.entries(sent || {}).filter(([k, v]) => k.endsWith(":" + sub.id) && v.ok && !v.skip && v.d != null && now - v.at < 30 * 60e3).map(([, v]) => ({ d: v.d, cf: !!v.cf }));
+  const underTor = (sub.prefs || {}).warnings !== false && (mine || []).some(a => a.event === "Tornado Warning"); // only if this phone gets warning alerts
+  const recent = sentFor(sent, sub.id).filter(([, v]) => v.ok && !v.skip && v.d != null && now - v.at < 45 * 60e3).map(([, v]) => ({ d: v.d, cf: !!v.cf })); // 45 min: as long as a report can alert
   const out = [];
   for (const m of [...msgs].sort((a, b) => (a.near ? a.d : -1) - (b.near ? b.d : -1))) {
     if (!m.near) { out.push(m); continue; }
@@ -205,6 +215,7 @@ export function nearTornadoAlerts(torWarns, sub, mine, sent = {}, now = Date.now
   if ((sub.prefs || {}).warnings === false || !torWarns?.length) return [];
   const out = [], mineIds = new Set((mine || []).map(a => vtecKey(a)));
   for (const f of torWarns) { const a = f.properties || {}, vk = vtecKey(a); if (a.event !== "Tornado Warning" || mineIds.has(vk) || Date.parse(a.ends || a.expires) < now) continue;
+    if (sentLevel(sent, "w:", vk, a, sub) >= 0) continue; // this phone was already told to take shelter for this warning (its polygon has since been trimmed past the spot)
     const n = nearKm(sub.spot, f.geometry); if (!n || n === Infinity || !(n.d > 0) || n.d > 80.5) continue;
     const obs = dangerLevel(a) >= 1, lv = obs ? 1 : 0;
     if (sentLevel(sent, "tn:", vk, a, sub) >= lv) continue; // one alert per warning; again only if a tornado gets confirmed
@@ -303,12 +314,14 @@ export function inQuiet(s, now) {
   return q[0] === q[1] ? false : q[0] < q[1] ? h >= q[0] && h < q[1] : h >= q[0] || h < q[1];
 }
 async function sendAll(run, queue, sent, vapid, now) {
+  SENT_IDX.delete(sent); // records change below: the per-phone index is rebuilt if anything reads it again
   queue.sort((a, b) => (b[1].urgent ? 1 : 0) - (a[1].urgent ? 1 : 0));
   let pushed = 0, changed = false, deferred = 0; const gone = new Set();
   for (const [s, m] of queue) {
     if (gone.has(s.id)) continue;
     const k = `${m.key}:${s.id}`, rec = sent[k];
-    if (rec && (rec.ok || rec.tries === undefined || rec.tries >= 3)) continue; // sent, recorded the old way, or tried 3 times
+    const heldForQuiet = rec && rec.skip === "quiet" && !inQuiet(s, now); // held back overnight and still in effect: send it now
+    if (rec && !heldForQuiet && (rec.ok || rec.tries === undefined || rec.tries >= 3)) continue; // sent, recorded the old way, or tried 3 times
     // Alert fatigue guard: non-urgent alerts are dropped during the phone's quiet hours and capped at 3 per check type per 12 hours.
     // Tornado, severe thunderstorm and flash flood warnings, tornado reports, dangerous-storm countdowns and tornado watches always go out.
     if (!m.urgent && m.title !== "Tornado Watch") {
@@ -353,16 +366,18 @@ const pkey = spot => spot.map(x => x.toFixed(2)).join(",");
 const covers = (f, s) => f.geometry ? inGeom(s.spot[1], s.spot[0], f.geometry) : (f.properties.geocode?.UGC || []).some(u => s.zones.includes(u));
 async function alertsFor(run, list) {
   const byState = new Map(), byPoint = new Map(), out = new Map();
-  for (const s of list) { if (s.state && s.zones?.length) byState.set(s.state, null); else byPoint.set(pkey(s.spot), null); }
+  for (const s of list) { const st = stateOf(s); if (st && s.zones?.length) byState.set(st, null); else byPoint.set(pkey(s.spot), null); }
   await Promise.all([...byState.keys()].map(async st => { try { byState.set(st, (await run.json(`https://api.weather.gov/alerts/active?area=${st}`)).features); } catch { byState.set(st, null); } }));
   await Promise.all([...byPoint.keys()].map(async k => { try { byPoint.set(k, (await run.json(`https://api.weather.gov/alerts/active?point=${k}`)).features.map(f => f.properties)); } catch { byPoint.set(k, null); } }));
   for (const s of list) {
-    if (s.state && s.zones?.length) { const f = byState.get(s.state); out.set(s.id, f == null ? null : f.filter(x => covers(x, s)).map(x => x.properties)); }
+    const st = stateOf(s); if (st && s.zones?.length) { const f = byState.get(st); out.set(s.id, f == null ? null : f.filter(x => covers(x, s)).map(x => x.properties)); }
     else out.set(s.id, byPoint.get(pkey(s.spot)));
   }
   return out;
 }
 // The phone's NWS zones and state (saved at sign-up; filled in later for older sign-ups).
+// The spot's state, from its own NWS zone codes ("LAC073" -> LA). The saved state came from the nearest city, which can be across a state line.
+const stateOf = s => ((s.zones || []).find(z => /^[A-Z]{2}[CZ]\d{3}$/.test(z)) || "").slice(0, 2) || s.state || null;
 async function zonesOf(getJ, spot) {
   try { const p = (await getJ(`https://api.weather.gov/points/${spot[0].toFixed(4)},${spot[1].toFixed(4)}`)).properties;
     return { zones: [p.forecastZone, p.county, p.fireWeatherZone].filter(Boolean).map(u => String(u).split("/").pop()), state: p.relativeLocation?.properties?.state || null };
@@ -385,7 +400,7 @@ async function ncrFor(run, site, now) {
   for (const t of new Date(now).getUTCMinutes() < 12 ? [now - 3600e3, now] : [now]) { run.n++; const r = await fetch(`${L3B}/?list-type=2&prefix=${pre(t)}`, { signal: AbortSignal.timeout(8000) }); if (r.ok) keys.push(...[...(await r.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1])); }
   const key = keys.sort().pop(); if (!key) return null;
   run.n++; const r = await fetch(`${L3B}/${key}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) return null;
-  const prod = L3Core.parse(new Uint8Array(await r.arrayBuffer())); if (prod.code !== 37 || now - prod.time > 12 * 60e3) return null; // 12+ minutes old = unknown
+  const prod = L3Core.parse(new Uint8Array(await r.arrayBuffer())); if (prod.code !== 37 || now - prod.time > 15 * 60e3) return null; // the time is the scan's START and the file posts when it ends (4-8 min later): 15+ min = unknown
   ncrMem.set(site, { at: now, prod }); if (ncrMem.size > 12) ncrMem.delete(ncrMem.keys().next().value);
   return prod;
 }
@@ -421,6 +436,9 @@ async function timerCheck(env) {
       if (!b.cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150)) continue;
       cells = b.cells; at = b.at; dbzAt = b.dbzAt; onBackup++; } else ({ cells, at, dbzAt } = iem);
     let res = null; try { res = ScanCore.firm(await ScanCore.scanLine({ lat: s.spot[0], lon: s.spot[1], cells, dbzAt, now: at })); } catch { } // no "storm arriving" alert unless the storm is solid
+    if (!backup && (!res || res.error === "radar")) { // IEM's radar picture couldn't be read for this spot: try NOAA's files for it
+      const b = await backupPicture(run, s.spot, now).catch(() => null);
+      if (b) { cells = b.cells; at = b.at; dbzAt = b.dbzAt; onBackup++; try { res = ScanCore.firm(await ScanCore.scanLine({ lat: s.spot[0], lon: s.spot[1], cells, dbzAt, now: at })); } catch { res = null; } } }
     if (!res || res.error) continue;
     // receipt bookkeeping: the first check with the storm overhead after an arrival alert = when it really got here
     if (res.over) { const a = Object.entries(sent).filter(([k]) => k.startsWith("tm:a:") && k.endsWith(":" + s.id)).map(([, v]) => v).sort((x, y) => y.at - x.at)[0];
@@ -442,10 +460,11 @@ async function timerCheck(env) {
 // (SPC's list doesn't say who made each report, so hail and wind reports, which need a confirmed source, aren't taken from it.)
 export function parseSpcTornadoes(csv, now) {
   const d0 = new Date(now - 12 * H), day = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()), out = []; let tor = false;
+  if (now - (day + 12 * H) < 30 * 60e3) return out; // just after the 12Z rollover the list can still hold yesterday's rows, which would read as new
   for (const line of String(csv).split(/\r?\n/)) { if (/^Time,/.test(line)) { tor = /F_Scale/i.test(line); continue; } if (!tor || !line.trim()) continue;
     const c = line.split(","), hh = +c[0].slice(0, 2), mm = +c[0].slice(2, 4), lat = +c[5], lon = +c[6]; if (c.length < 8 || isNaN(hh) || !isFinite(lat) || !isFinite(lon)) continue;
     const valid = day + ((hh < 12 ? 24 : 0) + hh) * H + mm * 60e3; if (valid > now + 10 * 60e3) continue;
-    out.push({ typetext: "TORNADO", valid: new Date(valid).toISOString(), lat, lon, city: c[2], state: c[4], source: "", magf: 0, unit: "", product_id: `SPC${c[0]}`, remark: c.slice(7).join(",").replace(/\s*\([A-Z]{3}\)\s*$/, "") }); }
+    out.push({ typetext: "TORNADO", valid: new Date(valid).toISOString(), lat, lon, city: c[2], state: c[4], source: "SPC preliminary report", magf: 0, unit: "", product_id: `SPC${c[0]}`, remark: c.slice(7).join(",").replace(/\s*\([A-Z]{3}\)\s*$/, "") }); }
   return out;
 }
 async function spcTornadoReports(run, now) { run.n++; const r = await fetch("https://www.spc.noaa.gov/climo/reports/today.csv", { headers: { "User-Agent": UA["User-Agent"] }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error("spc " + r.status); return parseSpcTornadoes(await r.text(), now); }
@@ -471,7 +490,8 @@ async function check(env, kind) {
   const alerts = kind === "fast" ? await alertsFor(run, list) : new Map();
   const queue = []; let changed = false;
   for (const s of list) {
-    if (kind === "fast") { const mine = alerts.get(s.id) || [];
+    if (kind === "fast") { // if this phone's alert lookup failed, a tornado warning polygon that contains the spot still counts as its own warning
+      const mine = alerts.get(s.id) || torWarns.filter(f => { try { return f.geometry && inGeom(s.spot[1], s.spot[0], f.geometry); } catch { return false; } }).map(f => f.properties);
       for (const m of [...warningAlerts(mine, s, sent), ...calmNearby([...nearTornadoAlerts(torWarns, s, mine, sent, now), ...reportAlerts(lsrs, s, now)], s, sent, mine, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]); }
     else for (const m of upgradeAlerts(outlooks, s, sent)) {
       if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else queue.push([s, m]);
@@ -516,7 +536,7 @@ async function handle(req, env, ctx) {
   // Backup feeds for the app when Iowa State's server is down: fetched here (these sources don't allow browsers to read them
   // directly) and passed through unchanged. Fixed list only; cached 60 s.
   if (url.pathname.startsWith("/px/") && req.method === "GET") {
-    const name = url.pathname.slice(4), px = { spcreports: ["https://www.spc.noaa.gov/climo/reports/today.csv", "text/csv"],
+    const name = url.pathname.slice(4), px = { __proto__: null, spcreports: ["https://www.spc.noaa.gov/climo/reports/today.csv", "text/csv"], spcreports_y: ["https://www.spc.noaa.gov/climo/reports/yesterday.csv", "text/csv"],
       mds: ["https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/spc_mesoscale_discussion/MapServer/0/query?where=1%3D1&outFields=*&f=geojson", "application/json"] }[name];
     if (!px) return json({ error: "not found" }, 404, origin);
     const ck = new Request(`https://px.cache/${name}`), hit = await caches.default.match(ck);
