@@ -155,8 +155,17 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
 function dayReport(sc, cp, RankCore) {
   const ent = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]; if (!ent) return;
   const [key, day] = ent, start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H, inDay = t => t >= start && t < end;
+  // `place` names where the storm was first seen; `lat`/`lon` are where it peaked. When those are 10+ mi apart, also name the peak spot
+  // (`peakPlace`/`peakCounty`) so the report can show both instead of pairing one town's name with a marker a county or a state away.
+  // A track keeps only its last 12 sightings, so the first-seen spot is rebuilt from the name itself ("8 mi N of Sparkman, AR").
+  const towns = read("data/towns.json"), DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  const spotOf = place => { const m = /^(?:(\d+) mi ([NSEW]+) of )?(.+), ([A-Z]{2})$/.exec(place || ""), tw = m && towns?.towns?.find(t => t[0] === m[3] && t[1] === m[4]); if (!tw) return null;
+    const km = (+m[1] || 0) / 0.621, b = DIRS.indexOf(m[2] || "N") * 22.5 * Math.PI / 180;
+    return [tw[3] + km * Math.cos(b) / 111.2, tw[4] + km * Math.sin(b) / (111.2 * Math.cos(tw[3] * Math.PI / 180))]; };
   const flagged = (cp?.tracks || []).filter(tr => isFlag(tr) && inDay(Date.parse(tr.first))).map(tr => { const best = (tr.path || []).reduce((a, b) => (b.p > (a?.p ?? -1) ? b : a), null) || {};
-    return { id: tr.id, place: tr.place, county: tr.county, first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, graded: tr.pmax > GRADE_MIN, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null, warn: tr.warn || null }; })
+    let pk = towns && best.lat != null ? RankCore.describePlace(towns, best.lat, best.lon) : null, at = spotOf(tr.place);
+    if (pk && (at ? RankCore.kmBetween(at, [best.lat, best.lon]) < 16.1 : pk.place === tr.place)) pk = null;
+    return { id: tr.id, place: tr.place, county: tr.county, ...(pk ? { peakPlace: pk.place, peakCounty: pk.county } : {}), first: tr.first, last: tr.last, pmax: tr.pmax, vrot: tr.vrotMax, site: best.site || tr.id.split("-")[0], lat: best.lat, lon: best.lon, t: best.t || tr.first, sightings: (tr.path || []).length, graded: tr.pmax > GRADE_MIN, checked: !!tr.checked, hit: !!tr.hit, nearTorMi: tr.nearTorMi ?? null, warn: tr.warn || null }; })
     .sort((a, b) => (b.hit - a.hit) || b.pmax - a.pmax).slice(0, 12);
   const allFlag = (cp?.tracks || []).filter(isFlag);
   // Why each tornado was or wasn't flagged, in plain terms for the report (the app words each kind):
