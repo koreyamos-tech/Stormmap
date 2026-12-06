@@ -11,7 +11,9 @@
 // On the odd minutes, a separate check reads the live radar along the storm path through each spot (scan-core.js,
 // the same engine as the app's timers) for storm countdowns: "storm reaches you in ~10 min", "storm has passed /
 // all clear". It runs on its own so it can never slow down or break the warnings check.        [Beginner, on by default]
-// Each alert goes out once per phone. Phones that uninstall or block notifications are dropped automatically.
+// Each alert goes out once per phone, and each warning once (its updates only when the danger goes up). Nearby-tornado alerts
+// are thinned so one storm doesn't set off a string of them (see calmNearby). Phones that uninstall or block notifications are
+// dropped automatically.
 //
 // KV keys: "vapid" (server push identity), "subs" (all sign-ups, read by the crons), "sub:<id>" (each phone's own record, the
 // source of truth), "sent" / "sentS" / "sentT" (what each kind of check has sent, 2 days), "hb" (when each check last ran).
@@ -72,23 +74,68 @@ const hazardHelp = ev => { const h = HAZARD_HELP.find(([re]) => re.test(ev)); re
 
 // ---------- what to tell one phone ----------
 // Each returns [{key, title, body, urgent, ttl, url}]; key makes sure it's sent only once.
-export function warningAlerts(alerts, sub) {
+
+// One alert per warning, not per NWS message. The NWS sends a new message (with a new ID) every time it updates a warning, often
+// every 15-30 minutes as a storm moves in, so warnings are tracked by their VTEC event (office, type, number), which stays the same
+// through every update. An update alerts again only when the danger goes up (level below).
+export function vtecKey(a) {
+  const m = /\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\./.exec(String(((a.parameters || {}).VTEC || [])[0] || ""));
+  return m ? `${m[1]}.${m[2]}${m[3]}.${m[4]}` : a.id;
+}
+// 0 = as issued, 1 = tornado confirmed, 2 = "considerable" tornado / "destructive" thunderstorm tag, 3 = tornado emergency.
+export function dangerLevel(a) {
+  const p = a.parameters || {}, tag = k => String((p[k] || [])[0] || "").toUpperCase();
+  if (/TORNADO EMERGENCY/i.test(a.description || "") || /emergency/i.test(a.headline || "") || tag("tornadoDamageThreat") === "CATASTROPHIC") return 3;
+  if (tag("tornadoDamageThreat") === "CONSIDERABLE" || tag("thunderstormDamageThreat") === "DESTRUCTIVE") return 2;
+  return tag("tornadoDetection") === "OBSERVED" ? 1 : 0;
+}
+// The highest level already alerted for this warning on this phone (-1 = none). Also honors alerts sent under the old per-message keys.
+function sentLevel(sent, prefix, vk, a, sub) {
+  let lv = -1; const old = new Set([a.id, ...(a.references || []).map(r => r.identifier || r["@id"])].filter(Boolean).map(id => `${prefix}${id}:${sub.id}`));
+  for (const [k, v] of Object.entries(sent || {})) {
+    if (!k.endsWith(":" + sub.id) || !(v.ok || (v.tries || 0) >= 3)) continue;
+    if (k.startsWith(`${prefix}${vk}:L`)) lv = Math.max(lv, +k.slice(prefix.length + vk.length + 2, prefix.length + vk.length + 3) || 0);
+    else if (old.has(k)) lv = Math.max(lv, 0);
+  }
+  return lv;
+}
+const TOR_TITLE = ["Tornado Warning for your spot", "Tornado confirmed: Tornado Warning for your spot", "Dangerous tornado: Tornado Warning for your spot", "TORNADO EMERGENCY for your spot"];
+export function warningAlerts(alerts, sub, sent = {}) {
   const out = [], p = sub.prefs || {};
   for (const a of alerts) {
     const ev = a.event, until = a.ends || a.expires ? ` until ${clock(Date.parse(a.ends || a.expires), sub.tz)}` : "";
-    const emergency = /TORNADO EMERGENCY/i.test(a.description || "") || /emergency/i.test(a.headline || "");
+    const vk = vtecKey(a), lv = /Warning$/.test(ev) ? dangerLevel(a) : 0, prev = sentLevel(sent, "w:", vk, a, sub);
+    if (prev >= lv) continue; // already told this phone about this warning, and it hasn't gotten more dangerous
+    const key = `w:${vk}:L${lv}`, upd = prev >= 0;
     if (ev === "Tornado Warning" && p.warnings !== false)
-      out.push({ key: `w:${a.id}`, urgent: true, ttl: 1800, title: emergency ? "TORNADO EMERGENCY for your spot" : "Tornado Warning for your spot",
-        body: `Take shelter now${until}: lowest floor, interior room, away from windows. Cover your head.` });
+      out.push({ key, urgent: true, ttl: 1800, title: TOR_TITLE[lv],
+        body: `${lv >= 1 ? "A tornado is on the ground. " : ""}Take shelter now${until}: lowest floor, interior room, away from windows. Cover your head.` });
     else if (ev === "Severe Thunderstorm Warning" && p.warnings !== false)
-      out.push({ key: `w:${a.id}`, urgent: true, ttl: 1800, title: "Severe Thunderstorm Warning",
-        body: `Damaging wind and large hail possible at your spot${until}. Get indoors, away from windows.` });
+      out.push({ key, urgent: true, ttl: 1800, title: lv >= 2 ? `${upd ? "Upgraded: d" : "D"}estructive Severe Thunderstorm Warning` : "Severe Thunderstorm Warning",
+        body: lv >= 2 ? `Destructive wind or very large hail expected at your spot${until}. Get to an interior room away from windows now.` : `Damaging wind and large hail possible at your spot${until}. Get indoors, away from windows.` });
     else if (ev === "Flash Flood Warning" && p.warnings !== false)
-      out.push({ key: `w:${a.id}`, urgent: true, ttl: 3600, title: "Flash Flood Warning", body: `Flooding is happening or about to${until}. Never drive into water on the road.` });
+      out.push({ key, urgent: true, ttl: 3600, title: lv >= 2 || /emergency/i.test(a.headline || "") ? "FLASH FLOOD EMERGENCY" : "Flash Flood Warning", body: `Flooding is happening or about to${until}. Never drive into water on the road.` });
     else if (p.hazards !== false && isHazard(ev)) { const [help, urgent] = hazardHelp(ev);
-      out.push({ key: `w:${a.id}`, urgent, ttl: 3 * 3600, title: `${ev} for your spot`, body: `${help}${until ? ` In effect${until}.` : ""}` }); }
+      out.push({ key, urgent, ttl: 3 * 3600, title: `${ev} for your spot`, body: `${help}${until ? ` In effect${until}.` : ""}` }); }
     else if ((ev === "Tornado Watch" || ev === "Severe Thunderstorm Watch") && p.watches !== false)
-      out.push({ key: `w:${a.id}`, urgent: false, ttl: 3 * 3600, title: ev, body: `Conditions are right for ${ev === "Tornado Watch" ? "tornadoes" : "severe storms"} near you${until}. Be ready to act if a warning is issued.` });
+      out.push({ key, urgent: false, ttl: 3 * 3600, title: ev, body: `Conditions are right for ${ev === "Tornado Watch" ? "tornadoes" : "severe storms"} near you${until}. Be ready to act if a warning is issued.` });
+  }
+  return out;
+}
+
+// Nearby-tornado alerts (tornado warnings that don't cover the spot, tornado reports within 50 mi) are usually about one storm
+// seen several ways, so they're thinned out: none while the spot has its own Tornado Warning (the phone was already told to take
+// shelter), and after one goes out, nothing for 30 minutes unless a new one is less than half as far away, or a tornado is
+// confirmed within 25 mi. Everything else passes through untouched.
+export function calmNearby(msgs, sub, sent, mine, now = Date.now()) {
+  const underTor = (mine || []).some(a => a.event === "Tornado Warning");
+  const recent = Object.entries(sent || {}).filter(([k, v]) => k.endsWith(":" + sub.id) && v.ok && !v.skip && v.d != null && now - v.at < 30 * 60e3).map(([, v]) => ({ d: v.d, cf: !!v.cf }));
+  const out = [];
+  for (const m of [...msgs].sort((a, b) => (a.near ? a.d : -1) - (b.near ? b.d : -1))) {
+    if (!m.near) { out.push(m); continue; }
+    if (underTor) continue;
+    const closest = Math.min(Infinity, ...recent.map(r => r.d)), firstConfirmed = m.confirmed && m.d <= 40.2 && !recent.some(r => r.cf);
+    if (m.d < closest / 2 || firstConfirmed) { out.push(m); recent.push({ d: m.d, cf: !!m.confirmed }); }
   }
   return out;
 }
@@ -124,7 +171,7 @@ export function reportAlerts(lsrs, sub, now = Date.now()) {
     if (!tor && !big) continue;
     const what = r.typetext === "TORNADO" ? "Tornado" : r.typetext === "HAIL" ? `${mag}" hail` : r.typetext === "TSTM WND GST" ? `${Math.round(kt * 1.15)} mph wind gust` : "Wind damage";
     const where = `${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [r.lat, r.lon]))} of you`;
-    out.push({ key: `rp:${String(r.product_id || "").slice(0, 12)}:${(+r.lat).toFixed(2)},${(+r.lon).toFixed(2)}:${r.typetext.slice(0, 4)}`, urgent: tor, ttl: 1800,
+    out.push({ key: `rp:${String(r.product_id || "").slice(0, 12)}:${(+r.lat).toFixed(2)},${(+r.lon).toFixed(2)}:${r.typetext.slice(0, 4)}`, urgent: tor, ttl: 1800, ...(tor ? { near: true, d, confirmed: true } : {}),
       title: `${what} reported ${where}`, body: `${src.label}${src.confirmed ? " ✓" : ""} · ${clock(t, sub.tz)} · ${String(r.city || "").replace(/^(\d+(?:\.\d+)?) ([NSEW]{1,3}) (.+)$/, "$1 mi $2 of $3")}, ${r.state}.${r.remark ? " " + String(r.remark).slice(0, 110) : ""}${tor ? " Be ready to take shelter." : ""}` });
   }
   return out.slice(0, 2);
@@ -151,13 +198,14 @@ function nearKm(spot, g) { if (!g) return Infinity; if (inGeom(spot[1], spot[0],
   for (const P of polys) { const r = P[0]; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length];
     for (const f of [0, 0.5]) { const q = [a[1] + (b[1] - a[1]) * f, a[0] + (b[0] - a[0]) * f], d = km(spot, q); if (d < best) { best = d; at = q; } } } }
   return { d: best, at }; }
-export function nearTornadoAlerts(torWarns, sub, mine, now = Date.now()) {
+export function nearTornadoAlerts(torWarns, sub, mine, sent = {}, now = Date.now()) {
   if ((sub.prefs || {}).warnings === false || !torWarns?.length) return [];
-  const out = [], mineIds = new Set((mine || []).map(a => a.id));
-  for (const f of torWarns) { const a = f.properties || {}; if (a.event !== "Tornado Warning" || mineIds.has(a.id) || Date.parse(a.ends || a.expires) < now) continue;
+  const out = [], mineIds = new Set((mine || []).map(a => vtecKey(a)));
+  for (const f of torWarns) { const a = f.properties || {}, vk = vtecKey(a); if (a.event !== "Tornado Warning" || mineIds.has(vk) || Date.parse(a.ends || a.expires) < now) continue;
     const n = nearKm(sub.spot, f.geometry); if (!n || n === Infinity || !(n.d > 0) || n.d > 80.5) continue;
-    const obs = /OBSERVED/i.test(((a.parameters || {}).tornadoDetection || [])[0] || "");
-    out.push({ key: `tn:${a.id}`, urgent: true, ttl: 1800, title: `${obs ? "Confirmed tornado" : "Tornado warning"} ${Math.round(n.d * 0.621)} mi ${dirName(bearing(sub.spot, n.at))} of you`,
+    const obs = dangerLevel(a) >= 1, lv = obs ? 1 : 0;
+    if (sentLevel(sent, "tn:", vk, a, sub) >= lv) continue; // one alert per warning; again only if a tornado gets confirmed
+    out.push({ key: `tn:${vk}:L${lv}`, urgent: true, ttl: 1800, near: true, d: n.d, confirmed: obs, title: `${obs ? "Confirmed tornado" : "Tornado warning"} ${Math.round(n.d * 0.621)} mi ${dirName(bearing(sub.spot, n.at))} of you`,
       body: `Not for your spot yet. ${a.areaDesc ? `Covers ${String(a.areaDesc).slice(0, 70)}` : "Nearby"} until ${clock(Date.parse(a.ends || a.expires), sub.tz)}. Know where you'd shelter and watch for a warning of your own.` }); }
   return out.slice(0, 2);
 }
@@ -270,7 +318,7 @@ async function sendAll(run, queue, sent, vapid, now) {
       { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0);
     changed = true;
     if (st === 404 || st === 410) { gone.add(s.id); continue; }
-    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}) }; }
+    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}), ...(m.near ? { d: Math.round(m.d * 10) / 10, ...(m.confirmed ? { cf: 1 } : {}) } : {}) }; }
     else sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1 };
   }
   return { pushed, changed, deferred, gone: [...gone] };
@@ -372,7 +420,8 @@ async function check(env, kind) {
   const alerts = kind === "fast" ? await alertsFor(run, list) : new Map();
   const queue = []; let changed = false;
   for (const s of list) {
-    if (kind === "fast") for (const m of [...warningAlerts(alerts.get(s.id) || [], s), ...nearTornadoAlerts(torWarns, s, alerts.get(s.id), now), ...reportAlerts(lsrs, s, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]);
+    if (kind === "fast") { const mine = alerts.get(s.id) || [];
+      for (const m of [...warningAlerts(mine, s, sent), ...calmNearby([...nearTornadoAlerts(torWarns, s, mine, sent, now), ...reportAlerts(lsrs, s, now)], s, sent, mine, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]); }
     else for (const m of upgradeAlerts(outlooks, s, sent)) {
       if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else queue.push([s, m]);
     }
