@@ -816,7 +816,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <script src="rank-core.js?v=20261205c"></script>
 <script src="scan-core.js?v=20261206b"></script>
 <script src="bzip.js?v=20261206a"></script>
-<script src="l3-core.js?v=20261206a"></script>
+<script src="l3-core.js?v=20261206b"></script>
 <script>
 {
 // ---------- config ----------
@@ -1090,11 +1090,30 @@ async function l3Load(site, p, maxAgeMin = 12){
   const r = await fetch(`${alertWorker}/l3/f/${f.key}`); if(!r.ok) return null;
   return {key: f.key, t: f.t, prod: L3Core.parse(new Uint8Array(await r.arrayBuffer()))};
 }
-function l3Layer(l3, rangeKm, opacity){
-  const img = L3Core.render(l3.prod, {W: L3W, rangeKm}), cv = document.createElement("canvas"); cv.width = img.w; cv.height = img.h;
-  cv.getContext("2d").putImageData(new ImageData(img.rgba, img.w, img.h), 0, 0);
-  return new CanvasOverlay(cv, img.bounds, {opacity, className: "l3img", interactive: false});
-}
+// Live radar as a map layer that redraws the exact area on screen (plus a margin for panning) at the screen's own pixel size
+// whenever the map stops moving, so it stays sharp at every zoom instead of stretching one big picture.
+const L3View = L.Layer.extend({
+  initialize(l3, rangeKm, opacity, minVal){ this.l3 = l3; this.rangeKm = rangeKm; this.opacity = opacity; this.minVal = minVal; },
+  onAdd(map){ this._m = map; const cv = this._cv = L.DomUtil.create("canvas", "l3view"); cv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0";
+    cv.style.opacity = this.opacity; map.getPanes().overlayPane.appendChild(cv);
+    map.on("moveend zoomend resize viewreset", this._draw, this); map.on("zoomstart", this._hide, this); this._draw(); },
+  onRemove(map){ map.off("moveend zoomend resize viewreset", this._draw, this); map.off("zoomstart", this._hide, this); this._cv.remove(); this._cv = null; },
+  setOpacity(o){ this.opacity = o; if(this._cv) this._cv.style.opacity = o; return this; },
+  setData(l3){ this.l3 = l3; this._draw(); return this; },
+  _hide(){ if(this._cv) this._cv.style.visibility = "hidden"; },
+  _draw(){ const map = this._m, cv = this._cv; if(!map || !cv) return;
+    const sz = map.getSize(); if(!sz.x || !sz.y) return;
+    const mg = 0.3, x0 = -sz.x * mg, y0 = -sz.y * mg, w = sz.x * (1 + 2 * mg), h = sz.y * (1 + 2 * mg);
+    let k = Math.min(2, window.devicePixelRatio || 1); if(w * h * k * k > 5e6) k = Math.sqrt(5e6 / (w * h)); // keep it to ~5 megapixels
+    const W = Math.round(w * k), H = Math.round(h * k), latRows = new Float64Array(H), lonCols = new Float64Array(W);
+    for(let j = 0; j < H; j++) latRows[j] = map.containerPointToLatLng([x0, y0 + (j + 0.5) / k]).lat;
+    for(let i = 0; i < W; i++) lonCols[i] = map.containerPointToLatLng([x0 + (i + 0.5) / k, y0]).lng;
+    const px = L3Core.renderGrid(this.l3.prod, latRows, lonCols, {rangeKm: this.rangeKm, minVal: this.minVal});
+    cv.width = W; cv.height = H; cv.style.width = w + "px"; cv.style.height = h + "px";
+    cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px.buffer), W, H), 0, 0);
+    L.DomUtil.setPosition(cv, map.containerPointToLayerPoint([x0, y0])); cv.style.visibility = "visible"; }
+});
+function l3Layer(l3, rangeKm, opacity, minVal = null){ return new L3View(l3, rangeKm, opacity, minVal); }
 // Radars go down (maintenance, outages): KSGF sent nothing all day on Dec 6 while the app kept showing its empty picture.
 // A radar counts as down when NOAA answers and its newest scan is over 20 min old; then the next nearest radar is used.
 // A slow or failed answer isn't held against a radar (unknown is not down). Down radars are remembered for 10 minutes.
@@ -1123,7 +1142,7 @@ async function updateHiRes(force){
   const l3Hi = velMode ? null : l3Load(site.id, "N0B").catch(() => null);
   // Live radar first (reflectivity only; velocity mode keeps its tiles): the newest super-res reflectivity file itself.
   if(!velMode){ const l3 = await Promise.race([l3Hi, new Promise(r => setTimeout(() => r(null), 5000))]);
-    if(l3){ if(hiKey !== "l3|" + l3.key){ const lay = l3Layer(l3, 300, 0).addTo(radar); dropHi(); hiLayers = [lay]; hiTimes = [new Date(l3.t)]; hiSite = site.id; hiKey = "l3|" + l3.key; hiIdx = 0;
+    if(l3){ if(hiKey !== "l3|" + l3.key){ const lay = l3Layer(l3, 300, 0, 12).addTo(radar); /* under 12 dBZ is mostly speckle in the raw file */ dropHi(); hiLayers = [lay]; hiTimes = [new Date(l3.t)]; hiSite = site.id; hiKey = "l3|" + l3.key; hiIdx = 0;
       if(!natParked){ rLayers.forEach(l => radar.removeLayer(l)); natParked = true; } showFrame(rIdx); if(view === "pro") renderSites(); } return; } }
   // True super-res (250 m) from NOAA; IEM's ~1 km single-site images only as a fallback.
   // NOAA only if it answers within 3.5 s and its newest scan is under 20 min old: a radar NOAA has stopped updating (Dec 6: KSGF

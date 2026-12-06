@@ -96,39 +96,69 @@
   // Correlation coefficient: low values (purple/blue) inside a storm can mean debris; near 1 (pink/white) is plain rain.
   const CC = ramp([[0.2, hex("#16165c")], [0.45, hex("#0b33c4")], [0.65, hex("#00aaff")], [0.75, hex("#33cc33")], [0.85, hex("#ffff00")], [0.9, hex("#ff9900")], [0.95, hex("#ff0000")], [0.97, hex("#bb0055")], [1.0, hex("#ffccff")], [1.05, hex("#ffffff")]]);
   // level byte -> RGBA (packed little-endian Uint32), per product: 0 = transparent.
-  function lut(prod) {
+  function lut(prod, minVal = null) {
     const L = new Uint32Array(256), put = (l, [r, g, b], a = 255) => { L[l] = (a << 24 | b << 16 | g << 8 | r) >>> 0; };
     for (let l = 1; l < 256; l++) { const v = prod.levels[l]; if (Number.isNaN(v)) continue;
       if (v === -9999) { if (prod.code === 154 || prod.code === 99) put(l, [119, 0, 125], 200); continue; } // range folded: purple
       if (prod.code === 154 || prod.code === 99) put(l, VEL(v * 1.94384));
       else if (prod.code === 161) { if (v >= 0.2) put(l, CC(v)); }
-      else if (prod.code === 153 || prod.code === 94) { if (v >= 5) { let c = DBZ[0][1]; for (const [t, cc] of DBZ) if (v >= t) c = cc; put(l, c); } }
+      else if (prod.code === 153 || prod.code === 94) { if (v >= (minVal ?? 5)) { let c = DBZ[0][1]; for (const [t, cc] of DBZ) if (v >= t) c = cc; put(l, c); } }
     }
     return L;
   }
 
-  // Paint the product into a W-wide RGBA image whose rows are spaced in Web Mercator, so a map image overlay with the returned
-  // bounds lines every gate up with the map. rangeKm: how far out to draw. Returns {w, h, rgba (Uint8ClampedArray), bounds}.
-  function render(prod, { W = 1600, rangeKm = 230 } = {}) {
-    const D = Math.PI / 180, lat0 = prod.lat, lon0 = prod.lon, kmLat = 110.574, kmLon = 111.32 * Math.cos(lat0 * D);
-    const dLat = rangeKm / kmLat, dLon = rangeKm / kmLon, merc = la => Math.log(Math.tan(Math.PI / 4 + la * D / 2));
-    const yN = merc(lat0 + dLat), yS = merc(lat0 - dLat), H = Math.round(W * (yN - yS) / (2 * dLon * D));
+  // Paint the product onto any Web Mercator grid: latRows[j] / lonCols[i] are the latitude of each pixel row and the longitude of
+  // each pixel column (in Mercator, rows and columns are independent). Pixels beyond rangeKm, or below minVal for reflectivity,
+  // stay transparent. Returns a Uint32Array of packed RGBA, one per pixel. This is what the app calls for the exact area on
+  // screen at the screen's own pixel size, so the picture stays sharp at every zoom.
+  // smooth: blend the four nearest gates (two radials x two range bins) like other radar apps do, instead of drawing each gate as
+  // a hard block. For velocity, gates are only blended when their speeds are close (within maxSpread levels, 0.5 m/s each), so a
+  // tight couplet (strong inbound beside strong outbound) stays sharp and is never smeared into gray.
+  function renderGrid(prod, latRows, lonCols, { rangeKm = 230, minVal = null, smooth = true } = {}) {
+    const D = Math.PI / 180, lat0 = prod.lat, lon0 = prod.lon, kmLat = 110.574, W = lonCols.length, H = latRows.length;
     const byAz = new Array(3600); for (const r of prod.radials) { const s0 = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for (let k = 0; k < n; k++) byAz[(s0 + k) % 3600] = r; }
     for (let k = 0, last = null; k < 7200; k++) { const q = k % 3600; if (byAz[q]) last = byAz[q]; else if (last) byAz[q] = last; } // close rounding gaps between radials
-    const L = lut(prod), out = new Uint32Array(W * H), g = prod.gateKm, f0 = prod.firstKm;
-    const dx = new Float64Array(W); for (let i = 0; i < W; i++) dx[i] = (-dLon + (i + 0.5) / W * 2 * dLon);
+    const L = lut(prod, minVal), out = new Uint32Array(W * H), g = prod.gateKm, f0 = prod.firstKm, dLon = new Float64Array(W);
+    const vel = prod.code === 154 || prod.code === 99, maxSpread = vel ? 24 : 255;
+    // radials in azimuth order, each with its center angle, for finding the two radials either side of a pixel
+    const ord = [...prod.radials].sort((a, b) => a.az - b.az), cen = ord.map(r => r.az + r.daz / 2), idx = new Map(ord.map((r, k) => [r, k]));
+    for (let i = 0; i < W; i++) dLon[i] = lonCols[i] - lon0;
     for (let j = 0; j < H; j++) {
-      const lat = 2 * Math.atan(Math.exp(yN - (j + 0.5) / H * (yN - yS))) / D - 90, ky = (lat - lat0) * kmLat, kx = 111.32 * Math.cos((lat + lat0) / 2 * D), row = j * W;
+      const lat = latRows[j], ky = (lat - lat0) * kmLat; if (Math.abs(ky) > rangeKm) continue;
+      const kx = 111.32 * Math.cos((lat + lat0) / 2 * D), row = j * W;
       for (let i = 0; i < W; i++) {
-        const x = dx[i] * kx, rk = Math.sqrt(x * x + ky * ky); if (rk > rangeKm) continue;
+        const x = dLon[i] * kx, rk = Math.sqrt(x * x + ky * ky); if (rk > rangeKm) continue;
         let az = Math.atan2(x, ky) / D; if (az < 0) az += 360;
         const r = byAz[Math.round(az * 10) % 3600]; if (!r) continue;
         const b = ((rk - f0) / g) | 0; if (b < 0 || b >= r.data.length) continue;
-        const c = L[r.data[b]]; if (c) out[row + i] = c;
+        let lev = r.data[b];
+        if (smooth && lev >= 2) {
+          const k1 = idx.get(r), n = ord.length; let ka = k1, kb = k1, t;
+          let d = az - cen[k1]; if (d > 180) d -= 360; if (d < -180) d += 360;
+          if (d >= 0) { kb = (k1 + 1) % n; let span = cen[kb] - cen[k1]; if (span < 0) span += 360; t = span > 0 ? d / span : 0; }
+          else { ka = (k1 - 1 + n) % n; let span = cen[k1] - cen[ka]; if (span < 0) span += 360; t = span > 0 ? 1 + d / span : 1; }
+          const fb = (rk - f0) / g - 0.5, b0 = Math.max(0, Math.floor(fb)), u = Math.min(1, Math.max(0, fb - b0)), ra = ord[ka].data, rb = ord[kb].data;
+          const q00 = ra[b0], q01 = ra[b0 + 1], q10 = rb[b0], q11 = rb[b0 + 1];
+          if (q00 >= 2 && q01 >= 2 && q10 >= 2 && q11 >= 2) {
+            const mx = Math.max(q00, q01, q10, q11), mn = Math.min(q00, q01, q10, q11);
+            if (mx - mn <= maxSpread) lev = Math.round((q00 * (1 - u) + q01 * u) * (1 - t) + (q10 * (1 - u) + q11 * u) * t);
+          }
+        }
+        const c = L[lev]; if (c) out[row + i] = c;
       }
     }
-    return { w: W, h: H, rgba: new Uint8ClampedArray(out.buffer), bounds: [[lat0 - dLat, lon0 - dLon], [lat0 + dLat, lon0 + dLon]] };
+    return out;
   }
 
-  return { parse, at, groundKm, render, NAMES };
+  // The whole radar disk as one image (tests, previews): W pixels wide, rows spaced in Web Mercator. Returns {w, h, rgba, bounds}.
+  function render(prod, { W = 1600, rangeKm = 230, minVal = null } = {}) {
+    const D = Math.PI / 180, lat0 = prod.lat, lon0 = prod.lon, dLat = rangeKm / 110.574, dLon = rangeKm / (111.32 * Math.cos(lat0 * D));
+    const merc = la => Math.log(Math.tan(Math.PI / 4 + la * D / 2)), yN = merc(lat0 + dLat), yS = merc(lat0 - dLat), H = Math.round(W * (yN - yS) / (2 * dLon * D));
+    const latRows = new Float64Array(H), lonCols = new Float64Array(W);
+    for (let j = 0; j < H; j++) latRows[j] = 2 * Math.atan(Math.exp(yN - (j + 0.5) / H * (yN - yS))) / D - 90;
+    for (let i = 0; i < W; i++) lonCols[i] = lon0 - dLon + (i + 0.5) / W * 2 * dLon;
+    return { w: W, h: H, rgba: new Uint8ClampedArray(renderGrid(prod, latRows, lonCols, { rangeKm, minVal }).buffer), bounds: [[lat0 - dLat, lon0 - dLon], [lat0 + dLat, lon0 + dLon]] };
+  }
+
+  return { parse, at, groundKm, render, renderGrid, NAMES };
 });
