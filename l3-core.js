@@ -96,13 +96,15 @@
   // Correlation coefficient: low values (purple/blue) inside a storm can mean debris; near 1 (pink/white) is plain rain.
   const CC = ramp([[0.2, hex("#16165c")], [0.45, hex("#0b33c4")], [0.65, hex("#00aaff")], [0.75, hex("#33cc33")], [0.85, hex("#ffff00")], [0.9, hex("#ff9900")], [0.95, hex("#ff0000")], [0.97, hex("#bb0055")], [1.0, hex("#ffccff")], [1.05, hex("#ffffff")]]);
   // level byte -> RGBA (packed little-endian Uint32), per product: 0 = transparent.
+  // refColor (optional): dBZ -> [r, g, b, a 0-255], the app's own reflectivity colors; without it the NWS steps are used.
+  let refColor = null; function setRefColor(fn) { refColor = fn; }
   function lut(prod, minVal = null) {
     const L = new Uint32Array(256), put = (l, [r, g, b], a = 255) => { L[l] = (a << 24 | b << 16 | g << 8 | r) >>> 0; };
     for (let l = 1; l < 256; l++) { const v = prod.levels[l]; if (Number.isNaN(v)) continue;
       if (v === -9999) { if (prod.code === 154 || prod.code === 99) put(l, [119, 0, 125], 200); continue; } // range folded: purple
       if (prod.code === 154 || prod.code === 99) put(l, VEL(v * 1.94384));
       else if (prod.code === 161) { if (v >= 0.2) put(l, CC(v)); }
-      else if (prod.code === 153 || prod.code === 94) { if (v >= (minVal ?? 5)) { let c = DBZ[0][1]; for (const [t, cc] of DBZ) if (v >= t) c = cc; put(l, c); } }
+      else if (prod.code === 153 || prod.code === 94) { if (v >= (minVal ?? 5)) { if (refColor) { const c = refColor(v); if (c[3] > 0) put(l, c, c[3]); } else { let c = DBZ[0][1]; for (const [t, cc] of DBZ) if (v >= t) c = cc; put(l, c); } } }
     }
     return L;
   }
@@ -160,5 +162,5 @@
     return { w: W, h: H, rgba: new Uint8ClampedArray(renderGrid(prod, latRows, lonCols, { rangeKm, minVal }).buffer), bounds: [[lat0 - dLat, lon0 - dLon], [lat0 + dLat, lon0 + dLon]] };
   }
 
-  return { parse, at, groundKm, render, renderGrid, NAMES };
+  return { parse, at, groundKm, render, renderGrid, setRefColor, NAMES };
 });

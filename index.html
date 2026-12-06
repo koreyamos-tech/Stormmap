@@ -816,7 +816,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <script src="rank-core.js?v=20261205c"></script>
 <script src="scan-core.js?v=20261206b"></script>
 <script src="bzip.js?v=20261206a"></script>
-<script src="l3-core.js?v=20261206b"></script>
+<script src="l3-core.js?v=20261206c"></script>
 <script>
 {
 // ---------- config ----------
@@ -953,6 +953,7 @@ function rcolor(dbz){
     if(dbz <= b[0]){ const f = (dbz-a[0])/(b[0]-a[0]); return [0,1,2,3].map(k => k < 3 ? Math.round(a[k+1]+(b[k+1]-a[k+1])*f) : Math.round(255*(a[4]+(b[4]-a[4])*f))); } }
   return [255,255,255,255];
 }
+window.L3Core?.setRefColor(rcolor); // live radar uses the same colors
 const PAL = new Uint8ClampedArray(256*4);
 for(let i=0;i<256;i++) PAL.set(rcolor(i*0.5-32), i*4);
 let LUT = null;
@@ -1025,7 +1026,8 @@ function showFrame(i){
   rLayers.forEach((l, k) => l.setOpacity(!hiSite && k === i ? 0.85 : 0));
   rIdx = i;
   if(hiSite){
-    hiLayers.forEach((l, k) => l.setOpacity(k === hiIdx ? 0.9 : 0));
+    if(hiKey.startsWith("l3|") && hiLayers[0]?.setFrame){ hiLayers[0].setOpacity(0.9); hiLayers[0].setFrame(hiIdx); } // live radar: one layer, one frame per scan
+    else hiLayers.forEach((l, k) => l.setOpacity(k === hiIdx ? 0.9 : 0));
     const t = hiTimes[hiIdx], last = hiTimes[hiTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
     $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
     $("rAgo").textContent = V2 && view === "home" ? (ago ? `-${ago} min` : hiKey.startsWith("l3|") ? "live" : "radar") : `K${hiSite} ${hiKey.startsWith("l3|") ? "live super-res" : hiKey.includes("|og|") ? "super-res" : "hi-res"}` + (ago ? ` · -${ago} min` : "");
@@ -1035,10 +1037,10 @@ function showFrame(i){
   $("rTime").textContent = t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--";
   $("rAgo").textContent = mins ? `-${mins} min` : "latest";
 }
-function vTick(){ if(vLayers.length > 1){ vIdx = vIdx >= vLayers.length - 1 ? 0 : vIdx + 1; showV(); } }
+function vTick(){ const n = vTimes.length; if(n > 1){ vIdx = vIdx >= n - 1 ? 0 : vIdx + 1; showV(); } }
 function tick(){
   vTick();
-  if(hiSite){ const n = hiLayers.length; hiIdx = hiIdx >= n - 1 ? 0 : hiIdx + 1; showFrame(rIdx); rTimer = setTimeout(tick, hiIdx === n - 1 ? 1600 : 500); return; }
+  if(hiSite){ const n = hiTimes.length; hiIdx = hiIdx >= n - 1 ? 0 : hiIdx + 1; showFrame(rIdx); rTimer = setTimeout(tick, hiIdx === n - 1 ? 1600 : 500); return; }
   const last = rIdx === FRAMES.length - 1;
   showFrame(last ? 0 : rIdx + 1);
   rTimer = setTimeout(tick, rIdx === FRAMES.length - 1 ? 1600 : (PHONE ? 600 : 420));
@@ -1046,7 +1048,7 @@ function tick(){
 function setPlay(on){
   rPlay = on; clearTimeout(rTimer);
   $("rPlay").textContent = on ? "❚❚" : "▶"; $("rPlay").setAttribute("aria-label", on ? "Pause radar loop" : "Play radar loop");
-  if(on) rTimer = setTimeout(tick, 420); else { hiIdx = Math.max(0, hiLayers.length - 1); vIdx = Math.max(0, vLayers.length - 1); showV(); showFrame(FRAMES.length - 1); }
+  if(on) rTimer = setTimeout(tick, 420); else { hiIdx = Math.max(0, hiTimes.length - 1); vIdx = Math.max(0, vTimes.length - 1); showV(); showFrame(FRAMES.length - 1); }
 }
 async function refreshRadar(){
   try { const j = await getJSON("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json"); rValid = new Date(j.meta.valid); } catch { rValid = null; }
@@ -1083,23 +1085,38 @@ const L3W = PHONE ? 1400 : 2200;
 const CanvasOverlay = L.ImageOverlay.extend({ _initImage(){ const el = this._image = this._url; L.DomUtil.addClass(el, "leaflet-image-layer");
   if(this._zoomAnimated) L.DomUtil.addClass(el, "leaflet-zoom-animated"); if(this.options.className) L.DomUtil.addClass(el, this.options.className);
   el.onselectstart = L.Util.falseFn; el.onmousemove = L.Util.falseFn; } });
+// Decoded files are kept (up to 40) so each refresh only downloads the newest scan; files never change once posted.
+const l3Cache = new Map(), L3N = PHONE ? 6 : 10;
+async function l3Get(key){
+  if(l3Cache.has(key)) return l3Cache.get(key);
+  const r = await fetch(`${alertWorker}/l3/f/${key}`); if(!r.ok) throw new Error("radar file " + r.status);
+  const prod = L3Core.parse(new Uint8Array(await r.arrayBuffer())); l3Cache.set(key, prod);
+  if(l3Cache.size > 40) l3Cache.delete(l3Cache.keys().next().value);
+  return prod;
+}
 async function l3Load(site, p, maxAgeMin = 12){
   await alertsReady; if(!alertWorker || !window.L3Core || !window.L3Bz) return null;
-  const ls = await getJSON(`${alertWorker}/l3/list?site=${site}&p=${p}`), f = ls.files?.[ls.files.length - 1];
+  const ls = await getJSON(`${alertWorker}/l3/list?site=${site}&p=${p}`), files = ls.files || [], f = files[files.length - 1];
   if(!f || Date.now() - f.t > maxAgeMin*60e3) return null;
-  const r = await fetch(`${alertWorker}/l3/f/${f.key}`); if(!r.ok) return null;
-  return {key: f.key, t: f.t, prod: L3Core.parse(new Uint8Array(await r.arrayBuffer()))};
+  return {key: f.key, t: f.t, prod: await l3Get(f.key), files};
+}
+// The loop: the last few scans (within 75 min of the newest), oldest first. Missing ones are skipped.
+async function l3Frames(l3){
+  const out = [];
+  for(const f of l3.files.slice(-L3N).filter(f => l3.t - f.t < 75*60e3)){ try { out.push({t: f.t, prod: await l3Get(f.key)}); } catch {} }
+  return out.length ? out : [{t: l3.t, prod: l3.prod}];
 }
 // Live radar as a map layer that redraws the exact area on screen (plus a margin for panning) at the screen's own pixel size
 // whenever the map stops moving, so it stays sharp at every zoom instead of stretching one big picture.
 const L3View = L.Layer.extend({
-  initialize(l3, rangeKm, opacity, minVal){ this.l3 = l3; this.rangeKm = rangeKm; this.opacity = opacity; this.minVal = minVal; },
+  initialize(l3, rangeKm, opacity, minVal){ this.frames = [{t: l3.t, prod: l3.prod}]; this.fi = 0; this.rangeKm = rangeKm; this.opacity = opacity; this.minVal = minVal; },
   onAdd(map){ this._m = map; const cv = this._cv = L.DomUtil.create("canvas", "l3view"); cv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;transform-origin:0 0";
     cv.style.opacity = this.opacity; map.getPanes().overlayPane.appendChild(cv);
     map.on("moveend zoomend resize viewreset", this._draw, this); map.on("zoomstart", this._hide, this); this._draw(); },
   onRemove(map){ map.off("moveend zoomend resize viewreset", this._draw, this); map.off("zoomstart", this._hide, this); this._cv.remove(); this._cv = null; },
   setOpacity(o){ this.opacity = o; if(this._cv) this._cv.style.opacity = o; return this; },
-  setData(l3){ this.l3 = l3; this._draw(); return this; },
+  setFrames(fr){ this.frames = fr; this.fi = fr.length - 1; this._draw(); return this; },
+  setFrame(i){ i = Math.max(0, Math.min(this.frames.length - 1, i)); if(i !== this.fi){ this.fi = i; this._draw(); } return this; },
   _hide(){ if(this._cv) this._cv.style.visibility = "hidden"; },
   _draw(){ const map = this._m, cv = this._cv; if(!map || !cv) return;
     const sz = map.getSize(); if(!sz.x || !sz.y) return;
@@ -1108,7 +1125,7 @@ const L3View = L.Layer.extend({
     const W = Math.round(w * k), H = Math.round(h * k), latRows = new Float64Array(H), lonCols = new Float64Array(W);
     for(let j = 0; j < H; j++) latRows[j] = map.containerPointToLatLng([x0, y0 + (j + 0.5) / k]).lat;
     for(let i = 0; i < W; i++) lonCols[i] = map.containerPointToLatLng([x0 + (i + 0.5) / k, y0]).lng;
-    const px = L3Core.renderGrid(this.l3.prod, latRows, lonCols, {rangeKm: this.rangeKm, minVal: this.minVal});
+    const px = L3Core.renderGrid(this.frames[this.fi].prod, latRows, lonCols, {rangeKm: this.rangeKm, minVal: this.minVal});
     cv.width = W; cv.height = H; cv.style.width = w + "px"; cv.style.height = h + "px";
     cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px.buffer), W, H), 0, 0);
     L.DomUtil.setPosition(cv, map.containerPointToLayerPoint([x0, y0])); cv.style.visibility = "visible"; }
@@ -1142,7 +1159,7 @@ async function updateHiRes(force){
   const l3Hi = velMode ? null : l3Load(site.id, "N0B").catch(() => null);
   // Live radar first (reflectivity only; velocity mode keeps its tiles): the newest super-res reflectivity file itself.
   if(!velMode){ const l3 = await Promise.race([l3Hi, new Promise(r => setTimeout(() => r(null), 5000))]);
-    if(l3){ if(hiKey !== "l3|" + l3.key){ const lay = l3Layer(l3, 300, 0, 12).addTo(radar); /* under 12 dBZ is mostly speckle in the raw file */ dropHi(); hiLayers = [lay]; hiTimes = [new Date(l3.t)]; hiSite = site.id; hiKey = "l3|" + l3.key; hiIdx = 0;
+    if(l3){ if(hiKey !== "l3|" + l3.key){ const lay = l3Layer(l3, 300, 0, 12).addTo(radar); /* under 12 dBZ is mostly speckle in the raw file */ dropHi(); hiLayers = [lay]; hiTimes = [new Date(l3.t)]; hiSite = site.id; hiKey = "l3|" + l3.key; hiIdx = 0; l3Frames(l3).then(fr => { if(hiKey !== "l3|" + l3.key || hiLayers[0] !== lay) return; lay.setFrames(fr); hiTimes = fr.map(f => new Date(f.t)); hiIdx = fr.length - 1; showFrame(rIdx); }).catch(() => {});
       if(!natParked){ rLayers.forEach(l => radar.removeLayer(l)); natParked = true; } showFrame(rIdx); if(view === "pro") renderSites(); } return; } }
   // True super-res (250 m) from NOAA; IEM's ~1 km single-site images only as a fallback.
   // NOAA only if it answers within 3.5 s and its newest scan is under 20 min old: a radar NOAA has stopped updating (Dec 6: KSGF
@@ -1206,7 +1223,8 @@ vmap.on("move", () => vSync(vmap, map, 0));
 vmap.on("moveend", () => { clearTimeout(velMoveT); velMoveT = setTimeout(() => { updateVel(); if(lockedSite()) showV(); }, 400); }); // wait for the map to settle before picking a radar
 for(const m of [map, vmap]) m.on("dragstart", () => { vStick = 0; });
 function showV(){
-  vLayers.forEach((l, k) => l.setOpacity(k === vIdx ? 0.92 : 0));
+  if(vLive && vLayers[0]?.setFrame){ vLayers[0].setOpacity(0.92); vLayers[0].setFrame(vIdx); }
+  else vLayers.forEach((l, k) => l.setOpacity(k === vIdx ? 0.92 : 0));
   const t = vTimes[vIdx], last = vTimes[vTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
   const lk = lockedSite(), c = vmap.getCenter(), far = lk && kmBetween([c.lat, c.lng], [lk.lat, lk.lon]) > 230;
   if(far){ $("vchip").innerHTML = `K${lk.id} is locked and too far from this view · <button type="button" class="vauto">Switch to Auto</button>`; $("vchip").querySelector(".vauto").addEventListener("click", () => setRadar(null)); return; }
@@ -1218,6 +1236,7 @@ function showL3Vel(site, l3){
   const lay = l3Layer(l3, 230, 0.92).addTo(vmap);
   if(vPh){ vmap.removeLayer(vPh); vPh = null; } vLayers.forEach(l => vmap.removeLayer(l));
   vLayers = [lay]; vTimes = [new Date(l3.t)]; vIdx = 0; vSite = site.id; vOg = true; vLive = true; vL3 = l3.key; vKey = "l3|" + l3.key; showV();
+  l3Frames(l3).then(fr => { if(vL3 !== l3.key || vLayers[0] !== lay) return; lay.setFrames(fr); vTimes = fr.map(f => new Date(f.t)); vIdx = fr.length - 1; showV(); }).catch(() => {});
 }
 // Live velocity: check for a new scan every 40 s (storm-mode scans come every 1.5-2 min).
 setInterval(async () => { if(view !== "pro" || !vLive || !vSite || document.hidden) return; const site = nexrad?.find(n => n.id === vSite); if(!site) return;
