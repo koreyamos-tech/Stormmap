@@ -460,7 +460,10 @@
   }
   // warns = [{kind: "tor" | "svr", geom: GeoJSON geometry}]: active tornado warnings, and severe thunderstorm warnings tagged
   // "tornado possible". embedded = also look for rotation buried in a line (one-sided: see below).
-  async function scanCouplets({site, ts, getTile, cellsAll = [], envTp = null, warns = [], embedded = false}) {
+  // gateRule (optional, off by default): {gateKm, beamDeg} of the velocity product. A box then needs only as many pixels as
+  // one radar gate covers at that range (1 to 4) instead of always 4, so a tight couplet close to the radar, where a single
+  // gate is just a pixel or two, isn't thrown away. Being studied (scripts/study-couplets.mjs); the live scanner doesn't use it.
+  async function scanCouplets({site, ts, getTile, cellsAll = [], envTp = null, warns = [], embedded = false, gateRule = null}) {
     // Tiles at zoom 8 (~0.5 km per pixel) covering 230 km around the radar.
     const Z = 8, N = 256 * 2 ** Z, mx = lon => (lon + 180) / 360 * N, my = lat => { const s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N; };
     const ilon = x => x / N * 360 - 180, ilat = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
@@ -485,7 +488,9 @@
     const rfNear = (x, y) => { let a = 0, f = 0; const X = Math.floor(x / B), Y = Math.floor(y / B);
       for(let dx = -2; dx <= 2; dx++) for(let dy = -2; dy <= 2; dy++){ const q = qual.get((X + dx) + "," + (Y + dy)); if(q){ a += q.all; f += q.rf; } } return a ? f / a : 0; };
     // A box counts if it has at least 4 pixels (~1 radar gate) at its strength.
-    const strength = arr => { if(arr.length < 4) return null; const m = arr.map(p => Math.abs(p[2])).sort((a, b) => b - a)[3];
+    const need = arr => { if(!gateRule || !arr.length) return 4; const r = Math.hypot(arr[0][0], arr[0][1]), gateArea = gateRule.gateKm * r * gateRule.beamDeg * Math.PI / 180;
+      return Math.max(1, Math.min(4, Math.round(gateArea / (kmPx * kmPx)))); };
+    const strength = arr => { const k = need(arr); if(arr.length < k) return null; const m = arr.map(p => Math.abs(p[2])).sort((a, b) => b - a)[k - 1];
       const top = arr.filter(p => Math.abs(p[2]) >= m); return {v: m, x: top.reduce((s, p) => s + p[0], 0) / top.length, y: top.reduce((s, p) => s + p[1], 0) / top.length, n: top.length}; };
     const ins = [], outs = [];
     for(const b of bx.values()){ const i = strength(b.in), o = strength(b.out); if(i) ins.push(i); if(o) outs.push(o); }

@@ -12,6 +12,10 @@ on:
         description: "Replay the rotation scan on a past radar stretch (changes nothing): SITE START END lat,lon;lat,lon"
         required: false
         default: ""
+      study:
+        description: "Couplet detector study (changes nothing live): type yes. Results go to data/couplet-study.json"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -34,8 +38,41 @@ jobs:
           REPLAY: ${{ inputs.replay }}
         run: node scripts/replay.mjs
 
+  # The couplet detector study: scores past radar scans around tornado reports and non-tornadic couplets with today's
+  # detector and finer-grained variants (scripts/study-couplets.mjs). Only saves its results file.
+  study:
+    if: github.event_name == 'workflow_dispatch' && inputs.study == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: data
+          path: store
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the bzip2 reader for super-res radar files
+        run: npm install --no-save --no-audit --no-fund seek-bzip@2.0.0
+      - name: Run the study
+        env:
+          STORE_DIR: store
+        run: node scripts/study-couplets.mjs
+      - name: Save the results
+        run: |
+          cd store
+          git config user.name "stormmap-bot"
+          git config user.email "stormmap-bot@users.noreply.github.com"
+          git add data/couplet-study.json
+          git commit -m "Couplet detector study results" || exit 0
+          for i in 1 2 3 4 5; do git push origin HEAD:data && exit 0; git pull --rebase origin data; done
+          exit 1
+
   rank:
-    if: github.event_name != 'workflow_dispatch' || inputs.replay == ''
+    if: github.event_name != 'workflow_dispatch' || (inputs.replay == '' && inputs.study != 'yes')
     concurrency:
       group: rank-targets
       cancel-in-progress: false

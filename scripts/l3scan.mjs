@@ -36,6 +36,17 @@ async function listKeys(site, prod, now) {
   }
   return [...keys].sort().map(key => ({ key, t: keyTime(key) })).filter(x => x.t);
 }
+// Every file of one product for one radar between two times (studies), and one file by key, parsed.
+export async function listL3(site, prod, from, to) {
+  const out = new Map();
+  for (let t = from - (from % 3600e3); t <= to; t += 3600e3) for (const f of await listKeys(site, prod, t + 3599e3)) if (f.t >= from && f.t <= to) out.set(f.key, f);
+  return [...out.values()].sort((a, b) => a.t - b.t);
+}
+export async function getL3(key) {
+  const r = await fetch(`${BUCKET}/${key}`, { headers: UA, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(`Level III file returned ${r.status}`);
+  return L3Core.parse(new Uint8Array(await r.arrayBuffer()));
+}
 // The newest N0S file within maxAgeMin (default 25, like the IEM path), or the one closest to `at` (within 2 min) for checks.
 export async function latestN0S(site, now = Date.now(), { maxAgeMin = 25, at = null } = {}) {
   const files = await listKeys(site, "N0S", now); if (!files.length) return null;
@@ -49,8 +60,17 @@ export async function latestN0S(site, now = Date.now(), { maxAgeMin = 25, at = n
 
 // The detector's getTile(url): IEM tile URLs (".../{z}/{x}/{y}.png") are answered from the N0S product instead. Each pixel takes
 // the gate under its center (no smoothing, like IEM's pictures), as speeds the detector reads from IEM's colors.
-export function tileSource(prod, rangeKm = 230) {
-  const T = detLevels(prod), D = Math.PI / 180, lat0 = prod.lat, lon0 = prod.lon, g = prod.gateKm, f0 = prod.firstKm;
+export function tileSource(prod, rangeKm = 230) { const T = detLevels(prod); return gridTiles(prod, lev => T[lev], rangeKm); }
+// Super-res base velocity (N0G, m/s, 250 m gates) made storm-relative with a storm motion ([km/h east, km/h north], toward), in
+// knots. binned: read as the detector reads IEM's colors (10-kt bins, capped at 55); otherwise the real speed. For studies.
+export function srmTileSource(prod, motion, { binned = true, rangeKm = 230 } = {}) {
+  const [me, mn] = (motion || [0, 0]).map(x => x / 3.6), D = Math.PI / 180;
+  return gridTiles(prod, (lev, az) => { const v = prod.levels[lev]; if (Number.isNaN(v)) return NaN; if (v === -9999) return 999;
+    const kt = (v - (me * Math.sin(az * D) + mn * Math.cos(az * D))) * 1.94384;
+    return binned ? Math.sign(kt || 1) * Math.min(55, Math.floor(Math.abs(kt) / 10) * 10 + 5) : kt; }, rangeKm);
+}
+function gridTiles(prod, valueOf, rangeKm = 230) {
+  const D = Math.PI / 180, lat0 = prod.lat, lon0 = prod.lon, g = prod.gateKm, f0 = prod.firstKm;
   const byAz = new Array(3600);
   for (const r of prod.radials) { const s0 = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for (let k = 0; k < n; k++) byAz[(s0 + k) % 3600] = r; }
   for (let k = 0, last = null; k < 7200; k++) { const q = k % 3600; if (byAz[q]) last = byAz[q]; else if (last) byAz[q] = last; } // close rounding gaps
@@ -66,7 +86,7 @@ export function tileSource(prod, rangeKm = 230) {
         let az = Math.atan2(x, ky) / D; if (az < 0) az += 360;
         const r = byAz[Math.round(az * 10) % 3600]; if (!r) continue;
         const b = Math.floor((rk - f0) / g); if (b < 0 || b >= r.data.length) continue;
-        out[j * 256 + i] = T[r.data[b]];
+        out[j * 256 + i] = valueOf(r.data[b], az);
       }
     }
     return out;
@@ -81,7 +101,7 @@ export function motionOf(prod) {
 }
 
 // Radar sites the app ships with (from Py-ART), for when IEM's network list can't be reached.
-export function bundledSites(file = "data/nexrad.json") {
+export function bundledSites(file = new URL("../data/nexrad.json", import.meta.url)) {
   return new Map(JSON.parse(readFileSync(file, "utf8")).sites.map(([id, lat, lon]) => [id, { id, lat, lon }]));
 }
 
