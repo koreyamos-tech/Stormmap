@@ -735,7 +735,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <div class="wrap">
   <div class="maps">
     <div id="map"></div>
-    <div id="vpanel"><div id="vmap"></div><div class="vchip" id="vchip">Velocity</div><div id="aoi"><div class="vbeta">Beta · radar here runs about 5–10 min behind live. Don't use it for close-range intercepts.</div><details id="aoiFold" class="fold"><summary><h3>Velocity finds</h3><span class="sum" id="aoiSum">scanning…</span></summary><div id="aoiList" class="empty">Scanning velocity…</div></details></div></div>
+    <div id="vpanel"><div id="vmap"></div><div class="vchip" id="vchip">Velocity</div><div id="aoi"><div class="vbeta">Beta · radar here runs about 5–10 min behind live. Don't use it for close-range intercepts.</div><details id="aoiFold" class="fold"><summary><h3>Velocity finds</h3><span class="sum" id="aoiSum">scanning…</span></summary><div id="aoiList" class="empty">Scanning velocity…</div><div id="aoiAll"></div></details></div></div>
   </div>
   <aside>
     <section id="home" class="home-only">
@@ -1269,7 +1269,12 @@ async function updateVel(force){
   const l3P = l3Load(site.id, "N0G").catch(() => null);
   if(site.id !== vSite) $("vchip").innerHTML = `Loading K${site.id} velocity…`; // say right away which radar is coming, instead of leaving the old one up
   const startScan = async () => { if(!srv.length) srv = (await srvP) || []; if(vWant !== site.id){ velGateDone(); return; } // a slow IEM list still gets scanned
-    if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
+    const fail = e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; };
+    if(srv.length){ scanVelocity(site, srv[srv.length - 1]).catch(fail).finally(() => velGateDone()); return; }
+    // IEM has no scan for this radar (or IEM is down): scan the radar's own storm-relative velocity file from NOAA instead
+    const n0s = await l3Load(site.id, "N0S", 25).catch(() => null); if(vWant !== site.id){ velGateDone(); return; }
+    if(n0s?.prod?.radials?.length){ scanVelocity(site, new Date(n0s.prod.time || n0s.t).toISOString(), n0sTiles(n0s.prod)).catch(fail).finally(() => velGateDone()); return; }
+    velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `No storm-relative velocity for K${site.id} in the last 25 minutes from either source (the radar may be down or in clear-air mode). Finds from other radars are listed below.`; renderAllFinds(); };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   // IEM's scan list (for the quick stand-in picture and the rotation scan) gets 2 seconds here; it never holds up live velocity.
   // If it answers later, the rotation scan still uses it.
@@ -1320,20 +1325,53 @@ async function velTile(url){
 // Which NWS warning (if any) covers a point: "TO", "SV" or null.
 function warnAt(ll){ let w = null; lyr.warn.eachLayer(l => { const f = l.feature; if(f && inGeom(ll[1], ll[0], f.geometry)){ if(f.properties.phenomena === "TO") w = "TO"; else if(!w) w = "SV"; } }); return w; }
 const beamFt = RankCore.beamFt;
-async function scanVelocity(site, ts){
+// NOAA's N0S file as the tiles the rotation scan reads (same speeds per pixel as IEM's pictures; see scripts/l3scan.mjs).
+const KT_DET = new Map([[-64, -55], [-50, -45], [-36, -35], [-26, -25], [-20, -15], [-1, -5], [0, 5], [20, 15], [26, 25], [36, 35], [50, 45], [64, 55]]);
+function n0sTiles(prod){
+  const T = new Float32Array(256).fill(NaN); for(let l = 0; l < 16; l++){ const v = prod.levels[l]; if(v === -9999) T[l] = 999; else if(KT_DET.has(v)) T[l] = KT_DET.get(v); }
+  const D = Math.PI / 180, byAz = new Array(3600);
+  for(const r of prod.radials){ const s0 = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for(let k = 0; k < n; k++) byAz[(s0 + k) % 3600] = r; }
+  for(let k = 0, last = null; k < 7200; k++){ const q = k % 3600; if(byAz[q]) last = byAz[q]; else if(last) byAz[q] = last; }
+  return async url => { const m = /\/(\d+)\/(\d+)\/(\d+)\.png/.exec(url); if(!m) return null;
+    const z = +m[1], tx = +m[2], ty = +m[3], N = 256 * 2 ** z, out = new Float32Array(65536).fill(NaN);
+    for(let j = 0; j < 256; j++){ const lat = 180 / Math.PI * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * (ty * 256 + j + 0.5) / N)), ky = (lat - prod.lat) * 110.574; if(Math.abs(ky) > 230) continue;
+      const kx = 111.32 * Math.cos((lat + prod.lat) / 2 * D);
+      for(let i = 0; i < 256; i++){ const x = ((tx * 256 + i + 0.5) / N * 360 - 180 - prod.lon) * kx, rk = Math.sqrt(x * x + ky * ky); if(rk > 230) continue;
+        let az = Math.atan2(x, ky) / D; if(az < 0) az += 360; const r = byAz[Math.round(az * 10) % 3600]; if(!r) continue;
+        const b = Math.floor((rk - prod.firstKm) / prod.gateKm); if(b >= 0 && b < r.data.length) out[j * 256 + i] = T[r.data[b]]; } }
+    return out; };
+}
+// Velocity finds from EVERY radar: the background job scans the radars with warnings and strong storms every few minutes
+// (data/couplets.json "live"); they're listed by radar under this radar's own scan. Tap one to jump both maps to it.
+function renderAllFinds(){
+  const el = $("aoiAll"); if(!el) return;
+  const src = lastCouplets?.live || (lastCouplets?.recent || []).filter(tr => tr.now?.site).map(tr => ({site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, p: tr.now.p ?? tr.pmax, pmax: tr.pmax, vrot: tr.now.vrot || tr.vrotMax, t: tr.last, place: tr.place, warn: tr.warn, n: tr.sightings}));
+  const live = src.filter(f => Date.now() - Date.parse(f.t) < 20*60e3 && f.site).sort((a, b) => b.p - a.p);
+  if(!lastCouplets){ el.innerHTML = ""; return; }
+  const by = new Map(); for(const f of live){ if(!by.has(f.site)) by.set(f.site, []); by.get(f.site).push(f); }
+  const upd = lastCouplets.summary?.updated ? fmtTime(new Date(lastCouplets.summary.updated)) : "";
+  const pc = p => { const x = Math.round(p * 100); return x < 1 ? "<1%" : `~${x}%`; };
+  el.innerHTML = `<h4 style="margin:14px 0 4px;font:700 14px Barlow,sans-serif">Every radar with a find${by.size ? ` · ${live.length} on ${by.size} radar${by.size === 1 ? "" : "s"}` : ""}</h4>` + (by.size
+    ? [...by.entries()].map(([site, fs]) => `<div class="item" style="padding:6px 0"><b>K${esc(site)}${vSite === site ? " (this radar)" : ""}</b>` + fs.slice(0, 6).map(f => `<button type="button" class="vfind" data-ll="${f.lat},${f.lon}" data-s="${esc(site)}" style="display:block;width:100%;text-align:left;margin:5px 0 0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:${f.p >= 0.3 ? "#ff2d5522" : "transparent"};color:var(--ink);font-size:13.5px"><b>${pc(f.p)}</b> tornado chance · ${Math.round(f.vrot)} kt rotation · ${esc(f.place || "")}<br><span style="color:var(--mute);font-size:12px">${f.warn === "tor" ? "inside a tornado warning · " : f.warn === "svr" ? "severe warning, tornado possible · " : ""}seen ${esc(fmtTime(new Date(f.t)))}${f.n > 1 ? ` · ${f.n} scans` : ""} · tap to show on map</span></button>`).join("") + `</div>`).join("")
+    : `<p class="why" style="font-size:13px;color:var(--mute);margin:0">No rotation on any scanned radar in the last 20 minutes.</p>`)
+    + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">From the app's background scan of the radars with warnings and strong storms, every few minutes${upd ? ` (last update ${esc(upd)})` : ""}. The list above this is a live scan of the one radar on the velocity map.</p>`;
+  el.querySelectorAll(".vfind").forEach(b => b.addEventListener("click", () => { const ll = b.dataset.ll.split(",").map(Number); goTo(ll, "K" + b.dataset.s); $("vpanel").classList.remove("calm"); setTimeout(() => vmap.invalidateSize(), 60); }));
+  if(!aoiItems.length && live.length && !/scanning/.test($("aoiSum").textContent)) $("aoiSum").textContent = `${live.length} on ${by.size} radar${by.size === 1 ? "" : "s"} · top ${pc(live[0].p)} near ${live[0].place || "K" + live[0].site}`;
+}
+async function scanVelocity(site, ts, tiles = null){
   const key = site.id + ts; if(key === aoiKey) return; aoiKey = key;
   $("aoiList").className = "empty"; $("aoiList").textContent = `Scanning K${site.id} velocity…`; if(!aoiItems.length) $("aoiSum").textContent = "scanning…";
   if(!cellsAll.length) await loadCells().catch(() => {});
   // a newer scan (the map moved to another radar) makes this one stop downloading tiles and drop its result
   // Active tornado warnings, and severe warnings tagged "tornado possible": rotation found inside one is corroborated by the forecaster who issued it.
   const warns = []; lyr.warn.eachLayer(l => { const f = l.feature, P = f && f.properties; if(!P || !f.geometry) return; if(P.phenomena === "TO") warns.push({kind: "tor", geom: f.geometry}); else if(P.phenomena === "SV" && /POSSIBLE/i.test(P.tornadotag || "")) warns.push({kind: "svr", geom: f.geometry}); });
-  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? velTile(url) : Promise.resolve(null), cellsAll, envTp: (la, lo) => outlooks[1]?.torn ? RankCore.torProbAt(outlooks[1].torn, la, lo) : null, warns, embedded: true});
+  const keep = await RankCore.scanCouplets({site, ts, getTile: url => aoiKey === key && vWant === site.id ? (tiles ? tiles(url) : velTile(url)) : Promise.resolve(null), cellsAll, envTp: (la, lo) => outlooks[1]?.torn ? RankCore.torProbAt(outlooks[1].torn, la, lo) : null, warns, embedded: true});
   if(aoiKey !== key || vWant !== site.id) return;
   const towns = await townsReady;
   // remember which circle's description is open, so the refresh can put it back
   const wasOpen = []; for(const [m, g] of [[map, aoiMain], [vmap, aoiV]]) g.eachLayer(l => { if(l.isPopupOpen && l.isPopupOpen()) wasOpen.push([m, l.getLatLng()]); });
   aoiMain.clearLayers(); aoiV.clearLayers();
-  if(!keep.length){ liveFlags = liveFlags.filter(f => f.site !== site.id && Date.now() - f.seen < 12*60e3); renderFlags(); aoiItems = []; $("aoiSum").textContent = "nothing notable"; $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.<button type="button" class="vshow">Show velocity map</button>`;
+  if(!keep.length){ liveFlags = liveFlags.filter(f => f.site !== site.id && Date.now() - f.seen < 12*60e3); renderFlags(); aoiItems = []; $("aoiSum").textContent = "nothing notable"; setTimeout(renderAllFinds, 0); $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.<button type="button" class="vshow">Show velocity map</button>`;
     $("vpanel").classList.add("calm"); $("aoiList").querySelector(".vshow").addEventListener("click", () => { $("vpanel").classList.add("show"); setTimeout(() => vmap.invalidateSize(), 60); }); setTimeout(() => vmap.invalidateSize(), 60); return; }
   if($("vpanel").classList.contains("calm")){ $("vpanel").classList.remove("calm"); setTimeout(() => vmap.invalidateSize(), 60); }
   const kmLL = (x, y) => [site.lat + y / 111.2, site.lon + x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
@@ -3018,7 +3056,7 @@ async function shareReceipt(r, A){
 }
 async function loadCouplets(){
   const el = $("cscore");
-  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; renderFlags(); torList(); }
+  let sc; try { sc = await getJSON(PRE_BASE + "data/couplets.json?t=" + Date.now()); lastCouplets = sc; renderFlags(); torList(); renderAllFinds(); }
   catch { el.className = "empty"; el.textContent = "Couplet logging starts with the next background update."; return; }
   const S = sc.summary || {}, started = new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"});
   coupletStats = S;
@@ -4170,7 +4208,7 @@ every(slow, 10*60*1000);
 every(() => safe(loadScore, "score"), 30*60*1000);
 every(() => safe(loadYday, "yday"), 60*60*1000);
 every(() => loadSea(), 2*60*1000);
-every(() => safe(loadCouplets, "cscore"), 4*60*1000); // also refreshes the flagged-couplet cards
+every(() => safe(loadCouplets, "cscore"), 2*60*1000); // also refreshes the flagged-couplet cards
 every(() => safe(loadTimers, "tscore"), 15*60*1000);
 every(() => safe(loadLearn, "learn"), 30*60*1000);
 every(() => safe(loadEvolve, "evolve"), 30*60*1000);
