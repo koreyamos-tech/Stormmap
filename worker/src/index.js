@@ -301,7 +301,10 @@ async function radarReader(run, now) { if (!LUT) { run.n++; LUT = ScanCore.palet
 // The radar picture's own time, or null if it can't be read or is more than 12 minutes old (stale radar = unknown, never "clear").
 const radarTime = async (run, now) => { try { const t = Date.parse((await run.json("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json", {})).meta.valid);
   return t && now - t < 12 * 60e3 ? Math.min(t, now) : null; } catch { return null; } };
-const loadCells = async run => (await run.json("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson")).features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+// IEM can answer with an empty or frozen storm list while looking healthy (Dec 6, 2026): unless its newest storm is under 20
+// minutes old, it counts as down and the caller uses the backup radar files.
+const loadCells = async run => { const c = (await run.json("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Math.floor(Date.now() / 60e3))).features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+  if (!c.some(x => Date.now() - Date.parse(x.valid) < 20 * 60e3)) throw new Error("storm cells stale or empty"); return c; };
 
 // ---------- delivery ----------
 // Free plan: 50 outside fetches per run. Each run counts its own; pushes that don't fit go out on the next run (2 min), most urgent first.
@@ -543,9 +546,12 @@ async function handle(req, env, ctx) {
     for (const f of iem.j?.features || []) { const p = f.properties || {}; if (!["TO", "SV", "FF"].includes(p.phenomena) || p.significance !== "W" || ["CAN", "EXP"].includes(p.status) || !(Date.parse(p.polygon_end || p.expire) > now)) continue; I.set(`${p.wfo}.${p.phenomena}.${+p.eventid}`, { until: p.polygon_end || p.expire, status: p.status }); }
     for (const f of nws.j?.features || []) { const a = f.properties || {}, v = ((a.parameters || {}).VTEC || []).map(String).find(x => !/^\/?[A-Z]\.(UPG|CAN|EXP)\./.test(x)) || "", m = /\.([A-Z]{4})\.([A-Z]{2})\.W\.(\d{4})\./.exec(v); if (!m || !(Date.parse(a.ends || a.expires) > now)) continue;
       N.set(`${m[1].slice(1)}.${m[2]}.${+m[3]}`, { until: a.ends || a.expires, polygon: !!f.geometry, sent: a.sent }); }
+    const cellsR = await grab("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + now, { "User-Agent": UA["User-Agent"] }), cv = (cellsR.j?.features || []).map(f => Date.parse(f.properties.valid)).filter(Boolean);
+    const allIem = (iem.j?.features || []).map(f => f.properties || {}), newestIssue = allIem.map(p => p.issue).filter(Boolean).sort().pop() || null;
     const gen = iem.j?.generation_time || iem.j?.generated_at || iem.j?.valid_at || null, count = (M, ph) => [...M.keys()].filter(k => k.split(".")[1] === ph).length;
     return json({ at: new Date(now).toISOString(), tookMs: Date.now() - t0,
-      iem: { ok: iem.ok, status: iem.status || null, error: iem.error || null, ms: iem.ms, generated: gen, ageMin: gen ? +((now - Date.parse(gen)) / 60e3).toFixed(1) : null, TO: count(I, "TO"), SV: count(I, "SV"), FF: count(I, "FF") },
+      iem: { ok: iem.ok, status: iem.status || null, error: iem.error || null, ms: iem.ms, generated: gen, ageMin: gen ? +((now - Date.parse(gen)) / 60e3).toFixed(1) : null, TO: count(I, "TO"), SV: count(I, "SV"), FF: count(I, "FF"), allFeatures: allIem.length, newestIssue,
+        stormCells: { ok: cellsR.ok, ms: cellsR.ms, n: cv.length, newestAgeMin: cv.length ? +((now - Math.max(...cv)) / 60e3).toFixed(1) : null } },
       nws: { ok: nws.ok, status: nws.status || null, error: nws.error || null, ms: nws.ms, TO: count(N, "TO"), SV: count(N, "SV"), FF: count(N, "FF"), withoutPolygon: [...N.values()].filter(x => !x.polygon).length },
       onlyInNws: [...N.keys()].filter(k => !I.has(k)).map(k => ({ k, ...N.get(k) })), onlyInIem: [...I.keys()].filter(k => !N.has(k)).map(k => ({ k, ...I.get(k) })) }, 200, origin);
   }

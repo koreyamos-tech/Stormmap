@@ -1871,10 +1871,11 @@ function torBar(){
 let velGateDone; const velGate = new Promise(r => { velGateDone = r; setTimeout(r, 12000); });
 // Backup for warnings when IEM is down: the NWS's own active-alerts feed, reshaped to look like IEM's storm-based warnings.
 async function nwsWarnings(){
-  const gj = await getJSONt("https://api.weather.gov/alerts/active?event=Tornado%20Warning,Severe%20Thunderstorm%20Warning", 20000);
+  const gj = await getJSONt("https://api.weather.gov/alerts/active?event=Tornado%20Warning,Severe%20Thunderstorm%20Warning", 12000);
   const tag = (a, k) => String(((a.parameters || {})[k] || [])[0] || "").toUpperCase();
   return {type: "FeatureCollection", nws: true, features: (gj.features || []).filter(f => f.geometry).map(f => { const a = f.properties || {};
-    const m = /\.([A-Z]{3})\.([A-Z]{4})\.(TO|SV)\.W\.(\d{4})\./.exec(String(((a.parameters || {}).VTEC || [])[0] || "")), to = a.event === "Tornado Warning";
+    const vt = ((a.parameters || {}).VTEC || []).map(String), live = vt.find(v => !/^\/?[A-Z]\.(UPG|CAN|EXP)\./.test(v)) || vt[0] || ""; // the part of the warning still in force
+    const m = /\.([A-Z]{3})\.([A-Z]{4})\.(TO|SV)\.W\.(\d{4})\./.exec(live), to = a.event === "Tornado Warning";
     const dmg = tag(a, to ? "tornadoDamageThreat" : "thunderstormDamageThreat");
     return {type: "Feature", geometry: f.geometry, properties: {phenomena: to ? "TO" : "SV", significance: "W", status: m ? m[1] : "NEW", wfo: m ? m[2].slice(1) : String(a.senderName || "").replace(/^NWS /, ""),
       eventid: m ? +m[4] : null, ps: a.event, issue: a.sent || a.effective, expire: a.expires, polygon_end: a.ends || a.expires,
@@ -1882,7 +1883,14 @@ async function nwsWarnings(){
 }
 let warnSrc = "iem";
 async function loadWarnings(){
-  let gj; try { gj = await getJSONt(SRC.sbw, 8000); warnSrc = "iem"; } catch(e){ gj = await nwsWarnings(); warnSrc = "nws"; } // IEM slow or down: the NWS feed
+  // Both sources, every time, and the map shows every warning either one has. IEM alone isn't trusted: on Dec 6, 2026 it kept
+  // answering instantly with an empty, "just generated" list while the NWS had 3 tornado and 4 severe thunderstorm warnings out.
+  // The NWS's own version of a warning wins when both have it.
+  const [iemR, nwsR] = await Promise.allSettled([getJSONt(SRC.sbw, 8000), nwsWarnings()]);
+  const iemF = iemR.status === "fulfilled" ? iemR.value.features || [] : null, nwsF = nwsR.status === "fulfilled" ? nwsR.value.features || [] : null;
+  if(!iemF && !nwsF) throw new Error("warnings couldn't be loaded from the NWS or Iowa State");
+  const wk = f => `${f.properties.wfo}.${f.properties.phenomena}.${+f.properties.eventid}`, have = new Set((nwsF || []).map(wk));
+  const gj = {type: "FeatureCollection", features: [...(nwsF || []), ...(iemF || []).filter(f => !have.has(wk(f)))]}; warnSrc = nwsF && iemF ? "both" : nwsF ? "nws" : "iem";
   warnReady = true; setTimeout(torBar, 0);
   const now = new Date();
   const feats = gj.features.filter(f => { const p = f.properties;
@@ -1925,6 +1933,7 @@ async function spcReports(){
 }
 async function loadLSR(){
   let gj; try { gj = await getJSONt(SRC.lsr, 8000); } catch(e){ gj = await spcReports(); } // IEM slow or down: SPC's list
+  if(!gj.spc && !(gj.features || []).some(f => LSR_TYPES[f.properties.typetext])){ try { const b = await spcReports(); if(b.features.length) gj = b; } catch {} } // IEM answered with nothing: it can be wrong while looking healthy, so check SPC's list too
   lsrFeed = gj.features.filter(f => LSR_TYPES[f.properties.typetext]); torBar();
   drawLSR();
 }
@@ -2277,7 +2286,10 @@ async function cellsFromRadars(){
   return {type: "FeatureCollection", features: prods.flatMap(x => L3Core.stormCells(x.p, x.id)).map(k => ({type: "Feature", geometry: {type: "Point", coordinates: [k.lon, k.lat]}, properties: k}))};
 }
 async function loadCells(){
-  let gj; try { gj = await getJSONt("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now(), 12000); cellsBackup = false; }
+  let gj; try { gj = await getJSONt("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?t=" + Date.now(), 12000);
+    // IEM can answer with an empty or frozen list while looking healthy: the newest storm must be under 20 minutes old
+    if(!(gj.features || []).some(f => Date.now() - Date.parse(f.properties.valid) < 20*60e3)) throw new Error("stale");
+    cellsBackup = false; }
   catch(e){ gj = await cellsFromRadars().catch(() => null); cellsBackup = true; // IEM down: the radars' own storm tables, for the radars near you and the map
     if(!gj){ if(Date.now() - cellsAt > 10*60e3){ cellsReady = false; cellsFeed = []; cellsAll = []; cells = []; supercells = []; }
       throw new Error("storm tracking isn't available right now (Iowa State's server and the backup radar files both failed). Warnings still work."); } }

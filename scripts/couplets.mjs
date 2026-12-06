@@ -60,7 +60,9 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       quick(getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson"), 20000),
       quick(getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD"))
     ]);
-    cellsGj = c.status === "fulfilled" && c.value?.features ? c.value : null; net = n.status === "fulfilled" && n.value?.features?.length > 100 ? n.value : null;
+    cellsGj = c.status === "fulfilled" && c.value?.features ? c.value : null;
+    // IEM can answer with an empty or frozen storm list while looking healthy (Dec 6, 2026): its newest storm must be under 20 minutes old
+    if (cellsGj && !cellsGj.features.some(f => now - Date.parse(f.properties.valid) < 20 * MIN)) { c.reason = new Error("list is empty or frozen"); cellsGj = null; } net = n.status === "fulfilled" && n.value?.features?.length > 100 ? n.value : null;
     if (!cellsGj) console.log(`[couplets] IEM storm cells unavailable (${c.reason?.message || "bad answer"}): backup mode, NOAA radar files and NWS warnings`);
     else if (!net) console.log(`[couplets] IEM radar list unavailable (${n.reason?.message || "bad answer"}): using the bundled list`); }
   const iemDown = !cellsGj;
@@ -73,8 +75,13 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
     for (const c of cells) { const strong = c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"); if (strong) score.set(c.nexrad, (score.get(c.nexrad) || 0) + 1); }
     const sites = net ? new Map(net.features.map(f => [f.id, { id: f.id, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }])) : bundledSites();
     let warned = [], warns = [];
-    try { let sbw; try { if (iemDown) throw new Error("IEM down"); sbw = await quick(getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson")); }
-      catch (e) { sbw = await nwsWarnings(u => quick(getJSON(u), 20000)); console.log(`[couplets] warnings from the NWS (IEM: ${e.message})`); }
+    try { // warnings from BOTH the NWS and IEM, every time: IEM alone can be empty while looking healthy
+      const [a, b] = await Promise.allSettled([iemDown ? Promise.reject(new Error("IEM down")) : quick(getJSON("https://mesonet.agron.iastate.edu/geojson/sbw.geojson")), nwsWarnings(u => quick(getJSON(u), 20000))]);
+      const iemF = a.status === "fulfilled" ? a.value.features || [] : null, nwsF = b.status === "fulfilled" ? b.value.features || [] : null;
+      if (!iemF && !nwsF) throw new Error(`IEM: ${a.reason?.message}; NWS: ${b.reason?.message}`);
+      const wk = f => `${f.properties?.wfo}.${f.properties?.phenomena}.${+f.properties?.eventid}`, have = new Set((nwsF || []).map(wk)), extra = (iemF || []).filter(f => !have.has(wk(f)));
+      const sbw = { type: "FeatureCollection", features: [...(nwsF || []), ...extra] };
+      if (!iemF || !nwsF || (nwsF.length && !iemF.length)) console.log(`[couplets] warnings: NWS ${nwsF ? nwsF.length : "failed"}, IEM ${iemF ? iemF.length : "failed"}`);
       // No storm cells: the radars covering active warnings stand in for "radars with strong storms".
       if (!cellsGj) for (const f of sbw.features || []) { if (f.properties?.significance !== "W" || !f.geometry) continue;
         const g = f.geometry, ring = g.type === "MultiPolygon" ? g.coordinates?.[0]?.[0] : g.coordinates?.[0]; if (!ring?.length) continue;
