@@ -186,6 +186,7 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .tl small{display:block;color:var(--mute);font-size:12px;margin-top:5px}
 .tl .chips2{margin-top:7px} .tl .chips2 span.top{border-color:#ff9f1c99;color:#ffd9a6}
 .tlnote{font-size:12px;color:var(--mute);margin-top:6px;line-height:1.4}
+.tnote{margin:8px 2px 0;font-size:13px;line-height:1.4;color:var(--mute)}
 .tmrs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
 .tmr{--tc:#4fb3ff;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--tc);border-radius:12px;padding:8px 8px 7px;text-align:center;min-width:0}
 .tmr .l{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tc)}
@@ -3443,13 +3444,17 @@ async function renderHomeV2(moved){
     : t > Date.now() ? `<div class="tmr" style="--tc:${col}" data-t="${Math.round(t)}" data-done="${nowTxt}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}</div><div class="n">${note || clock(t) + (open ? " or later" : "")}</div></div>`
     : `<div class="tmr" style="--tc:${col}"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${nowTxt}</div></div>`;
   const timers = scan?.slow || !cellsReady || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
-    : `<div class="tmrs">${tmr("Storm passes", scan?.over?.leave, scan?.over?.open, "none overhead", "passing now", lvCol(dOver))}${!windAt && passing ? (() => { const at = Date.now() + passing.t * 3600e3; // a storm passing close by, not headed straight over: count down to its closest pass
+    : `<div class="tmrs">${tmr("Storm passes", scan?.over?.leave, scan?.over?.open, passing ? "not over you" : "none overhead", "passing now", lvCol(dOver))}${!windAt && passing ? (() => { const at = Date.now() + passing.t * 3600e3; // a storm passing close by, not headed straight over: count down to its closest pass
         return tmr("Closest pass", at, false, "", "passing now", LVL.storms, `~${Math.round(passing.close * 0.621)} mi ${dirName(passing.brg)} · ${clock(at)}`); })()
       : tmr("Next storm", windAt, false, "none lined up", win ? "could arrive any minute" : "arriving now", lvCol(dNext), win ? winShort : null)}${tmr("All clear", scan?.clear?.at, scan?.clear?.open, passing && !scan?.over ? "nothing over you" : "clear now", "clearing now", LVL.clear)}</div>`;
   ansHome = top;
   const fKey = tw || eww ? (tw || eww).id || String(endOf(tw || eww)) : null; focusOn = !!fKey && focusOff !== fKey;
   const fBtn = !fKey ? "" : `<button type="button" class="focusBtn" data-f="${focusOn ? "off" : "on"}" data-k="${esc(fKey)}">${focusOn ? "Show the map and everything else" : "Back to the simple warning view"}</button>`;
-  const ansMain = ansHome + timers + fBtn + installTip(); ansHome = ansMain + (sinceHTML.home || "");
+  // When a storm is close but not headed over the spot, the timers have nothing to count down to: say why, in plain words.
+  const tNote = scan?.over || windAt || scan?.slow || !cellsReady || scanErr ? ""
+    : passing ? `The storm to your ${dirName(passing.brg)} should pass about ${Math.round(passing.close * 0.621)} miles away, not over you, so there's no arrival to count down. "Closest pass" shows when it will be nearest. If it turns toward you, the timers switch on their own.`
+    : near && near.d < 40 ? `A strong storm is ${Math.round(near.d * 0.621)} miles to your ${dirName(near.brg)}, but it isn't heading over your spot, so there's nothing to count down. If that changes, the timers switch on their own.` : "";
+  const ansMain = ansHome + timers + (tNote ? `<p class="tnote">${esc(tNote)}</p>` : "") + fBtn + installTip(); ansHome = ansMain + (sinceHTML.home || "");
   showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
