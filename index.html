@@ -1446,7 +1446,7 @@ const lyr = {
   cat: L.geoJSON(null, {style: f => ({color:f.properties.stroke, fillColor:f.properties.fill, weight:1.2, opacity:.7, fillOpacity:0.07})}).addTo(map),
   torn: L.geoJSON(null, {style: f => { const sig = f.properties.LABEL === "SIGN", v = parseFloat(f.properties.LABEL) || 0, pct = v < 1 ? v*100 : v;
     return sig ? {color:"#ff2fa0", weight:2, dashArray:"5 5", fill:false} : {color:"#ff6fb8", weight:1.8, fillColor:"#ff4fa3", fillOpacity: Math.min(0.05 + pct/120, 0.22)}; }}).addTo(map),
-  watch: L.geoJSON(null, {style: f => ({color: f.properties.type === "TOR" ? "#ff3b30" : "#3fb6ff", weight:2.5, fill:false})}).addTo(map),
+  watch: L.geoJSON(null, {style: f => ({color: f.properties.type === "TOR" ? "#ff3b30" : "#3fb6ff", weight:2, dashArray:"10 7", fill:false})}).addTo(map), // dashed: a watch, never mistaken for a (filled) warning
   warn: L.geoJSON(null, {style: f => ({color: f.properties.phenomena === "TO" ? "#ff2d55" : "#ffcc00", weight:2.5, fillOpacity:0.15})}).addTo(map),
   lsr: L.layerGroup().addTo(map),
   sunset: L.layerGroup(),
@@ -1492,7 +1492,7 @@ function keyHTML(scope){
     G.push(["Warnings and risk areas", [
       [on(lyr.warn) && cnt(lyr.warn, l => l.feature?.properties?.phenomena === "TO") > 0, box("#ff2d5544", "2px solid #ff2d55"), "Tornado warning", "Issued by the National Weather Service. Act on it."],
       [on(lyr.warn) && cnt(lyr.warn, l => l.feature?.properties?.phenomena !== "TO") > 0, box("#ffcc0044", "2px solid #ffcc00"), "Severe thunderstorm warning", "Damaging wind or large hail expected in this area."],
-      [on(lyr.watch), sw(`<i style="width:16px;height:11px;border:2px solid #ff3b30;border-radius:2px"></i>`), "Watch", "Red outline is a tornado watch, blue a severe thunderstorm watch: conditions are right, nothing is confirmed yet."],
+      [on(lyr.watch), sw(`<i style="width:16px;height:11px;border:2px dashed #ff3b30;border-radius:2px"></i>`), "Watch", "Dashed red outline is a tornado watch, dashed blue a severe thunderstorm watch: conditions are right, nothing is confirmed yet. Warnings are the filled shapes."],
       [on(lyr.torn), box("#ff4fa399", "1px solid #ff6fb8"), keyRiskTxt.replace(/ \(.*\)$/, ""), "From the Storm Prediction Center. Darker means higher odds."]]]);
     G.push(["Other marks", [
       [has("#map .pin"), sw(`<i class="pin" style="width:20px;height:20px;font:700 11px/16px Barlow,sans-serif;transform:none">1</i>`), "Ranked target", "Today's chase targets in rank order. Tap for the reasons."],
@@ -3394,7 +3394,10 @@ async function renderHomeV2(moved){
   // The countdown ends at the wind (the gust front), a few minutes ahead of the heavy rain. For a window, at its early edge.
   const windLead = scan?.next?.windLead ?? 4, windAt = !scan?.next ? null : win ? Math.max(Date.now() + 60e3, win[0] - windLead * 60e3) : (scan.next.wind ?? scan.next.arrive);
   const nextTxt = scan?.next ? (win ? `Next storm between ${winAnd}.` : `Next storm in ${cd(scan.next.arrive)}.`) : scan && !scan.slow ? "Nothing else lined up toward you on radar." : "";
-  const noWarn = alertsFailed ? "Warnings couldn't be checked right now." : "No warnings for your spot.";
+  const watchPoly = (() => { let w = null; lyr.watch.eachLayer(l => { const f = l.feature, p = f.properties; if(w && w.type === "TOR") return;
+    if(p.expire && Date.parse(p.expire) < Date.now()) return; let inside = false; try { inside = inGeom(lon, lat, f.geometry); } catch {} if(inside && (!w || p.type === "TOR")) w = p; }); return w; })();
+  const wEnd = twa ? endOf(twa) : swa ? endOf(swa) : watchPoly ? Date.parse(watchPoly.expire) : null, wType = twa || watchPoly?.type === "TOR" ? "tornado" : swa || watchPoly ? "severe thunderstorm" : null;
+  const noWarn = (alertsFailed ? "Warnings couldn't be checked right now." : "No warnings for your spot.") + (wType ? ` You're inside a ${wType} watch${wEnd ? ` until ${clock(wEnd)}` : ""}, so a warning could still be issued.` : "");
   const danger = ds => dangerLine(ds) ? "Biggest danger: " + esc(dangerLine(ds).replace(/^./, c => c.toLowerCase())) : plainStorm(ds) === "Lightning" ? "Thunderstorm with lightning" : "Heavy rain and lightning";
   let firstStorm = null;
   if(wx && wx.hourly){ const off = (wx.utc_offset_seconds || 0) * 1000, i = wx.hourly.weather_code.findIndex(c => c >= 95); if(i >= 0) firstStorm = Math.max(Date.now(), Date.parse(wx.hourly.time[i] + ":00Z") - off); }
