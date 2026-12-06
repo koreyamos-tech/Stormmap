@@ -290,6 +290,8 @@ details.fold[open]>summary{margin-bottom:8px}
 .rc{border-top:1px solid var(--line);padding:6px 0}
 .rc>summary{list-style:none;display:flex;gap:10px;align-items:center;cursor:pointer}
 .rc>summary::-webkit-details-marker{display:none}
+.rc .g i,#yday .yg i{display:block;font:600 9px/1 Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase;font-style:normal;opacity:.85;margin-top:1px}.rc .g{flex-direction:column}.rc .g+.g{margin-left:-4px}#yday .yg{flex-direction:column}
+.sc-rec{margin:0 0 10px;padding:9px 11px;border-radius:10px;background:#5fd3c914;border:1px solid #5fd3c944;font-size:13.5px;line-height:1.45}
 .rc .g{flex:0 0 38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:700 22px "Barlow Condensed",sans-serif}
 .rc .t{font-size:13px;line-height:1.35}.rc .t b{font-size:14px}
 .rc p{font-size:13px;color:var(--mute);margin:6px 0 0 48px}
@@ -2625,6 +2627,8 @@ async function loadScore(){
   const day = iso => new Date(iso + "T18:00:00Z").toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
   const res = h => !h ? '<span class="r wait">waiting</span>' : h.tor ? `<span class="r tor">Tornado${h.tor > 1 ? ` ×${h.tor}` : ""}</span>` : h.sev ? `<span class="r sev">Severe ×${h.sev}</span>` : `<span class="r miss">Miss${h.nearTorMi != null ? ` · tor ${h.nearTorMi} mi away` : ""}</span>`;
   let html = "";
+  const R = S.record; // tornado days: #1 / top 5 within 50 mi, next to what random spots in the same risk area would have done
+  if(R && R.days) html += `<div class="sc-rec"><b>Tornado days so far: ${R.days}.</b> Our #1 pick had a tornado within 50 mi on <b>${R.top1} of ${R.days}</b>, and one of the top 5 on <b>${R.top5} of ${R.days}</b>.${R.withChance ? ` A random spot in the same risk areas would have expected about <b>${R.chance} of ${R.withChance}</b>.` : ""}</div>`;
   const t = S.d1top;
   if(t){
     html += `<div class="sc-tiles">
@@ -2723,7 +2727,8 @@ async function loadYday(){
   const tor = (r.tornadoes || []).map((t, i) => { const s2 = ScanCore.reportSource(t.src); return `<div class="yr"><b>Tornado · ${esc(lsrCity({city: t.city, state: t.st}))}</b><small>${esc(hm(t.t))} · ${s2.confirmed ? "✓ " : ""}${esc(s2.label)}</small>${t.remark ? `<small class="rm">${esc(t.remark)}</small>` : ""}
       <span class="oc ${torWhy(t)[0] === "ahead" ? "hit" : "na"}">${esc(torWhy(t)[1])}</span>${torWhy(t)[2] ? `<small class="rm">${esc(torWhy(t)[2])}</small>` : ""}
       <div class="row"><button type="button" data-snap="t${i}">Radar at the time</button>${phBtn("t" + i)}${photos("tornado", (t.city || "") + " " + (t.st || ""))}</div><div class="snapw"></div><div class="phw"></div></div>`; }).join("");
-  el.className = ""; el.innerHTML = `<div class="yh"><span class="yg" style="background:${GC[g]}22;color:${GC[g]}">${esc(g)}</span><div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${r.card?.score != null ? ` · ${r.card.score} of 100` : ""}${r.final ? "" : " · late reports still being added"}</div></div></div>
+  const gs = r.card?.chase ? [["Chase", r.card.chase.grade, r.card.chase.score], ["Safety", r.card.safety?.grade || "–", r.card.safety?.score]] : [["Grade", g, r.card?.score]];
+  el.className = ""; el.innerHTML = `<div class="yh">${gs.map(([k, g2]) => `<span class="yg" title="${k} grade" style="background:${GC[g2] || GC["–"]}22;color:${GC[g2] || GC["–"]}">${esc(g2)}<i>${k}</i></span>`).join("")}<div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${gs.filter(x => x[2] != null).map(([k, , sc2]) => ` · ${k} ${sc2}/100`).join("")}${r.final ? "" : " · late reports still being added"}</div></div></div>
     <p class="ys">${esc(r.summary)}</p>
     ${r.card?.parts?.length ? `<h4>Where the points went</h4><div>${r.card.parts.map(p => `<span class="ptc ${p.pts > 0 ? "up" : p.pts < 0 ? "dn" : ""}">${esc(p.name)} ${p.pts > 0 ? "+" : p.pts < 0 ? "−" : ""}${Math.abs(p.pts)}<i>/${p.max}</i></span>`).join("")}</div>${(r.card.lines || []).map(l => `<div class="yr" style="font-size:13px">${esc(l)}</div>`).join("")}` : ""}
     ${tgt ? `<h4>Morning targets vs. what happened</h4>${tgt}${r.baseline ? `<div class="yr status">For comparison, a random spot in the same risk area had a ${Math.round(r.baseline.tor * 100)}% chance of a tornado within 25 mi and a ${Math.round(r.baseline.sev * 100)}% chance of any severe report.</div>` : ""}` : ""}
@@ -2733,11 +2738,11 @@ async function loadYday(){
     ${r.photoSets.day?.length ? `<h4>More photos from the day</h4><div class="yr">${phBtn("day")}<div class="phw"></div></div>` : ""}
     <div class="row" style="margin-top:12px"><button type="button" data-a="share">Share this report</button></div>
     <p class="scHow" style="margin-top:10px">Photos are shown with the photographer's name and a link to the original. Posts appear through the platform's own embed, so they stay under the photographer's control; other images are public-domain or openly licensed. "Look for photos" opens a web search for that place and date. Radar pictures come from the NWS radar archive.</p>`;
-  setSum("yday", `${d0.toLocaleDateString([], {month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` · grade ${r.card.grade}` : ""}`);
+  setSum("yday", `${d0.toLocaleDateString([], {month: "short", day: "numeric"})}${r.card?.chase ? ` · Chase ${r.card.chase.grade} · Safety ${r.card.safety?.grade || "–"}` : r.card?.grade && r.card.grade !== "–" ? ` · grade ${r.card.grade}` : ""}`);
 }
 $("yday").addEventListener("click", async e => {
   const r = ydayData; if(!r) return; const b = e.target.closest("button"); if(!b) return;
-  if(b.dataset.a === "share"){ const text = `Stormline storm report, ${new Date(r.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"})}${r.card?.grade && r.card.grade !== "–" ? ` (grade ${r.card.grade})` : ""}: ${r.summary} ${location.origin + location.pathname}`;
+  if(b.dataset.a === "share"){ const text = `Stormline storm report, ${new Date(r.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"})}${r.card?.chase ? ` (Chase ${r.card.chase.grade}, Safety ${r.card.safety?.grade || "–"})` : r.card?.grade && r.card.grade !== "–" ? ` (grade ${r.card.grade})` : ""}: ${r.summary} ${location.origin + location.pathname}`;
     try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } } catch {} return; }
   if(b.dataset.ph){ const box = b.closest(".yr").querySelector(".phw"); if(box.dataset.done) return; box.dataset.done = "1"; b.disabled = true;
     const safeUrl = u => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
@@ -2898,18 +2903,20 @@ function renderDaily(sc){
   const el = $("daily"), days = sc.daily || [];
   const GC = {A: "#5fd3c9", B: "#5fd3c9", C: "#c9d6f5", D: "#c9d6f5", F: "#8e9cbc", "–": "#8a9bbd"};
   const day = iso => new Date(iso + "T18:00:00Z").toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
-  const how = `<details class="hm-sx"><summary>How grading works</summary><div>Each storm day (6 AM to 6 AM Central) is graded out of 100. Targets and timing only earn points: a tornado that pops up somewhere or sometime unexpected never counts against the app, because even the best forecasters can't say exactly where and when one will form. Storm timers, the app's own countdowns, can earn or lose points. A part with nothing to earn is left out.<ul>
-    <li><b>Destination (40 pts):</b> how far each of the morning's top 5 was from the nearest tornado (or the nearest severe report on a day with no tornadoes). It is judged the way a chaser would: within 50 mi is on target (+1), since you can still drive to an approaching storm from there; 75 mi is close (+0.6) and 100 mi near (+0.2). A pick with nothing nearby scores 0, because a target is a chance, not a promise, and if no pick had anything nearby this part is left out of the grade. The #1 pick is 60% of this part and the best of the top 5 is 40%.</li>
-    <li><b>Timing (20 pts):</b> how far the predicted peak hour was from when the storm really hit, judged on the #1 pick (or the closest pick, if #1 had nothing within 50 mi). Within 1 hour +1, 2 hours +0.5, 3 hours +0.2. A tornado that forms earlier or later than that costs nothing and this part is left out, since no one can say exactly when a tornado will form.</li>
-    <li><b>Storm timers (20 pts):</b> arrival times. Within 3 min +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse or a storm that never arrived −1. Each is multiplied by 1.5 if the app said high confidence and halved if it said low, so confident calls carry the most weight, right or wrong.</li>
-    <li><b>Rotation flags are not graded.</b> Each report card lists the tornadoes that had rotation flagged nearby, and how many were before touchdown, for the record. They add or take away no points: some tornadoes show no rotation on radar beforehand, and the app shouldn't be marked down for what the radar never showed. Every flag is still checked against what happened, and that record keeps teaching the app.</li></ul>
-    The parts are added up (misses subtract) and the total can't go below 0. A is 85+, B 70+, C 55+, D 40+, F below. Grades firm up a day later as late reports come in.</div></details>`;
+  const how = `<details class="hm-sx"><summary>How grading works</summary><div>Each storm day (6 AM to 6 AM Central) gets two grades out of 100, because they answer to different people. A is 85+, B 70+, C 55+, D 40+, F below; a grade with nothing to judge shows "–". Grades firm up a day later as late reports come in.<ul>
+    <li><b>Chase grade</b> (for chasers): did the morning's targets verify?
+      <ul><li><b>Destination (40 pts):</b> how far each of the top 5 was from the nearest tornado (or severe report on a day with no tornadoes). Within 50 mi is on target (+1): from there you can drive to an approaching storm. 75 mi close (+0.6), 100 mi near (+0.2). A pick with nothing nearby scores 0, since a target is a chance, not a promise, and if nothing came near any pick this part is left out. The #1 pick is 60% of it, the best of the top 5 40%. A hit is judged against chance: when most of the risk area got a tornado within 50 mi (a big outbreak), a hit counts for less; when a random spot rarely did, it counts in full.</li>
+      <li><b>Timing (20 pts):</b> how close the predicted peak hour was: within 1 hour +1, 2 hours +0.5, 3 hours +0.2. A tornado that forms earlier or later costs nothing.</li></ul></li>
+    <li><b>Safety grade</b> (for people at home): <b>Storm timers</b>, how close the arrival countdowns were. Within 3 min +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. A storm that fell apart or turned before arriving counts as half a miss (−0.5). High-confidence calls count 1.5 times, low-confidence half.</li>
+    <li><b>Rotation flags are not graded.</b> Each report lists the tornadoes that had rotation flagged nearby, and how many before touchdown, for the record: some tornadoes show no rotation on radar beforehand. Every flag is still checked, and that record keeps teaching the app.</li></ul>
+    The running record above each day's grades counts tornado days: how often our #1 and top 5 had a tornado within 50 mi, next to what random spots in the same risk areas would have done. That is the number to judge the targets by over a season.</div></details>`;
   if(!days.length){ el.className = "empty"; el.innerHTML = `No graded days yet. The first report card lands the morning after the first full storm day is tracked.${how}`; setSum("daily", "first grade after the next storm day"); return; }
   el.className = "";
-  el.innerHTML = days.map(r => `<details class="rc"><summary><span class="g" style="background:${GC[r.grade]}22;color:${GC[r.grade]}">${esc(r.grade)}</span>
-    <span class="t"><b>${day(r.date)}</b>${r.score != null ? ` · ${r.score}/100` : ""}${r.final ? "" : " · provisional"}<br>${r.parts.length ? r.parts.map(p => `<span class="ptc ${p.pts > 0 ? "up" : p.pts < 0 ? "dn" : ""}">${esc(p.name)} ${p.pts > 0 ? "+" : p.pts < 0 ? "−" : ""}${Math.abs(p.pts)}<i>/${p.max}</i></span>`).join("") : "nothing to grade"}</span></summary>
+  const two = r => r.chase ? [["Chase", r.chase.grade, r.chase.score], ["Safety", r.safety?.grade || "–", r.safety?.score]] : [["Grade", r.grade, r.score]]; // older days have one grade
+  el.innerHTML = days.map(r => `<details class="rc"><summary>${two(r).map(([k, g2]) => `<span class="g" title="${k} grade" style="background:${GC[g2] || GC["–"]}22;color:${GC[g2] || GC["–"]}">${esc(g2)}<i>${k}</i></span>`).join("")}
+    <span class="t"><b>${day(r.date)}</b>${two(r).filter(x => x[2] != null).map(([k, , sc2]) => ` · ${k} ${sc2}/100`).join("")}${r.final ? "" : " · provisional"}<br>${r.parts.length ? r.parts.map(p => `<span class="ptc ${p.pts > 0 ? "up" : p.pts < 0 ? "dn" : ""}">${esc(p.name)} ${p.pts > 0 ? "+" : p.pts < 0 ? "−" : ""}${Math.abs(p.pts)}<i>/${p.max}</i></span>`).join("") : "nothing to grade"}</span></summary>
     ${r.lines.map(l => `<p>${esc(l)}</p>`).join("")}</details>`).join("") + how;
-  setSum("daily", `${days[0].grade} on ${new Date(days[0].date + "T18:00:00Z").toLocaleDateString([], {weekday:"short"})}`);
+  setSum("daily", `${two(days[0]).map(([k, g2]) => `${k} ${g2}`).join(" · ")} on ${new Date(days[0].date + "T18:00:00Z").toLocaleDateString([], {weekday:"short"})}`);
 }
 const setSum = (id, txt) => { const e = $("sum-" + id); if(e) e.textContent = txt; if(id === "yday" || id === "tscore" || id === "daily") updDone(); };
 // Beginner: one folded card holds the receipts and every grade, with the headline numbers on its cover.

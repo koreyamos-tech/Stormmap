@@ -97,7 +97,8 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
       (s.feat || []).forEach(p => { p.hit = check(p.lat, p.lon); });
       if (s.real1) s.real1.hit = check(s.real1.lat, s.real1.lon);
       if (s.grid.length) { const g = s.grid.map(([a, b]) => check(a, b));
-        s.baseline = { n: g.length, tor: +(g.filter(x => x.tor).length / g.length).toFixed(3), sev: +(g.filter(x => x.sev).length / g.length).toFixed(3) }; }
+        s.baseline = { n: g.length, tor: +(g.filter(x => x.tor).length / g.length).toFixed(3), sev: +(g.filter(x => x.sev).length / g.length).toFixed(3),
+          tor50: +(g.filter(x => x.nearTorMi != null && x.nearTorMi <= 50).length / g.length).toFixed(3), sev50: +(g.filter(x => x.nearSevMi != null && x.nearSevMi <= 50).length / g.length).toFixed(3) }; } // tor50: the on-target radius, to judge picks against chance
     };
     verifySet(day.d1); verifySet(day.d2);
     for (const x of day.crowdT || []) x.hit = reps.some(r => r.tor && r.t >= x.t && r.t <= x.t + 3 * H && RankCore.kmBetween([x.lat, x.lon], [r.lat, r.lon]) <= 80.5);
@@ -118,8 +119,14 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     const avg = k => rows.reduce((t, s) => t + (s.baseline ? s.baseline[k] : 0), 0) / n;
     return { n, tor: +(hits("tor") / n).toFixed(3), sev: +(hits("sev") / n).toFixed(3), baseTor: +avg("tor").toFixed(3), baseSev: +avg("sev").toFixed(3) };
   };
+  // Running record on tornado days: how often the morning #1, and any of the top 5, had a tornado within 50 mi, next to how often
+  // a random spot in the same risk area did (the expected count if the picks had no skill).
+  const record = (() => { const rows = done.map(([, d]) => d).filter(d => d.d1?.top?.[0]?.hit && (d.reports?.tornado || 0) > 0); if (!rows.length) return null;
+    const on = p => p?.hit?.nearTorMi != null && p.hit.nearTorMi <= 50;
+    return { days: rows.length, top1: rows.filter(d => on(d.d1.top[0])).length, top5: rows.filter(d => d.d1.top.slice(0, 5).some(on)).length,
+      chance: +rows.reduce((t, d) => t + (d.d1.baseline?.tor50 ?? 0), 0).toFixed(1), withChance: rows.filter(d => d.d1.baseline?.tor50 != null).length }; })();
   sc.summary = {
-    updated: new Date(now).toISOString(),
+    updated: new Date(now).toISOString(), record,
     d1top: tally(s => s.top[0]), d1top5: (() => { // any of the morning top 5
       const rows = done.map(([, d]) => d.d1).filter(s => s && s.top.length && s.top[0].hit); const n = rows.length; if (!n) return null;
       const five = s => s.top.slice(0, 5);
@@ -204,7 +211,8 @@ const destWord = mi => mi == null ? "quiet" : mi <= ON_TARGET_MI ? "on target" :
 // so timing adds points when the peak hour was close and never takes any away.
 const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0.2 : 0;
 const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
-const timerScore = m => m == null ? -1 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
+// m = minutes off; null = the storm never arrived (fell apart or turned on the way): half a miss, since storms dying is partly nature.
+const timerScore = m => m == null ? -0.5 : m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
 function reportCard(key, day, cp, RankCore) {
   const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * 3600e3, parts = [], lines = [];
   const t = day.d1, top = t && t.top[0], picks = t ? t.top.slice(0, 5).filter(p => p.hit) : [], W = [1, 1, 1, 1, 1];
@@ -215,10 +223,12 @@ function reportCard(key, day, cp, RankCore) {
     if (anySev) {
       // Destination: distance from each pick to the nearest tornado (or, on a day with no tornadoes, the nearest severe report).
       const dist = p => anyTor ? p.hit.nearTorMi : p.hit.nearSevMi, best = picks.reduce((a, p) => destScore(dist(p)) > destScore(dist(a)) ? p : a, picks[0]), avg = 0.6 * destScore(dist(top)) + 0.4 * destScore(dist(best)); // 60% the #1 pick, 40% the best of the top 5
-      const rare = t.baseline?.tor != null ? Math.min(1.25, 1 + 0.25 * (1 - t.baseline.tor)) : 1; // up to 25% more credit when a random spot had little chance
+      // Judged against chance: a hit counts fully when a random spot in the same risk area rarely had one within 50 mi, and for
+      // less when most of the area did (on a big outbreak almost any pick lands near a tornado). chance = that random-spot rate.
+      const chance = t.baseline ? (anyTor ? t.baseline.tor50 : t.baseline.sev50) : null, rare = chance == null ? 1 : Math.max(0.4, Math.min(1.25, 1.25 - chance));
       for (const p of picks) { p.dest = { mi: dist(p), score: destScore(dist(p)), word: destWord(dist(p)), of: anyTor ? "tornado" : "severe report" }; }
       const where = `#1 ${top.place} was ${dist(top) == null ? "nowhere near any report" : `${dist(top)} mi from the nearest ${anyTor ? "tornado" : "severe report"}`} (${destWord(dist(top))}, ${signed(destScore(dist(top)))}). ` +
-        `Top 5: ${picks.map(p => `#${p.rank} ${p.dest.mi == null ? "none" : p.dest.mi + " mi"}`).join(", ")}.`, base = t.baseline ? ` A random spot in the same risk area had a ${Math.round(t.baseline.tor * 100)}% chance of a tornado within 25 mi.` : "";
+        `Top 5: ${picks.map(p => `#${p.rank} ${p.dest.mi == null ? "none" : p.dest.mi + " mi"}`).join(", ")}.`, base = chance != null ? ` A random spot in the same risk area had a ${Math.round(chance * 100)}% chance of a ${anyTor ? "tornado" : "severe report"} within 50 mi, so a hit ${chance >= 0.5 ? "was likely anyway and counts for less" : chance >= 0.25 ? "counts for a bit less than full" : "was hard to get and counts in full"}.` : "";
       if (avg > 0) { // only counts toward the grade when a pick verified, so a quiet target never pulls the day down
         part("Destination", Math.min(1, avg * rare), 40);
         lines.push(`Destination (${pp()}): ${where} Within 50 mi is on target (+1, close enough to drive to the storm), 75 mi close (+0.6), 100 mi near (+0.2); a pick with nothing nearby scores 0, since a target is a chance, not a promise. The #1 pick is 60% of this part and the best of the top 5 is 40%${best !== top && destScore(dist(best)) > destScore(dist(top)) ? ` (best was #${best.rank}, ${destWord(dist(best))})` : ""}.${base}`);
@@ -239,7 +249,10 @@ function reportCard(key, day, cp, RankCore) {
     // a medium one once, a low one half. Saying "high" and missing costs the most; a hedged call moves the grade the least.
     const wt = td.map(p => CONF_WT[p.conf] || 1), nc = lv => td.filter(p => p.conf === lv).length;
     part("Storm timers", sc.reduce((a, b, i) => a + b * wt[i], 0) / wt.reduce((a, b) => a + b, 0), 20);
-    lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. High-confidence calls count 1.5 times, low-confidence calls half (${nc("high")} high, ${nc("medium")} medium, ${nc("low")} low today).`); }
+    lines.push(`Storm timers (${pp()}): ${td.length} graded; ${on} spot on (within 3 min), ${miss} missed (more than 10 min off, or the storm never arrived). Within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1; a storm that fell apart or turned before arriving −0.5. High-confidence calls count 1.5 times, low-confidence calls half (${nc("high")} high, ${nc("medium")} medium, ${nc("low")} low today).`); }
+  // Older days: the timer details get trimmed from timers.json after a while, so keep the grade that was already given.
+  else { const prev = day.report?.parts?.find(q => q.name === "Storm timers"), pl = (day.report?.lines || []).find(l => l.startsWith("Storm timers"));
+    if (prev) { parts.push(prev); if (pl) lines.push(pl); } }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
   // Rotation flags are flags, not graded. A tornado the radar never showed rotation for (Dec 4, 2026: the Georgia tornadoes
   // had no couplet in the velocity data, and Clinton MS had none before its warning) would sink the grade whatever the app
@@ -254,11 +267,15 @@ function reportCard(key, day, cp, RankCore) {
     const caught = reps.filter(r => flagAt(r, -10 * 60e3, 60 * 60e3)).length, ahead = reps.filter(r => flagAt(r, 60e3, 60 * 60e3)).length;
     lines.push(`Tornadoes flagged (not graded): ${reps.length} reported; ${caught} had rotation flagged within 10 mi${ahead < caught ? ` (${ahead} of them before touchdown)` : " before touchdown"}. A tornado the radar showed no rotation for can't be flagged, so this is a record, not part of the grade.`);
   }
-  if (!parts.length) return { grade: "–", score: null, parts, lines: lines.length ? lines : ["Nothing to grade: no targets were frozen and no couplets, timers or tornadoes."] };
-  // Parts run from minus their maximum (everything missed) to plus their maximum (everything spot on); the day's score is the total, floored at 0.
-  const score = Math.max(0, Math.round(100 * parts.reduce((s2, p) => s2 + p.pts, 0) / parts.reduce((s2, p) => s2 + p.max, 0)));
-  const grade = score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F";
-  const sum = parts.reduce((s2, q) => s2 + q.pts, 0), mx = parts.reduce((s2, q) => s2 + q.max, 0), helped = parts.filter(q => q.pts > 0).reduce((s2, q) => s2 + q.pts, 0), hurt = parts.filter(q => q.pts < 0).reduce((s2, q) => s2 + q.pts, 0);
-  lines.push(`Total: +${helped} earned${hurt ? `, −${Math.abs(hurt)} lost` : ""} = ${sum} of ${mx} possible points, which is ${score} out of 100 (grade ${grade}).`);
-  return { grade, score, parts, lines, top: top ? top.place : null };
+  // Two grades, because they answer to different people: Chase (targets: destination and timing) for chasers, Safety (storm
+  // timers) for people at home. Each runs from its parts' points over their maximum, floored at 0; "–" when it had nothing to grade.
+  const gradeOf = ps => { if (!ps.length) return { grade: "–", score: null, parts: ps };
+    const score = Math.max(0, Math.round(100 * ps.reduce((s2, p) => s2 + p.pts, 0) / ps.reduce((s2, p) => s2 + p.max, 0)));
+    return { grade: score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F", score, parts: ps }; };
+  const chase = gradeOf(parts.filter(p => p.name === "Destination" || p.name === "Timing")), safety = gradeOf(parts.filter(p => p.name === "Storm timers"));
+  if (chase.score != null) lines.push(`Chase grade: ${chase.grade} (${chase.score} of 100), from where and when the morning targets verified.`);
+  else lines.push("Chase grade: not graded (no tornado or severe report came near the morning targets, or no board was frozen).");
+  if (safety.score != null) lines.push(`Safety grade: ${safety.grade} (${safety.score} of 100), from how close the storm timers were.`);
+  // grade/score stay the Chase grade, so anything that shows a single grade shows the one about targets.
+  return { grade: chase.grade, score: chase.score, chase, safety, parts, lines, top: top ? top.place : null };
 }
