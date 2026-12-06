@@ -1080,20 +1080,28 @@ async function updateHiRes(force){
   let scans = [], og = null;
   const prod = velMode ? "N0S" : "N0B", ogSite = "k" + site.id.toLowerCase();
   // True super-res (250 m) from NOAA; IEM's ~1 km single-site images only as a fallback.
-  try { const t = await ogTimes(ogSite, "sr_bref"); if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-HI_N); if(!scans.length) scans = t.slice(-1); } } catch {}
+  // NOAA only if it answers within 3.5 s and its newest scan is under 20 min old: a radar NOAA has stopped updating (Dec 6: KSGF
+  // was 3.5 days old) falls back to IEM's copy of the same radar instead of showing an old picture.
+  try { const t = await Promise.race([ogTimes(ogSite, "sr_bref"), new Promise(r => setTimeout(() => r([]), 3500))]); const fresh = t.filter(x => Date.parse(x) > end - 70*60000);
+    if(fresh.length && Date.parse(fresh[fresh.length - 1]) > end - 20*60000){ og = ogSite; scans = fresh.slice(-HI_N); } } catch {}
   if(!og) try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=${prod}&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     scans = (j.scans || []).map(x => x.ts).slice(-HI_N); } catch {}
+  // Neither source has a recent scan for this radar: show the national mosaic instead of a blank or stale close-up.
+  if(!og && (!scans.length || Date.parse(scans[scans.length - 1]) < end - 20*60000)){ if(hiSite){ dropHi(); hiSite = null; hiKey = ""; if(natParked){ natParked = false; buildRadar(); } showFrame(rIdx); } return; }
   const key = site.id + "|" + (og ? "og" : prod) + "|" + scans.join(",");
   if(key === hiKey && hiLayers.length) return;
   const stamp = Date.now();
   const mk = ts => { const url = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-${prod}-${ts ? ts.replace(/[-:TZ]/g, "").slice(0, 12) : "0"}/{z}/{x}/{y}.png`;
     // Velocity keeps IEM's standard green/red colors, so it's a plain tile layer (2x detail on sharp screens).
-    if(og) return new RadarLayer({className: "rlay", og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"}).addTo(radar);
+    if(og) return new RadarLayer({className: "rlay", og: {site: og, layer: "sr_bref", time: ts}, opacity: 0, maxZoom: 18, keepBuffer: 0, updateWhenZooming: false, attribution: "Radar: NWS/NOAA super-res"});
     const l = velMode ? L.tileLayer(url + `?t=${stamp}`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0, attribution: "Radar: NWS via IEM"})
       : new RadarLayer(rOpts(11, {url, stamp, opacity: 0}));
     l.on("tileunload", e => { if(e.tile.src && e.tile.src.startsWith("blob:")) URL.revokeObjectURL(e.tile.src); e.tile.removeAttribute("src"); });
-    return l.addTo(radar); };
-  const layers = scans.length ? scans.map(mk) : [mk(null)];
+    return l; };
+  // Newest picture first: it loads alone, and the older loop frames follow once it has finished.
+  const layers = scans.length ? scans.map(mk) : [mk(null)], newest = layers[layers.length - 1]; newest.addTo(radar);
+  let older = false; const addOlder = () => { if(older || hiKey !== key) return; older = true; layers.slice(0, -1).forEach(l => l.addTo(radar)); };
+  newest.once("load", addOlder); setTimeout(addOlder, 8000);
   dropHi();
   hiLayers = layers; hiTimes = scans.length ? scans.map(t => new Date(t)) : [new Date()];
   hiSite = site.id; hiKey = key; hiIdx = layers.length - 1;
@@ -1161,7 +1169,7 @@ async function updateVel(force){
   try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
     srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
   startScan();
-  try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 3500))]); /* NOAA's list can be slow: after 3.5 s use IEM's frames instead */ if(t.length){ og = ogSite; scans = t.filter(x => Date.parse(x) > end - 70*60000).slice(-V_N); if(!scans.length) scans = t.slice(-1); } } catch {}
+  try { const t = await Promise.race([ogP, new Promise(r => setTimeout(() => r([]), 3500))]); /* NOAA's list can be slow: after 3.5 s use IEM's frames instead */ const fresh = t.filter(x => Date.parse(x) > end - 70*60000); if(fresh.length && Date.parse(fresh[fresh.length - 1]) > end - 20*60000){ og = ogSite; scans = fresh.slice(-V_N); } } catch {} /* stale NOAA feed: use IEM's */
   if(!og) scans = srv;
   const key = site.id + "|" + (og ? "og" : "iem") + "|" + scans.join(",");
   if(key === vKey) return;
