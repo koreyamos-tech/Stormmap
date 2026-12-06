@@ -1074,8 +1074,14 @@ async function ogTimes(site, layer){
 let hiSite = null, hiLayers = [], hiTimes = [], hiIdx = 0, hiKey = "", nexrad = null;
 const HI_N = PHONE ? 6 : 12;
 let natParked = false; // national loop taken off the map while hi-res runs (saves phone memory)
-const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
-  .then(j => nexrad = j.features.map(f => ({id: f.id, name: f.properties.sname, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]}))).catch(() => null);
+// Radar sites: the app's own copy (data/nexrad.json, from Py-ART) is ready right away, so velocity and the radar picker never wait
+// on an outside server. IEM's list replaces it when it answers (it adds the site names); if IEM is down, the copy is used.
+const nexradReady = (async () => {
+  const iem = getJSON("https://mesonet.agron.iastate.edu/geojson/network.py?network=NEXRAD")
+    .then(j => { const l = j.features.map(f => ({id: f.id, name: f.properties.sname, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0]})); if(l.length > 100) nexrad = l; return nexrad; }).catch(() => null);
+  try { const j = await (await fetch("data/nexrad.json?v=1")).json(); if(!nexrad) nexrad = j.sites.map(([id, lat, lon]) => ({id, name: "", lat, lon})); } catch {}
+  return nexrad || await iem;
+})();
 // Advanced: pick your own radar. A locked radar stays put while you pan; "Auto" goes back to the radar nearest the middle of the map.
 let lockSite = (() => { try { return localStorage.getItem("tb-radar") || null; } catch { return null; } })();
 const lockedSite = () => view === "pro" && lockSite && nexrad ? nexrad.find(n => n.id === lockSite) || null : null;
