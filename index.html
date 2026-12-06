@@ -1270,8 +1270,12 @@ async function updateVel(force){
   if(site.id !== vSite) $("vchip").innerHTML = `Loading K${site.id} velocity…`; // say right away which radar is coming, instead of leaving the old one up
   const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
-  try { const j = await getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`);
-    srv = (j.scans || []).map(x => x.ts).slice(-V_N); } catch {}
+  // IEM's scan list (for the quick stand-in picture and the rotation scan) gets 2 seconds here; it never holds up live velocity.
+  // If it answers later, the rotation scan still uses it.
+  const srvP = getJSON(`https://mesonet.agron.iastate.edu/json/radar.py?operation=list&radar=${site.id}&product=N0S&start=${f(new Date(end - 70*60000))}&end=${f(end)}`)
+    .then(j => (j.scans || []).map(x => x.ts).slice(-V_N)).catch(() => []);
+  srvP.then(x => { if(x.length && vWant === site.id && !srv.length) srv = x; });
+  srv = (await Promise.race([srvP, new Promise(r => setTimeout(() => r([]), 2000))])) || [];
   // Something to look at right away: IEM's newest velocity picture (pre-made tiles, fast) while NOAA's super-res is drawn on demand.
   if(site.id !== vSite && srv.length && vWant === site.id){ if(vPh) vmap.removeLayer(vPh);
     vPh = L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${srv[srv.length - 1].replace(/[-:TZ]/g, "").slice(0, 12)}/{z}/{x}/{y}.png`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0.92}).addTo(vmap);
