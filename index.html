@@ -33,6 +33,8 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 #vpanel{flex:2 1 0;min-height:0;position:relative;border-top:2px solid #2a3550;display:flex}
 #vmap{flex:1;min-width:0;background:#0a0e14}
 .vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Barlow,sans-serif;pointer-events:none}
+.vchip b{font-weight:600}.vchip b.vold{color:#ff8a1f}
+.vbeta{margin:8px 12px 2px;font:600 12px/1.35 Barlow,sans-serif;color:#ffb36b;background:#ff8a1f14;border:1px solid #ff8a1f44;border-radius:8px;padding:5px 9px}
 .vchip .vauto{margin-left:6px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font:inherit;font-weight:700;pointer-events:auto;cursor:pointer}
 .vchip i{display:inline-block;width:70px;height:7px;border-radius:4px;margin-left:8px;vertical-align:1px;background:linear-gradient(90deg,#02fc02,#06c501,#068f03,#7c977b,#987777,#a20000,#d80000,#fe0000)}
 #aoi{width:330px;overflow-y:auto;background:var(--panel);border-left:1px solid var(--line);padding:10px 12px}
@@ -730,7 +732,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <div class="wrap">
   <div class="maps">
     <div id="map"></div>
-    <div id="vpanel"><div id="vmap"></div><div class="vchip" id="vchip">Velocity</div><div id="aoi"><details id="aoiFold" class="fold"><summary><h3>Velocity finds</h3><span class="sum" id="aoiSum">scanning…</span></summary><div id="aoiList" class="empty">Scanning velocity…</div></details></div></div>
+    <div id="vpanel"><div id="vmap"></div><div class="vchip" id="vchip">Velocity</div><div id="aoi"><div class="vbeta">Beta · radar here runs about 5–10 min behind live. Don't use it for close-range intercepts.</div><details id="aoiFold" class="fold"><summary><h3>Velocity finds</h3><span class="sum" id="aoiSum">scanning…</span></summary><div id="aoiList" class="empty">Scanning velocity…</div></details></div></div>
   </div>
   <aside>
     <section id="home" class="home-only">
@@ -1144,7 +1146,8 @@ function showV(){
   const t = vTimes[vIdx], last = vTimes[vTimes.length - 1], ago = t && last ? Math.round((last - t) / 60000) : 0;
   const lk = lockedSite(), c = vmap.getCenter(), far = lk && kmBetween([c.lat, c.lng], [lk.lat, lk.lon]) > 230;
   if(far){ $("vchip").innerHTML = `K${lk.id} is locked and too far from this view · <button type="button" class="vauto">Switch to Auto</button>`; $("vchip").querySelector(".vauto").addEventListener("click", () => setRadar(null)); return; }
-  $("vchip").innerHTML = vSite ? `K${vSite}${lk ? " (locked)" : ""} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
+  const age = last ? Math.round((Date.now() - last) / 60e3) : null; // how far the newest picture is behind live
+  $("vchip").innerHTML = vSite ? `K${vSite}${lk ? " (locked)" : ""} ${vOg ? "velocity (super-res)" : "storm-relative velocity"} · ${t ? t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "--"}${ago ? ` · -${ago} min` : ""}${age != null ? ` <b class="${age > 8 ? "vold" : ""}">(newest ${age} min old)</b>` : ""}<i title="Green toward the radar, red away"></i>` : "Velocity: move the map over a radar";
 }
 async function updateVel(force){
   if(view !== "pro") return; // velocity panel is Advanced-only
@@ -1171,7 +1174,7 @@ async function updateVel(force){
   // Something to look at right away: IEM's newest velocity picture (pre-made tiles, fast) while NOAA's super-res is drawn on demand.
   if(site.id !== vSite && srv.length && vWant === site.id){ if(vPh) vmap.removeLayer(vPh);
     vPh = L.tileLayer(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::${site.id}-N0S-${srv[srv.length - 1].replace(/[-:TZ]/g, "").slice(0, 12)}/{z}/{x}/{y}.png`, {tileSize: HD ? 128 : 256, zoomOffset: HD ? 1 : 0, maxNativeZoom: HD ? 10 : 11, maxZoom: 16, keepBuffer: 0, opacity: 0.92}).addTo(vmap);
-    vLayers.forEach(l => l.setOpacity(0)); $("vchip").innerHTML = `K${site.id} velocity · ${new Date(srv[srv.length - 1]).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} · sharper picture loading…`; }
+    vLayers.forEach(l => l.setOpacity(0)); { const ts = Date.parse(srv[srv.length - 1]), old = Math.round((Date.now() - ts) / 60e3); $("vchip").innerHTML = `K${site.id} storm-relative velocity · lower detail · ${new Date(ts).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})} <b class="${old > 8 ? "vold" : ""}">(${old} min old)</b> · super-res loading…`; } }
   // The rotation scan waits until the picture is up (or 6 s), so its ~25 tile downloads don't hold up what you're looking at.
   let scanned = false; const scanSoon = () => { if(scanned) return; scanned = true; startScan(); };
   if(vPh) vPh.once("load", () => setTimeout(scanSoon, 300)); setTimeout(scanSoon, 6000);
@@ -1282,6 +1285,7 @@ async function scanVelocity(site, ts){
   renderFlags();
 }
 setInterval(() => updateVel(true), 2*60*1000);
+setInterval(() => { if(view === "pro" && vSite && !vPh) showV(); }, 30e3); // the "(N min old)" label keeps counting
 
 // ---------- couplet snapshots, RadarScope-style: reflectivity and velocity side by side, the couplet circled ----------
 // NOAA's super-res radar for a 20 x 20 mile box around the couplet, warning outlines, nearby towns, a 5 mi scale.
