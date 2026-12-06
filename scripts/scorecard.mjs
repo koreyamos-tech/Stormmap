@@ -112,12 +112,15 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
 
   // Summary for the app (the grid stays in the file for re-checks but the page only needs the summary + recent days).
   const done = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).sort((a, b) => a[0] < b[0] ? 1 : -1);
+  // Track-record yardstick: a pick is on target when the nearest tornado (or severe report) was within 50 mi, the same radius the
+  // daily grade uses ("close enough to drive to the storm"). The 25 mi counts in hit.tor/hit.sev stay for the learning grid.
+  const on50 = (h, k) => { const mi = h?.[k === "tor" ? "nearTorMi" : "nearSevMi"]; return mi != null && mi <= 50; };
   const tally = (pick, base) => {
     const rows = done.map(([, d]) => d.d1).filter(s => s && pick(s));
     const n = rows.length; if (!n) return null;
-    const hits = k => rows.filter(s => pick(s).hit[k] > 0).length;
-    const avg = k => rows.reduce((t, s) => t + (s.baseline ? s.baseline[k] : 0), 0) / n;
-    return { n, tor: +(hits("tor") / n).toFixed(3), sev: +(hits("sev") / n).toFixed(3), baseTor: +avg("tor").toFixed(3), baseSev: +avg("sev").toFixed(3) };
+    const hits = k => rows.filter(s => on50(pick(s).hit, k)).length;
+    const avg = k => rows.reduce((t, s) => t + (s.baseline ? s.baseline[k] ?? 0 : 0), 0) / n;
+    return { n, mi: 50, tor: +(hits("tor") / n).toFixed(3), sev: +(hits("sev") / n).toFixed(3), baseTor: +avg("tor50").toFixed(3), baseSev: +avg("sev50").toFixed(3) };
   };
   // Running record on tornado days: how often the morning #1, and any of the top 5, had a tornado within 50 mi, next to how often
   // a random spot in the same risk area did (the expected count if the picks had no skill).
@@ -130,10 +133,10 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     d1top: tally(s => s.top[0]), d1top5: (() => { // any of the morning top 5
       const rows = done.map(([, d]) => d.d1).filter(s => s && s.top.length && s.top[0].hit); const n = rows.length; if (!n) return null;
       const five = s => s.top.slice(0, 5);
-      return { n, tor: +(rows.filter(s => five(s).some(p => p.hit?.tor)).length / n).toFixed(3), sev: +(rows.filter(s => five(s).some(p => p.hit?.sev)).length / n).toFixed(3) }; })(),
-    d1picks: (() => { // every graded pick on its own: share of the top-5 picks with a tornado within 25 mi
+      return { n, mi: 50, tor: +(rows.filter(s => five(s).some(p => on50(p.hit, "tor"))).length / n).toFixed(3), sev: +(rows.filter(s => five(s).some(p => on50(p.hit, "sev"))).length / n).toFixed(3) }; })(),
+    d1picks: (() => { // every graded pick on its own: share of the top-5 picks with a tornado within 50 mi
       const picks = done.map(([, d]) => d.d1).filter(s => s && s.top.length && s.top[0].hit).flatMap(s => s.top.slice(0, 5)); if (!picks.length) return null;
-      return { n: picks.length, tor: +(picks.filter(p => p.hit?.tor).length / picks.length).toFixed(3), sev: +(picks.filter(p => p.hit?.sev).length / picks.length).toFixed(3) }; })(),
+      return { n: picks.length, mi: 50, tor: +(picks.filter(p => on50(p.hit, "tor")).length / picks.length).toFixed(3), sev: +(picks.filter(p => on50(p.hit, "sev")).length / picks.length).toFixed(3) }; })(),
     d1real: tally(s => s.real1)
   };
   // Daily report card: one grade per finished day from targets, couplet honesty and tornadoes caught.

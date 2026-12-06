@@ -2660,29 +2660,35 @@ function showIcpt(html){ icpt.innerHTML = html; icpt.classList.add("show");
 
 // ---------- track record ----------
 // Saved by the background job (scripts/scorecard.mjs): picks are frozen around midday (and a day ahead for Tomorrow),
-// then checked against NWS storm reports within 25 mi once the day is over.
+// then checked against NWS storm reports once the day is over. Same tiers as the daily grade: a tornado within 50 mi is on target,
+// 75 mi close, 100 mi near (scripts/scorecard.mjs).
+const tierMi = mi => mi == null ? null : mi <= 50 ? "On target" : mi <= 75 ? "Close" : mi <= 100 ? "Near" : null;
 async function loadScore(){
   const sc = await getJSON(PRE_BASE + "data/scorecard.json?t=" + Date.now());
   const el = $("score"), S = sc.summary || {}, pct = x => Math.round(x * 100) + "%";
   const day = iso => new Date(iso + "T18:00:00Z").toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
-  const res = h => !h ? '<span class="r wait">waiting</span>' : h.tor ? `<span class="r tor">Tornado${h.tor > 1 ? ` ×${h.tor}` : ""}</span>` : h.sev ? `<span class="r sev">Severe ×${h.sev}</span>` : `<span class="r miss">Miss${h.nearTorMi != null ? ` · tor ${h.nearTorMi} mi away` : ""}</span>`;
+  const res = h => { if(!h) return '<span class="r wait">waiting</span>'; const tier = tierMi(h.nearTorMi);
+    return tier ? `<span class="r ${tier === "On target" ? "tor" : "sev"}">${tier} · tor ${h.nearTorMi} mi</span>`
+      : h.nearSevMi != null && h.nearSevMi <= 50 ? `<span class="r sev">Severe · ${h.nearSevMi} mi</span>`
+      : `<span class="r miss">Miss${h.nearTorMi != null ? ` · tor ${h.nearTorMi} mi away` : ""}</span>`; };
+  const t50 = p => p.hit?.nearTorMi != null && p.hit.nearTorMi <= 50, s50 = p => p.hit?.nearSevMi != null && p.hit.nearSevMi <= 50;
   let html = "";
   const R = S.record; // tornado days: #1 / top 5 within 50 mi, next to what random spots in the same risk area would have done
   if(R && R.days) html += `<div class="sc-rec"><b>Tornado days so far: ${R.days}.</b> Our #1 pick had a tornado within 50 mi on <b>${R.top1} of ${R.days}</b>, and one of the top 5 on <b>${R.top5} of ${R.days}</b>.${R.withChance ? ` A random spot in the same risk areas would have expected about <b>${R.chance} of ${R.withChance}</b>.` : ""}</div>`;
   const t = S.d1top;
   if(t){
     html += `<div class="sc-tiles">
-      <div><b>${pct(t.tor)}</b><span>of days our #1 had a tornado within 25 mi. A random spot in the same SPC risk: ${pct(t.baseTor)}</span></div>
-      <div><b>${pct(t.sev)}</b><span>had any severe report within 25 mi. Random spot: ${pct(t.baseSev)}</span></div>
-      ${S.d1top5 ? `<div><b>${pct(S.d1top5.tor)}</b><span>of days at least one of our morning top 5 got a tornado</span></div>` : ""}
-      ${S.d1picks ? `<div><b>${pct(S.d1picks.tor)}</b><span>of all ${S.d1picks.n} graded picks had a tornado within 25 mi</span></div>` : ""}
+      <div><b>${pct(t.tor)}</b><span>of days our #1 had a tornado within 50 mi. A random spot in the same SPC risk: ${pct(t.baseTor)}</span></div>
+      <div><b>${pct(t.sev)}</b><span>had any severe report within 50 mi. Random spot: ${pct(t.baseSev)}</span></div>
+      ${S.d1top5 ? `<div><b>${pct(S.d1top5.tor)}</b><span>of days at least one of our morning top 5 had a tornado within 50 mi</span></div>` : ""}
+      ${S.d1picks ? `<div><b>${pct(S.d1picks.tor)}</b><span>of all ${S.d1picks.n} graded picks had a tornado within 50 mi</span></div>` : ""}
     </div><p>${t.n} day${t.n === 1 ? "" : "s"} checked since ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each morning the board's top 5 are frozen from SPC's 7 AM outlook, before storms fire, then checked against NWS storm reports.</p>`;
   } else {
-    html += `<p>Tracking started ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each morning the board's top 5 targets are frozen from SPC's 7 AM outlook, then checked the next morning against NWS storm reports within 25 mi. First results land the morning after the first frozen day.</p>`;
+    html += `<p>Tracking started ${new Date(sc.started).toLocaleDateString([], {month:"short", day:"numeric"})}. Each morning the board's top 5 targets are frozen from SPC's 7 AM outlook, then checked the next morning against NWS storm reports within 50 mi. First results land the morning after the first frozen day.</p>`;
   }
   for(const r of sc.recent || []){
     const p1 = r.d1?.top?.[0], five = (r.d1?.top || []).slice(0, 5);
-    const fiveTxt = five.length && five[0].hit ? `<br><small>Top 5: ${five.filter(p => p.hit?.tor).length} of ${five.length} near a tornado, ${five.filter(p => p.hit?.sev).length} near severe weather</small>` : five.length > 1 ? `<br><small>Top 5 frozen: ${five.map(p => esc(p.place.replace(/^\d+ mi [NSEW]+ of /, ""))).join(", ")}</small>` : "";
+    const fiveTxt = five.length && five[0].hit ? `<br><small>Top 5: ${five.filter(t50).length} of ${five.length} within 50 mi of a tornado, ${five.filter(s50).length} of severe weather</small>` : five.length > 1 ? `<br><small>Top 5 frozen: ${five.map(p => esc(p.place.replace(/^\d+ mi [NSEW]+ of /, ""))).join(", ")}</small>` : "";
     if(p1) html += `<div class="sc-row"><span class="d">${day(r.date)}</span><span class="p">#1 ${esc(p1.place)}${fiveTxt}</span>${res(p1.hit)}</div>`;
   }
   el.className = ""; el.innerHTML = html;
@@ -2771,7 +2777,7 @@ async function loadYday(){
   el.className = ""; el.innerHTML = `<div class="yh">${gs.map(([k, g2]) => `<span class="yg" title="${k} grade" style="background:${GC[g2] || GC["–"]}22;color:${GC[g2] || GC["–"]}">${esc(g2)}<i>${k}</i></span>`).join("")}<div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${gs.filter(x => x[2] != null).map(([k, , sc2]) => ` · ${k} ${sc2}/100`).join("")}${r.final ? "" : " · late reports still being added"}</div></div></div>
     <p class="ys">${esc(r.summary)}</p>
     ${r.card?.parts?.length ? `<h4>Where the points went</h4><div>${r.card.parts.map(p => `<span class="ptc ${p.pts > 0 ? "up" : p.pts < 0 ? "dn" : ""}">${esc(p.name)} ${p.pts > 0 ? "+" : p.pts < 0 ? "−" : ""}${Math.abs(p.pts)}<i>/${p.max}</i></span>`).join("")}</div>${(r.card.lines || []).map(l => `<div class="yr" style="font-size:13px">${esc(l)}</div>`).join("")}` : ""}
-    ${tgt ? `<h4>Morning targets vs. what happened</h4>${tgt}${r.baseline ? `<div class="yr status">For comparison, a random spot in the same risk area had a ${Math.round(r.baseline.tor * 100)}% chance of a tornado within 25 mi and a ${Math.round(r.baseline.sev * 100)}% chance of any severe report.</div>` : ""}` : ""}
+    ${tgt ? `<h4>Morning targets vs. what happened</h4>${tgt}${r.baseline ? `<div class="yr status">For comparison, a random spot in the same risk area had a ${Math.round((r.baseline.tor50 ?? r.baseline.tor) * 100)}% chance of a tornado within ${r.baseline.tor50 != null ? 50 : 25} mi and a ${Math.round((r.baseline.sev50 ?? r.baseline.sev) * 100)}% chance of any severe report.</div>` : ""}` : ""}
     ${flg ? `<h4>Storms we flagged vs. what happened</h4>${flg}` : ""}
     ${tor ? `<h4>Tornadoes that were reported</h4>${tor}` : ""}
     ${r.timers?.graded ? `<h4>Storm timers</h4><div class="yr">Arrival times landed within 10 minutes <b>${r.timers.within10} of ${r.timers.graded}</b> times${r.timers.noshow ? `; ${r.timers.noshow} storm${r.timers.noshow === 1 ? "" : "s"} never arrived` : ""}.</div>` : ""}
