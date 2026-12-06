@@ -33,7 +33,8 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 #vpanel{flex:2 1 0;min-height:0;position:relative;border-top:2px solid #2a3550;display:flex}
 #vmap{flex:1;min-width:0;background:#0a0e14}
 .vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Barlow,sans-serif;pointer-events:none}
-.vchip b{font-weight:600}.vchip b.vlive{color:#0b1222;background:#5fd3c9;border-radius:5px;padding:0 5px;margin-right:2px;font-weight:800}.l3img{image-rendering:pixelated}.vchip b.vold{color:#ff8a1f}
+.vchip b{font-weight:600}.vchip b.vlive{color:#0b1222;background:#5fd3c9;border-radius:5px;padding:0 5px;margin-right:2px;font-weight:800}.l3img{image-rendering:pixelated}
+.focusRing{position:relative;width:44px;height:44px}.focusRing i{position:absolute;inset:0;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #0b1222,0 0 14px #fff;animation:fpulse 1.4s ease-out infinite}.focusRing span{position:absolute;top:46px;left:50%;transform:translateX(-50%);white-space:nowrap;font:700 12px Barlow,sans-serif;color:#0b1222;background:#fff;border-radius:6px;padding:1px 6px}@keyframes fpulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.4);opacity:.25}}.vchip b.vold{color:#ff8a1f}
 .vbeta{margin:8px 12px 2px;font:600 12px/1.35 Barlow,sans-serif;color:#ffb36b;background:#ff8a1f14;border:1px solid #ff8a1f44;border-radius:8px;padding:5px 9px}
 .vchip .vauto{margin-left:6px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font:inherit;font-weight:700;pointer-events:auto;cursor:pointer}
 .vchip i{display:inline-block;width:70px;height:7px;border-radius:4px;margin-left:8px;vertical-align:1px;background:linear-gradient(90deg,#02fc02,#06c501,#068f03,#7c977b,#987777,#a20000,#d80000,#fe0000)}
@@ -1427,7 +1428,7 @@ function renderFlags(){
     <small>K${esc(c.site)} · ${esc(c.when)}${c.warn === "TO" ? " · inside a tornado warning" : c.warn === "SV" ? " · inside a severe t-storm warning" : " · no warning covers it"}</small><p>${esc(c.why)}${c.kind === "sc" ? "" : c.graded ? " This one is over 50%, so it will be graded." : " Shown for its potential. It is under 50%, so it won't be graded."}</p>
     <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="share">Share</button></div></div></div>`).join("");
   el.querySelectorAll(".cflag").forEach(card => { const c = pick[+card.dataset.i]; if($("cpFold").open) fillSnap(card.querySelector(".snapw"), c);
-    card.querySelector('[data-a="map"]').addEventListener("click", () => { vStick = Date.now(); map.setView([c.lat, c.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+    card.querySelector('[data-a="map"]').addEventListener("click", () => goTo([c.lat, c.lon], "rotation"));
     card.querySelector('[data-a="share"]').addEventListener("click", () => coupletSnap(c).then(u => shareSnap(u, c.kind === "sc" ? `${c.title} near ${c.place} (K${c.site}, ${c.when})` : `${c.title}: ~${c.pct}% tornado chance near ${c.place} (K${c.site}, ${c.when})`)).catch(() => {})); });
 }
 // ---------- county / parish and state outlines ----------
@@ -1695,6 +1696,17 @@ async function loadWatches(){
   setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
 let warnReady = false, lastCouplets = null, warnSig = null;
+// "Show on map": center both maps on the storm and mark the same spot on each with a pulsing ring (and a short label), so it's
+// obvious which storm you picked on the radar and on the velocity map. The marks stay 2 minutes, or until the next jump.
+let focusMarks = [], focusT = 0;
+function goTo(ll, label = ""){
+  vStick = Date.now(); map.setView(ll, Math.max(map.getZoom(), 9));
+  focusMarks.forEach(m => m.remove()); clearTimeout(focusT);
+  const icon = () => L.divIcon({className: "", iconSize: [44, 44], iconAnchor: [22, 22], html: `<div class="focusRing"><i></i>${label ? `<span>${esc(label)}</span>` : ""}</div>`});
+  focusMarks = [L.marker(ll, {icon: icon(), interactive: false, zIndexOffset: 2000}).addTo(map), L.marker(ll, {icon: icon(), interactive: false, zIndexOffset: 2000}).addTo(vmap)];
+  focusT = setTimeout(() => { focusMarks.forEach(m => m.remove()); focusMarks = []; }, 120e3);
+  $("map").scrollIntoView({behavior: "smooth", block: "start"});
+}
 // Confirmed tornadoes, then tornado warnings. Advanced: always, nationwide. Basic: only when the user's current location or home
 // is inside a tornado warning, listed nearest first. "Confirmed" = a warning the NWS tagged OBSERVED (or a tornado emergency),
 // a warning with a confirmed tornado report inside it in the last hour, or a confirmed report in the last hour outside any warning.
@@ -1761,7 +1773,7 @@ function torList0(){
   if(warn.length) html += `<div class="tl warn"><h3>Tornado warnings · ${warn.length}${view === "pro" && warn.length > 1 ? " · biggest potential first" : ""}</h3>${list(warn, 1000)}</div>`;
   el.innerHTML = html;
   el.querySelectorAll("button[data-ll]").forEach(b => b.addEventListener("click", () => { const ll = b.dataset.ll.split(",").map(Number);
-    if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } vStick = Date.now(); map.setView(ll, Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); }));
+    if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } goTo(ll, "warning"); }));
 }
 // Tornado within 50 miles: a tornado warning polygon or a tornado report. Shown at the top of every page.
 function torBar(){
@@ -1782,7 +1794,7 @@ function torBar(){
     : `${h.src.confirmed ? `Confirmed by ${h.src.label.toLowerCase()}` : "Public report, not yet confirmed"} at ${hm(h.when)}, ${esc(h.where)}. Know where you'd shelter and be ready to move.`;
   const more = w + r > 1 ? ` <small style="color:var(--mute)">${[w ? `${w} tornado warning${w > 1 ? "s" : ""}` : "", r ? `${r} tornado report${r > 1 ? "s" : ""}` : ""].filter(Boolean).join(" and ")} within 50 miles.</small>` : "";
   el.classList.add("on"); el.innerHTML = `<b class="h">${head}</b>${body}${more}<div class="row"><button type="button" data-a="map">Show on map</button>${view !== "home" ? `<button type="button" data-a="home">What should I do?</button>` : ""}</div>`;
-  el.querySelector('[data-a="map"]').addEventListener("click", () => { if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } vStick = Date.now(); map.setView(h.ll, Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+  el.querySelector('[data-a="map"]').addEventListener("click", () => { if(view === "home" && PHONEW.matches){ document.body.classList.add("mapfull"); setMapMode(); } goTo(h.ll, h.kind === "warn" ? "warning" : "tornado"); });
   el.querySelector('[data-a="home"]')?.addEventListener("click", () => setView("home"));
 }
 // Heavy background lookups (terrain, storm history) wait until the first velocity scan is done, so the scan gets the connection first.
@@ -2411,7 +2423,7 @@ function renderSupercells(){
     if(!list.length){ el.innerHTML = cellsReady ? "No supercells on radar right now." : "Loading…"; return; }
     el.innerHTML = `<p class="scHow">${how}</p>` + list.slice(0, 12).map((o, i) => `<div class="item scItem" data-i="${i}">${item(o, i)}</div>`).join("") + (list.length > 12 ? `<div class="item status">+${list.length - 12} more on the map</div>` : "");
     el.querySelectorAll(".scItem").forEach(it => { const s = list[+it.dataset.i].s, key = s.nexrad + s.storm_id, box = it.querySelector(".psRes");
-      it.querySelector('[data-a="map"]').addEventListener("click", () => { vStick = Date.now(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); });
+      it.querySelector('[data-a="map"]').addEventListener("click", () => goTo([s.lat, s.lon], "supercell"));
       it.querySelector('[data-a="icpt"]').addEventListener("click", () => { $("map").scrollIntoView({behavior: "smooth", block: "start"}); planIntercept(s); });
       it.querySelector('[data-a="spot"]')?.addEventListener("click", async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "Looking…"; box.hidden = false; box.textContent = "Checking the ground and roads ahead of this storm…";
         try { const p = await photoSpot(s); psCache.set(key, p); box.innerHTML = psHTML(p); } catch { box.textContent = "Couldn't find a spot right now (the land-cover or road service didn't answer). Try again in a minute."; }
@@ -2535,7 +2547,7 @@ function renderWild(cands){
   const pop = `<b>Wildcard: ${esc(p.place)}</b><br>${esc(p.county || "")}<br>Photo score ${(p.photo?.score ?? 0).toFixed(1)} · chase ${p.chase.toFixed(1)} · peak ${esc(fmtHour(p.time))}${W.ss ? ` · sunset ${esc(new Date(W.ss).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}
     <br><small><b>Why it could hit:</b> ${esc(W.why.slice(0, 4).join("; "))}.<br><b>The gamble:</b> ${esc(W.risk.slice(0, 3).join("; "))}.<br><b>My thinking:</b> ${esc(think)}</small>`;
   const mk = L.marker([p.lat, p.lon], {icon: L.divIcon({className: "", html: '<div class="pin" style="background:#c9a0ff;color:#0b1020;box-shadow:0 0 0 2px #c9a0ff">?</div>', iconSize: [28, 28], iconAnchor: [14, 14]}), zIndexOffset: 1200}).bindPopup(pop, {maxWidth: 290, autoClose: false, closeOnClick: false}).addTo(wildLyr);
-  el.querySelector('[data-a="wmap"]').addEventListener("click", () => { vStick = Date.now(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 9)); $("map").scrollIntoView({behavior: "smooth", block: "start"}); setTimeout(() => mk.openPopup(), 350); });
+  el.querySelector('[data-a="wmap"]').addEventListener("click", () => { goTo([p.lat, p.lon]); setTimeout(() => mk.openPopup(), 350); });
 }
 function getLoc(){ return new Promise((res, rej) => { if(userLoc) return res(userLoc); if(!navigator.geolocation) return rej(new Error("no location"));
   navigator.geolocation.getCurrentPosition(p => { userLoc = [p.coords.latitude, p.coords.longitude];
