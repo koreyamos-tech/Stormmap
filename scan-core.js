@@ -124,7 +124,7 @@
     const gapFrom = i => { for (let j = i; j <= MAX; j++) { let q = true; for (let g = 0; g < GAP; g++) if (!(prof[j + g] < END)) { q = false; break; } if (q) return j; } return null; };
     const seg = (a, b) => { let mx = 0, at = a; for (let j = a; j < Math.max(b, a + 1); j++) if (prof[j] > mx) { mx = prof[j]; at = j; } return { maxDbz: mx, core: pt(at), coreAt: now + ms(at) }; }; // coreAt: when the heaviest part reaches the spot
     const startFrom = i => { for (let j = i; j < MAX; j++) if (prof[j] >= STORM && prof[j + 1] >= STORM) return j; return -1; };
-    const res = { kmh, from: (Math.atan2(-ue, -un) * 180 / Math.PI + 360) % 360, horizon: ms(MAX), over: null, next: null, clear: null };
+    const res = { kmh, from: (Math.atan2(-ue, -un) * 180 / Math.PI + 360) % 360, horizon: ms(MAX), over: null, next: null, clear: null, nowDbz: Math.max(prof[0], prof[1]) }; // nowDbz: what's over the spot right now
     let i = 0, last = null;
     if (Math.max(prof[0], prof[1]) >= STORM) { const e = gapFrom(0), end = e == null ? MAX : e; res.over = { leave: now + ms(end), open: e == null, ...seg(0, end) }; i = end; last = { end, open: e == null }; }
     const st = startFrom(i);
