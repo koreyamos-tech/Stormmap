@@ -1854,8 +1854,21 @@ function torBar(){
 }
 // Heavy background lookups (terrain, storm history) wait until the first velocity scan is done, so the scan gets the connection first.
 let velGateDone; const velGate = new Promise(r => { velGateDone = r; setTimeout(r, 12000); });
+// Backup for warnings when IEM is down: the NWS's own active-alerts feed, reshaped to look like IEM's storm-based warnings.
+async function nwsWarnings(){
+  const gj = await getJSONt("https://api.weather.gov/alerts/active?event=Tornado%20Warning,Severe%20Thunderstorm%20Warning", 20000);
+  const tag = (a, k) => String(((a.parameters || {})[k] || [])[0] || "").toUpperCase();
+  return {type: "FeatureCollection", nws: true, features: (gj.features || []).filter(f => f.geometry).map(f => { const a = f.properties || {};
+    const m = /\.([A-Z]{3})\.([A-Z]{4})\.(TO|SV)\.W\.(\d{4})\./.exec(String(((a.parameters || {}).VTEC || [])[0] || "")), to = a.event === "Tornado Warning";
+    const dmg = tag(a, to ? "tornadoDamageThreat" : "thunderstormDamageThreat");
+    return {type: "Feature", geometry: f.geometry, properties: {phenomena: to ? "TO" : "SV", significance: "W", status: m ? m[1] : "NEW", wfo: m ? m[2].slice(1) : String(a.senderName || "").replace(/^NWS /, ""),
+      eventid: m ? +m[4] : null, ps: a.event, issue: a.sent || a.effective, expire: a.expires, polygon_end: a.ends || a.expires,
+      tornadotag: tag(a, "tornadoDetection") || null, damagetag: dmg || null, is_pds: dmg === "CONSIDERABLE", is_emergency: dmg === "CATASTROPHIC" || /TORNADO EMERGENCY/i.test(a.description || "")}}; })};
+}
+let warnSrc = "iem";
 async function loadWarnings(){
-  const gj = await getJSON(SRC.sbw); warnReady = true; setTimeout(torBar, 0);
+  let gj; try { gj = await getJSONt(SRC.sbw, 8000); warnSrc = "iem"; } catch(e){ gj = await nwsWarnings(); warnSrc = "nws"; } // IEM slow or down: the NWS feed
+  warnReady = true; setTimeout(torBar, 0);
   const now = new Date();
   const feats = gj.features.filter(f => { const p = f.properties;
     return ["TO","SV"].includes(p.phenomena) && p.significance === "W" && !["CAN","EXP"].includes(p.status) && new Date(p.polygon_end || p.expire) > now; });
@@ -1876,8 +1889,23 @@ const lsrMag = p => !p.magf ? "" : p.typetext === "HAIL" ? ` ${p.magf}"` : /GST/
 const lsrCity = p => { const m = String(p.city || "").match(/^(\d+(?:\.\d+)?) ([NSEW]{1,3}) (.+)$/); return (m ? `${m[1]} mi ${m[2]} of ${m[3]}` : p.city || "") + (p.state ? `, ${p.state}` : ""); };
 const trunc = (t, n) => { t = String(t || "").trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t; };
 let lsrConf = (() => { try { return localStorage.getItem("tb-lsr-conf") === "1"; } catch { return false; } })();
+// Backup for storm reports when IEM is down: SPC's preliminary reports for the storm day (tornado, wind, hail), last 6 hours.
+async function spcReports(){
+  const r = await fetch("https://www.spc.noaa.gov/climo/reports/today.csv?t=" + Date.now(), {signal: AbortSignal.timeout(20000)}); if(!r.ok) throw new Error("spc.noaa.gov returned " + r.status);
+  const now = Date.now(), d0 = new Date(now - 12 * 3600e3), day = Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), d0.getUTCDate()); // the storm day starts 12Z
+  const split = line => { const out = []; let cur = "", q = false; for(const ch of line){ if(ch === '"'){ q = !q; continue; } if(ch === "," && !q){ out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
+  const feats = []; let kind = null;
+  for(const line of (await r.text()).split(/\r?\n/)){ if(!line.trim()) continue;
+    if(/^Time,/.test(line)){ kind = /F_Scale/i.test(line) ? "TORNADO" : /Speed/i.test(line) ? "WIND" : /Size/i.test(line) ? "HAIL" : null; continue; }
+    const c = split(line); if(!kind || c.length < 8) continue; const hh = +c[0].slice(0, 2), mm = +c[0].slice(2, 4); if(isNaN(hh)) continue;
+    const valid = day + ((hh < 12 ? 24 : 0) + hh) * 3600e3 + mm * 60e3; if(valid > now + 10 * 60e3 || now - valid > 6 * 3600e3) continue;
+    const lat = +c[5], lon = +c[6]; if(!isFinite(lat) || !isFinite(lon)) continue;
+    const mag = kind === "HAIL" ? +c[1] / 100 : kind === "WIND" ? (+c[1] || 0) : 0, typetext = kind === "TORNADO" ? "TORNADO" : kind === "HAIL" ? "HAIL" : mag ? "TSTM WND GST" : "TSTM WND DMG";
+    feats.push({type: "Feature", geometry: {type: "Point", coordinates: [lon, lat]}, properties: {typetext, magf: mag || null, unit: kind === "WIND" ? "MPH" : "INCH", city: c[2], county: c[3], state: c[4], lat, lon, valid: new Date(valid).toISOString(), source: "", remark: String(c[7] || "").replace(/\s*\([A-Z]{3}\)\s*$/, "")}}); }
+  return {type: "FeatureCollection", spc: true, features: feats};
+}
 async function loadLSR(){
-  const gj = await getJSON(SRC.lsr);
+  let gj; try { gj = await getJSONt(SRC.lsr, 8000); } catch(e){ gj = await spcReports(); } // IEM slow or down: SPC's list
   lsrFeed = gj.features.filter(f => LSR_TYPES[f.properties.typetext]); torBar();
   drawLSR();
 }
@@ -4027,7 +4055,7 @@ $("fbBtn").addEventListener("click", () => {
 
 // ---------- refresh loop ----------
 async function safe(fn, el){ try { return await fn(); } catch(e){ if(el){ $(el).className = "empty"; $(el).textContent = "Couldn't load: " + e.message; } console.error(e); } }
-async function fast(){ const n = await safe(loadWarnings); await safe(loadLSR, "lsrs"); return n; }
+async function fast(){ const [n] = await Promise.all([safe(loadWarnings), safe(loadLSR, "lsrs")]); return n; }
 async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "mds"); }
 let lastIssue = null;
 async function boot(){
@@ -4039,13 +4067,14 @@ async function boot(){
   refreshRadar();
   vSync(map, vmap, 7); updateVel(); updateHiRes();
   preReady.then(() => { if(preFresh() && !lastPicks.length) showPre(); });
-  const [o] = await Promise.all([safe(loadOutlook, "tStatus"), safe(loadWatches, "watches")]);
+  fast(); // safety first: warnings and storm reports start right away and never wait on anything else (IEM can be down)
+  safe(loadWatches, "watches");
+  const o = await safe(loadOutlook, "tStatus");
   if(o){ lastIssue = o.issued?.getTime(); setClock(o); }
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
   checkAlertServer();
-  // Safety first: warnings, reports and storm positions load right away.
-  fast(); safe(loadLearn, "learn"); safe(loadEvolve, "evolve"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
+  safe(loadLearn, "learn"); safe(loadEvolve, "evolve"); safe(loadCells, "scList").then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
   vSync(map, vmap, 7); updateVel();
 }
 boot();
@@ -4056,7 +4085,7 @@ let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => { if(document.hidden){ hiddenAt = Date.now(); return; }
   if(hiddenAt && Date.now() - hiddenAt > 90e3){ fast(); refreshRadar(); safe(loadCells).then(() => { if(view === "home") renderHome(); }); if(view === "pro") updateVel(true); if(view === "photo") loadSunset(); } });
 every(fast, 2*60*1000);
-every(async () => { await safe(loadCells); if(view === "home") renderHome(); }, 2*60*1000);
+every(async () => { await safe(loadCells, "scList"); if(view === "home") renderHome(); }, 2*60*1000);
 every(() => { refreshRadar(); if(curDay === 1) liveRadar(lastCands); }, 5*60*1000);
 every(slow, 10*60*1000);
 every(() => safe(loadScore, "score"), 30*60*1000);
