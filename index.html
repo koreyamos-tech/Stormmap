@@ -1622,7 +1622,7 @@ async function loadWatches(){
       <span class="status">Hail up to ${esc(p.max_hail_size)}" · gusts to ${esc(p.max_wind_gust_knots)} kt</span> · <a href="${esc(p.spcurl)}" target="_blank" rel="noopener">SPC</a></div>`; }).join("") : "No active watches.";
   setSum("watches", watches.length ? `${watches.length} active` : "none");
 }
-let warnReady = false, lastCouplets = null;
+let warnReady = false, lastCouplets = null, warnSig = null;
 // Confirmed tornadoes, then tornado warnings. Advanced: always, nationwide. Basic: only when the user's current location or home
 // is inside a tornado warning, listed nearest first. "Confirmed" = a warning the NWS tagged OBSERVED (or a tornado emergency),
 // a warning with a confirmed tornado report inside it in the last hour, or a confirmed report in the last hour outside any warning.
@@ -1721,6 +1721,8 @@ async function loadWarnings(){
   const feats = gj.features.filter(f => { const p = f.properties;
     return ["TO","SV"].includes(p.phenomena) && p.significance === "W" && !["CAN","EXP"].includes(p.status) && new Date(p.polygon_end || p.expire) > now; });
   lyr.warn.clearLayers().addData({type:"FeatureCollection", features:feats});
+  { const sig = feats.map(f => f.properties.wfo + f.properties.eventid + f.properties.phenomena + (f.properties.polygon_end || "")).sort().join("|"); // warnings changed: redraw Basic now
+    if(sig !== warnSig){ const first = warnSig === null; warnSig = sig; if(!first && view === "home") setTimeout(() => renderHome(), 0); } }
   vWarn.clearLayers().addData({type:"FeatureCollection", features: [...feats].sort((a, b) => (a.properties.phenomena === "TO") - (b.properties.phenomena === "TO"))}); // tornado outlines drawn last, on top
   lyr.warn.eachLayer(l => { const p = l.feature.properties;
     l.bindPopup(`<b>${esc(p.ps || (p.phenomena === "TO" ? "Tornado Warning" : "Severe Thunderstorm Warning"))}</b><br>${esc(p.wfo)} · until ${esc(fmtTime(new Date(p.polygon_end || p.expire)))}`); });
@@ -3321,6 +3323,13 @@ async function renderHomeV2(moved){
     wxAt(lat, lon).catch(() => null), aqAt(lat, lon).catch(() => null)]);
   if(seq !== homeSeq) return;
   const alertsFailed = alertsRaw == null, alerts = alertsRaw || [];
+  // Safety net: the warning polygons on the map (IEM's feed of NWS storm-based warnings) are checked too. The NWS point lookup
+  // can lag a newly issued warning or fail to load; if the spot is inside a tornado or severe thunderstorm polygon, it's warned.
+  lyr.warn.eachLayer(l => { const f = l.feature, p = f.properties; if(!["TO", "SV"].includes(p.phenomena)) return;
+    const end = p.polygon_end || p.expire; if(end && Date.parse(end) < Date.now()) return;
+    let inside = false; try { inside = inGeom(lon, lat, f.geometry); } catch {} if(!inside) return;
+    const ev = p.phenomena === "TO" ? "Tornado Warning" : "Severe Thunderstorm Warning";
+    if(!alerts.some(a => a.event === ev)) alerts.push({event: ev, ends: end, expires: end, headline: `${ev} issued by the National Weather Service (${p.wfo}) for your area`, fromPolygon: true}); });
   const scanP = stormScan(lat, lon).catch(() => ({error: "radar"}));
   const o1 = outlooks[1] || await getOutlook(1).catch(() => null);
   const dn = o => { if(!o) return 0; let v = 0; for(const f of o.cat.features) if(f.properties.DN > v && inGeom(lon, lat, f.geometry)) v = f.properties.DN; return v; };
