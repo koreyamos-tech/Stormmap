@@ -961,9 +961,9 @@ window.L3Core?.setRefColor(rcolor); // live radar uses the same colors
 const PAL = new Uint8ClampedArray(256*4);
 for(let i=0;i<256;i++) PAL.set(rcolor(i*0.5-32), i*4);
 let LUT = null;
-async function loadLUT(){ try { const buf = new Uint8Array(await (await fetch("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png", {headers:{Range:"bytes=0-4095"}})).arrayBuffer()); const m = ScanCore.paletteLUT(buf); if(m.size) LUT = m; } catch {} }
+async function loadLUT(){ try { const buf = new Uint8Array(await (await fetch("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png", {headers:{Range:"bytes=0-4095"}, signal: AbortSignal.timeout(10000)})).arrayBuffer()); const m = ScanCore.paletteLUT(buf); if(m.size) LUT = m; } catch {} }
 const lutReady = (async () => {
-  const buf = new Uint8Array(await (await fetch("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png", {headers:{Range:"bytes=0-4095"}})).arrayBuffer());
+  const buf = new Uint8Array(await (await fetch("https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.png", {headers:{Range:"bytes=0-4095"}, signal: AbortSignal.timeout(10000)})).arrayBuffer());
   const dv = new DataView(buf.buffer); let o = 8;
   while(o + 8 < buf.length){ const len = dv.getUint32(o), type = String.fromCharCode(...buf.slice(o+4, o+8));
     if(type === "PLTE"){ LUT = new Map(); for(let i=0;i<len/3;i++){ const k = (buf[o+8+i*3]<<16)|(buf[o+9+i*3]<<8)|buf[o+10+i*3]; if(!LUT.has(k)) LUT.set(k, i); } break; }
@@ -3471,17 +3471,24 @@ async function backupScan(lat, lon){
   const near = nexrad.map(n => [n, kmBetween([lat, lon], [n.lat, n.lon])]).filter(x => x[1] < 300).sort((a, b) => a[1] - b[1]).slice(0, 3);
   const got = (await Promise.all(near.map(async ([n]) => { try { const [b, s] = await Promise.all([l3Load(n.id, "N0B"), l3Load(n.id, "N0S", 20).catch(() => null)]); return b ? {n, b: b.prod, t: b.prod.time || b.t, sm: s?.prod?.stormMotion || null} : null; } catch { return null; } }))).filter(Boolean);
   if(!got.length) return {error: "radar"};
-  const sm = got.find(g => g.sm && g.sm.kt > 0)?.sm; if(!sm) return null;
+  const sm = got.find(g => g.sm && g.sm.kt > 0)?.sm, cells = cellsReady ? cellsFeed : sm ? [{lat, lon, drct: sm.dir, sknt: sm.kt}] : null; if(!cells) return null; // tracked storms when IEM has them, else the radar's own storm motion
   const D = Math.PI / 180, dbzAt = async (la, lo) => { let best = null, bd = 230;
     for(const g of got){ const d = kmBetween([la, lo], [g.b.lat, g.b.lon]); if(d < bd){ bd = d; best = g; } } if(!best) return null; // no radar covers this point: unknown
     const x = (lo - best.b.lon) * 111.32 * Math.cos((la + best.b.lat) / 2 * D), y = (la - best.b.lat) * 110.574, v = L3Core.at(best.b, (Math.atan2(x, y) / D + 360) % 360, Math.hypot(x, y));
     return v == null || v < 5 ? 0 : v; };
-  return ScanCore.scanLine({lat, lon, cells: [{lat, lon, drct: sm.dir, sknt: sm.kt}], dbzAt, now: Math.min(Math.max(...got.map(g => g.t)), Date.now())});
+  return ScanCore.scanLine({lat, lon, cells, dbzAt, now: Math.min(Math.max(...got.map(g => g.t)), Date.now())});
 }
 // The same engine (scan-core.js) runs the lock-screen countdown alerts and the timer grading, so all three agree.
+// IEM's radar mosaic first; if it's down, stuck or more than 12 minutes old, the same scan runs on backup radar (backupScan).
+// Nothing here can wait forever: each path gets 20 seconds, and no answer means "unknown", never "clear".
+let timersOnBackup = false;
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r({error: "radar"}), ms))]);
 async function stormScan(lat, lon){
   if(!ScanCore.inCoverage(lat, lon)) return {error: "coverage"};
-  if(cellsBackup) return backupScan(lat, lon);
+  if(!cellsBackup){ const r = await within(iemScan(lat, lon).catch(() => ({error: "radar"})), 20000); if(!r?.error){ timersOnBackup = false; return r; } }
+  const b = await within(backupScan(lat, lon).catch(() => ({error: "radar"})), 20000); timersOnBackup = !b?.error; return b;
+}
+async function iemScan(lat, lon){
   if(!canRadar) return {error: "radar"};          // this browser can't read radar tiles: unknown, never "clear"
   const rd = await readerNow(); if(!rd) return {error: "radar"};
   const at = await rd.at;
@@ -3712,7 +3719,7 @@ async function renderHomeV2(moved){
   const fKey = tw || eww ? (tw || eww).id || String(endOf(tw || eww)) : null; focusOn = !!fKey && focusOff !== fKey;
   const fBtn = !fKey ? "" : `<button type="button" class="focusBtn" data-f="${focusOn ? "off" : "on"}" data-k="${esc(fKey)}">${focusOn ? "Show the map and everything else" : "Back to the simple warning view"}</button>`;
   // When a storm is close but not headed over the spot, the timers have nothing to count down to: say why, in plain words.
-  const tNote = cellsBackup ? "Storm tracking is down right now, so these timers are running on backup radar (NOAA's own radar files)." : scan?.over || windAt || scan?.slow || !cellsReady || scanErr ? ""
+  const tNote = timersOnBackup ? "The usual radar feed is down or running behind, so these timers are running on backup radar (NOAA's own radar files)." : scan?.over || windAt || scan?.slow || !cellsReady || scanErr ? ""
     : passing?.clip ? `Storm tracking puts this storm's path within about ${Math.max(1, Math.round(passing.close * 0.621))} mile${Math.round(passing.close * 0.621) > 1 ? "s" : ""} of you, so it's counted as coming over you. These times come from its tracked motion and firm up as it gets closer.`
     : passing ? `The storm to your ${dirName(passing.brg)} should pass about ${Math.round(passing.close * 0.621)} miles away, not over you. "Closest pass" shows when it will be nearest, and "All clear" when it's past. If it turns toward you, the timers switch on their own.`
     : near && near.d < 40 ? `A strong storm is ${Math.round(near.d * 0.621)} miles to your ${dirName(near.brg)}, but it isn't heading over your spot, so there's nothing to count down. If that changes, the timers switch on their own.` : "";
