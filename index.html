@@ -847,7 +847,9 @@ function netBar(){ const el = $("netBar"); if(!el) return; const off = navigator
   el.classList.toggle("on", off); if(off) el.innerHTML = `<b>No signal since ${esc(new Date(netOkAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> Targets, the map and the last storm positions are saved copies. Warnings, radar and timers can't update until you're back in coverage: keep a weather radio on.`; }
 addEventListener("online", () => { netFails = 0; netBar(); }); addEventListener("offline", netBar); setInterval(netBar, 30e3);
 async function getJSONt(url, ms = 12000){ const r = await fetch(url, {signal: AbortSignal.timeout(ms)}); if(!r.ok) throw new Error(new URL(url).host + " returned " + r.status); return r.json(); }
-async function getJSON(url){ let r; try { r = await fetch(url, {cache:"no-store"}); } catch(e){ netFails++; netBar(); throw e; }
+// Every data request gives up after 30 s, so one stuck connection can't hold up the rest of the app (it just shows "couldn't load").
+async function getJSON(url){ let r; const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
+  try { r = await fetch(url, {cache:"no-store", signal: ac.signal}); } catch(e){ netFails++; netBar(); throw ac.signal.aborted ? new Error(new URL(url).host + " didn't answer") : e; } finally { clearTimeout(tm); }
   if(netFails || Date.now() - netOkAt > 20e3){ netOkAt = Date.now(); if(netFails){ netFails = 0; netBar(); } } if(!r.ok){ const e = new Error(new URL(url).host + " returned " + r.status); e.status = r.status; throw e; } return r.json(); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let userLoc = null;
@@ -2966,8 +2968,10 @@ function renderDaily(sc){
 }
 const setSum = (id, txt) => { const e = $("sum-" + id); if(e) e.textContent = txt; if(id === "yday" || id === "tscore" || id === "daily") updDone(); };
 // Beginner: one folded card holds the receipts and every grade, with the headline numbers on its cover.
-function updDone(){ const e = $("hmDoneSum"); if(!e) return; const g = (($("sum-yday")?.textContent || "").match(/grade ([A-F])/) || [])[1], d = ($("sum-yday")?.textContent || "").split(" · ")[0];
-  e.innerHTML = g ? `The latest storm day (${esc(d)}) was graded <b>${g}</b>. Every prediction is saved when it's made and checked against what really happened.` : "Every prediction is saved when it's made and checked against what really happened."; }
+function updDone(){ const e = $("hmDoneSum"); if(!e) return; const sy = $("sum-yday")?.textContent || "", d = sy.split(" · ")[0];
+  const c = (sy.match(/Chase ([A-F])/) || [])[1], sf = (sy.match(/Safety ([A-F])/) || [])[1], g1 = (sy.match(/grade ([A-F])/) || [])[1];
+  const g = c ? `<b>${c}</b> for chasing${sf ? ` and <b>${sf}</b> for safety` : ""}` : g1 ? `<b>${g1}</b>` : "";
+  e.innerHTML = g ? `The latest storm day (${esc(d)}) was graded ${g}. Every prediction is saved when it's made and checked against what really happened.` : "Every prediction is saved when it's made and checked against what really happened."; }
 try { if(localStorage.getItem("tb-done") === "1") $("hmDoneMore").open = true; } catch {}
 $("hmDoneMore").addEventListener("toggle", e => { try { localStorage.setItem("tb-done", e.target.open ? "1" : "0"); } catch {} });
 const pct = x => Math.round(x * 100) + "%";
@@ -4016,6 +4020,10 @@ async function fast(){ const n = await safe(loadWarnings); await safe(loadLSR, "
 async function slow(){ await safe(loadWatches, "watches"); await safe(loadMDs, "mds"); }
 let lastIssue = null;
 async function boot(){
+  // Track records and discussions wait a moment so they don't compete with warnings and radar, but nothing else holds them up:
+  // they're scheduled first, so a slow or stuck outlook request can never keep the grades and timers off the screen.
+  setTimeout(() => { safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); }, 2500);
+  setTimeout(() => { safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadYday, "yday"); }, 5000);
   setView(view);
   refreshRadar();
   vSync(map, vmap, 7); updateVel(); updateHiRes();
@@ -4025,10 +4033,8 @@ async function boot(){
   Promise.all([2,3].map(d => getOutlook(d).catch(() => null))).then(drawDays);
   rankTargets();
   checkAlertServer();
-  // Safety first: warnings, reports and storm positions load right away. Track records and discussions wait a moment so they don't compete.
+  // Safety first: warnings, reports and storm positions load right away.
   fast(); safe(loadLearn, "learn"); safe(loadEvolve, "evolve"); safe(loadCells).then(() => { if(view === "home") renderHome(); }); // redraw once storm cells are in
-  setTimeout(() => { safe(loadCouplets, "cscore"); safe(loadTimers, "tscore"); }, 2500);
-  setTimeout(() => { safe(loadMDs, "mds"); safe(loadScore, "score"); safe(loadYday, "yday"); }, 5000);
   vSync(map, vmap, 7); updateVel();
 }
 boot();
