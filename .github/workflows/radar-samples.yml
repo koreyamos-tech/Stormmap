@@ -1,0 +1,49 @@
+name: Radar samples
+
+# Hand-started. Downloads the newest NEXRAD Level III files for one radar from the public NOAA/Unidata archive on AWS and
+# saves them to the `samples` branch, to test the app's own Level III decoder against real data. Changes nothing else.
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Radar, three letters (e.g. SRX)"
+        required: true
+        default: "SRX"
+      products:
+        description: "Products, space separated"
+        required: true
+        default: "N0B N0G N0C N0U N0Q N0S"
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download the newest file of each product
+        env:
+          SITE: ${{ inputs.site }}
+          PRODUCTS: ${{ inputs.products }}
+        run: |
+          set -eu
+          case "$SITE" in (*[!A-Z]*|"") echo "bad site"; exit 1;; esac
+          mkdir -p out
+          for P in $PRODUCTS; do
+            case "$P" in (*[!A-Z0-9]*|"") echo "bad product $P"; continue;; esac
+            for H in 0 1 2 3; do
+              PFX="${SITE}_${P}_$(date -u -d "-$H hour" +%Y_%m_%d_%H)"
+              KEY=$(curl -fsS "https://unidata-nexrad-level3.s3.amazonaws.com/?list-type=2&prefix=$PFX" | grep -o '<Key>[^<]*' | sed 's/<Key>//' | tail -1 || true)
+              if [ -n "$KEY" ]; then curl -fsS -o "out/$KEY" "https://unidata-nexrad-level3.s3.amazonaws.com/$KEY" && echo "got $KEY ($(stat -c %s "out/$KEY") bytes)"; break; fi
+            done
+          done
+          ls -la out
+      - name: Save to the samples branch
+        run: |
+          set -eu
+          cd out
+          git init -q -b samples
+          git config user.name "stormmap-bot"; git config user.email "stormmap-bot@users.noreply.github.com"
+          git add -A; git commit -qm "Level III samples for ${{ inputs.site }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" samples
