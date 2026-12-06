@@ -1268,7 +1268,8 @@ async function updateVel(force){
   vWant = site.id;
   const l3P = l3Load(site.id, "N0G").catch(() => null);
   if(site.id !== vSite) $("vchip").innerHTML = `Loading K${site.id} velocity…`; // say right away which radar is coming, instead of leaving the old one up
-  const startScan = () => { if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
+  const startScan = async () => { if(!srv.length) srv = (await srvP) || []; if(vWant !== site.id){ velGateDone(); return; } // a slow IEM list still gets scanned
+    if(srv.length) scanVelocity(site, srv[srv.length - 1]).catch(e => { console.error("velocity scan", e); $("aoiList").textContent = "Couldn't scan velocity right now."; }).finally(() => velGateDone()); else { velGateDone(); aoiKey = ""; aoiItems = []; $("aoiSum").textContent = `no recent K${site.id} scan`; $("aoiList").className = "empty"; $("aoiList").textContent = `K${site.id} hasn't sent storm-relative velocity in the last hour (the radar may be down or in clear-air mode). Move the map to another radar.`; } };
   const ogP = ogTimes(ogSite, "sr_bvel").catch(() => []);
   // IEM's scan list (for the quick stand-in picture and the rotation scan) gets 2 seconds here; it never holds up live velocity.
   // If it answers later, the rotation scan still uses it.
