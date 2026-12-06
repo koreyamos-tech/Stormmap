@@ -1,0 +1,22 @@
+{
+ "2026-12-05": [
+  {
+   "url": "https://www.fox4news.com/video/fmc-9lud0es3w8owfxoo",
+   "kind": "link",
+   "credit": "Chad Casey (@WxFanaticCC)",
+   "source": "FOX 4 News",
+   "lat": 34.1,
+   "lon": -98.6,
+   "note": "Storm chaser video of the large tornado just west of Burkburnett, TX"
+  },
+  {
+   "url": "https://www.theadanews.com/news/probable-tornado-hits-west-and-northwest-of-ada/article_5d049865-14a4-41d7-bdb6-a44cc2169229.html",
+   "kind": "link",
+   "credit": "Richard R. Barron | The Ada News",
+   "source": "The Ada News",
+   "lat": 34.79,
+   "lon": -96.71,
+   "note": "Photo of home damage west and northwest of Ada, OK after Saturday night's storm"
+  }
+ ]
+}
