@@ -1069,12 +1069,25 @@ const nexradReady = getJSON("https://mesonet.agron.iastate.edu/geojson/network.p
 let lockSite = (() => { try { return localStorage.getItem("tb-radar") || null; } catch { return null; } })();
 const lockedSite = () => view === "pro" && lockSite && nexrad ? nexrad.find(n => n.id === lockSite) || null : null;
 function dropHi(){ hiLayers.forEach(l => radar.removeLayer(l)); hiLayers = []; hiTimes = []; }
+// Radars go down (maintenance, outages): KSGF sent nothing all day on Dec 6 while the app kept showing its empty picture.
+// A radar counts as down when NOAA answers and its newest scan is over 20 min old; then the next nearest radar is used.
+// A slow or failed answer isn't held against a radar (unknown is not down). Down radars are remembered for 10 minutes.
+const radarDown = new Map();
+async function liveSite(lat, lng, maxKm){
+  const near = nexrad.map(n => ({n, d: kmBetween([lat, lng], [n.lat, n.lon])})).filter(o => o.d <= maxKm).sort((a, b) => a.d - b.d).slice(0, 4);
+  for(const {n} of near){
+    if((radarDown.get(n.id) || 0) > Date.now()) continue;
+    const t = await Promise.race([ogTimes("k" + n.id.toLowerCase(), "sr_bvel").catch(() => null), new Promise(r => setTimeout(() => r(null), 3000))]);
+    if(t && t.length && Date.parse(t[t.length - 1]) < Date.now() - 20*60e3 || (t && !t.length)){ radarDown.set(n.id, Date.now() + 10*60e3); continue; }
+    return n; }
+  return near[0]?.n || null;
+}
 async function updateHiRes(force){
   const z = map.getZoom();
   let site = null;
   if(z >= 7){ await nexradReady; const c = map.getCenter();
     site = lockedSite();
-    if(!site && nexrad){ let bd = Infinity; for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } } if(bd > 250) site = null; } }
+    if(!site && nexrad) site = await liveSite(c.lat, c.lng, 250); }
   if(!site){ if(hiSite){ dropHi(); hiSite = null; hiKey = ""; if(natParked){ natParked = false; buildRadar(); } showFrame(rIdx); } if(velMode) $("rAgo").textContent = "zoom in for VEL"; return; }
   if(!force && site.id === hiSite) return;
   // Loop the last ~hour of this radar's super-res scans (one frame per volume scan, every 4-6 min).
@@ -1152,14 +1165,12 @@ function showV(){
 async function updateVel(force){
   if(view !== "pro") return; // velocity panel is Advanced-only
   await nexradReady; if(!nexrad) return;
-  const c = vmap.getCenter(); let site = null, bd = Infinity;
-  for(const n of nexrad){ const d = kmBetween([c.lat, c.lng], [n.lat, n.lon]); if(d < bd){ bd = d; site = n; } }
-  if(bd > 300) site = null;
-  site = lockedSite() || site;
+  const c = vmap.getCenter();
+  let site = lockedSite() || await liveSite(c.lat, c.lng, 300);
   if(!site){ vLayers.forEach(l => vmap.removeLayer(l)); vLayers = []; vSite = null; vKey = ""; showV(); return; }
   if(!force && site.id === vSite) return;
   // You just tapped a couplet or "Show on map": stay on this radar while it still covers the spot (until you drag the map yourself).
-  if(!force && vSite && Date.now() - vStick < 10*60e3){ const cur = nexrad.find(n => n.id === vSite); if(cur && kmBetween([c.lat, c.lng], [cur.lat, cur.lon]) < 230) return; }
+  if(!force && vSite && Date.now() - vStick < 10*60e3 && !((radarDown.get(vSite) || 0) > Date.now())){ const cur = nexrad.find(n => n.id === vSite); if(cur && kmBetween([c.lat, c.lng], [cur.lat, cur.lon]) < 230) return; }
   const f = d => d.toISOString().slice(0, 16) + "Z", end = new Date();
   let scans = [], srv = [], og = null;
   const ogSite = "k" + site.id.toLowerCase();
