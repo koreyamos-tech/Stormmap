@@ -809,7 +809,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
 <script src="rank-core.js?v=20261205c"></script>
-<script src="scan-core.js?v=20261205f"></script>
+<script src="scan-core.js?v=20261206a"></script>
 <script>
 {
 // ---------- config ----------
@@ -3345,6 +3345,9 @@ async function renderHomeV2(moved){
   if(seq !== homeSeq) return; // a newer render (new spot) has started
   const ffwA = has("Flash Flood Warning"), eww = has("Extreme Wind Warning"), ffw = !!ffwA, warnHere = tw || sw;
   const dOver = scan?.over ? stormDangers(scan.over, scan.kmh, warnHere, ffw) : null, dNext = scan?.next ? stormDangers(scan.next, scan.kmh, scan.over ? null : warnHere, scan.over ? false : ffw) : null;
+  // A storm over you now whose heaviest part is still on its way (the radar strip upstream is stronger than what's overhead).
+  const heavy = scan?.over?.coreAt && scan.over.coreAt - Date.now() > 4*60e3 && scan.over.maxDbz >= 45 ? scan.over.coreAt : null;
+  const heavyWord = !heavy ? "" : scan.over.maxDbz >= 60 ? "very heavy rain, maybe hail" : scan.over.maxDbz >= 50 ? "heavy rain, strong gusts" : "heavier rain";
   // Strong storms from radar storm tracking: backs up the radar scan for storms passing just off its line.
   const k = Math.cos(lat * Math.PI / 180);
   const storms = cellsFeed.filter(c => c.max_dbz >= 45).map(c => {
@@ -3386,7 +3389,7 @@ async function renderHomeV2(moved){
   else if(ffwA){ inTop.add(ffwA); top = ansHTML("orange", "Flash flood warning" + tail(ffwA), "Flooding is happening or about to", passTxt, left(ffwA), "left in warning", "Stay away from low spots and creeks, and never drive into water on the road: turn around, don't drown."); }
   else if(!cellsReady) top = ansHTML("info", "Checking the radar", "Looking for storms near you…", noWarn, ico("eye"), "");
   else if(scanErr) top = ansHTML("info", scanErr === "coverage" ? "Outside radar coverage" : "Radar is running behind", scanErr === "coverage" ? "Storm timers cover the lower 48 states" : "Storm timers will be back in a moment", noWarn + " Warnings come straight from the National Weather Service.", ico("eye"), "");
-  else if(scan?.over) top = ansHTML(dOver[0][0] >= 65 ? "orange" : "yellow", "Storm over you now", danger(dOver), [nextTxt, noWarn].filter(Boolean).join(" "), scan.over.open ? `<b>${Math.round(scan.horizon / 3600e3)}</b><small>hr+</small>` : cd(scan.over.leave, "big"), "until it passes", "Stay inside, away from windows. Lightning can strike miles from the rain, so wait 30 minutes after the last thunder before going back out.");
+  else if(scan?.over) top = ansHTML(dOver[0][0] >= 65 ? "orange" : "yellow", "Storm over you now", danger(dOver), [heavy ? `The heaviest part is still coming: ${heavyWord} around ${clock(heavy)}.` : "", nextTxt, noWarn].filter(Boolean).join(" "), scan.over.open ? `<b>${Math.round(scan.horizon / 3600e3)}</b><small>hr+</small>` : cd(scan.over.leave, "big"), "until it passes", "Stay inside, away from windows. Lightning can strike miles from the rain, so wait 30 minutes after the last thunder before going back out.");
   else if(scan?.next && scan.next.arrive - Date.now() < 60*60e3) top = ansHTML(dNext[0][0] >= 65 || scan.next.arrive - Date.now() < 30*60e3 ? "orange" : "yellow", "Storm on the way", danger(dNext), `${win ? `Hard to time: most likely between ${winAnd}. ` : `Wind first, heavy rain around ${clock(scan.next.arrive)}. `}Lasts about ${durTxt(scan.next.dur)}${scan.next.open ? " or more" : ""}. ${noWarn}`, cd(windAt, "big"), win ? "at the earliest" : "until the wind hits", "Bring in loose things and pets now, and head inside before it gets here.");
   else if(passing) top = ansHTML(passing.t < 0.5 ? "orange" : "yellow", "Storm passing close by", `Strong storm to your ${dirName(passing.brg)}, moving ${Math.round(passing.c.sknt * 1.15)} mph`, `It should pass about ${Math.round(passing.close * 0.621)} miles from you. ${noWarn}`, cd(Date.now() + passing.t * 3600e3, "big"), "until closest", "Be ready to head inside if it drifts your way.");
   else if(scan?.slow) top = ansHTML("yellow", "Storms barely moving", "Storms near you are almost standing still", noWarn, ico("thunder"), "", "Arrival times are hard to call, so watch the radar and be ready to head inside.");
@@ -3444,7 +3447,7 @@ async function renderHomeV2(moved){
     : t > Date.now() ? `<div class="tmr" style="--tc:${col}" data-t="${Math.round(t)}" data-done="${nowTxt}"><div class="l">${label}</div><div class="v">${clockTxt(t - Date.now())}</div><div class="n">${note || clock(t) + (open ? " or later" : "")}</div></div>`
     : `<div class="tmr" style="--tc:${col}"><div class="l">${label}</div><div class="v">0:00</div><div class="n">${nowTxt}</div></div>`;
   const timers = scan?.slow || !cellsReady || scanErr ? `<div class="tmrs">${["Storm passes", "Next storm", "All clear"].map(l => `<div class="tmr zero"><div class="l">${l}</div><div class="v">--:--</div><div class="n">${!cellsReady ? "checking radar…" : scanErr === "coverage" ? "lower 48 only" : scanErr ? "radar is behind" : "storms stalled"}</div></div>`).join("")}</div>`
-    : `<div class="tmrs">${tmr("Storm passes", scan?.over?.leave, scan?.over?.open, passing ? "not over you" : "none overhead", "passing now", lvCol(dOver))}${!windAt && passing ? (() => { const at = Date.now() + passing.t * 3600e3; // a storm passing close by, not headed straight over: count down to its closest pass
+    : `<div class="tmrs">${tmr("Storm passes", scan?.over?.leave, scan?.over?.open, passing ? "not over you" : "none overhead", "passing now", lvCol(dOver))}${!windAt && heavy ? tmr("Heaviest part", heavy, false, "", "arriving now", lvCol(dOver), `${heavyWord} · ${clock(heavy)}`) : !windAt && passing ? (() => { const at = Date.now() + passing.t * 3600e3; // a storm passing close by, not headed straight over: count down to its closest pass
         return tmr("Closest pass", at, false, "", "passing now", LVL.storms, `~${Math.round(passing.close * 0.621)} mi ${dirName(passing.brg)} · ${clock(at)}`); })()
       : tmr("Next storm", windAt, false, "none lined up", win ? "could arrive any minute" : "arriving now", lvCol(dNext), win ? winShort : null)}${tmr("All clear", scan?.clear?.at, scan?.clear?.open, passing && !scan?.over ? "nothing over you" : "clear now", "clearing now", LVL.clear)}</div>`;
   ansHome = top;
