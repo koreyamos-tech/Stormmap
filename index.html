@@ -188,10 +188,10 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .tlnote{font-size:12px;color:var(--mute);margin-top:6px;line-height:1.4}
 .tnote{margin:8px 2px 0;font-size:13px;line-height:1.4;color:var(--mute)}
 .tmrs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-.tmr{--tc:#4fb3ff;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--tc);border-radius:12px;padding:8px 8px 7px;text-align:center;min-width:0}
-.tmr .l{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--tc)}
-.tmr .v{font:700 27px/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}
-.tmr .n{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tmr{--tc:#4fb3ff;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--tc);border-radius:12px;padding:8px 6px 7px;text-align:center;min-width:0;display:flex;flex-direction:column;justify-content:flex-start}
+.tmr .l{font-size:12px;font-weight:700;letter-spacing:.05em;line-height:1.25;text-transform:uppercase;color:var(--tc);overflow-wrap:anywhere}
+.tmr .v{font:700 clamp(22px,7vw,27px)/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}
+.tmr .n{font-size:12px;line-height:1.3;color:var(--mute);overflow-wrap:anywhere} /* wraps instead of cutting off: every word stays visible */
 .tmr.zero{border-top-color:#2a3654} .tmr.zero .l{color:var(--mute)} .tmr.zero .v{color:#5d6b8a}
 
 .since{margin-top:8px;background:var(--card);border:1px solid #2f6c9a;border-radius:12px;padding:9px 12px 8px;animation:sinceIn 1.4s ease-out 2}
