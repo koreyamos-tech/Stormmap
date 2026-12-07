@@ -155,7 +155,7 @@ body.view-photo #cpFold, body.view-photo #vpanel, body.view-photo aside details.
 body.view-pro details.sx[data-s="photo"], body.view-pro .strip span.ph{display:none!important}
 @media(max-width:520px){body.v2 .views button{padding:6px 9px;font-size:13.5px}}
 #aboutPage{display:none;max-width:760px;margin:0 auto;padding:6px 12px 40px}body.view-about #aboutPage{display:block}
-body.view-about .wrap, body.view-about #answer, body.view-about #chase, body.view-about #cpFold, body.view-about #install, body.view-about #netBar, body.view-about #locBtn, body.view-about #runBtn, body.view-about #clock{display:none!important}
+body.view-about .wrap, body.view-about #hmSearch, body.view-about #answer, body.view-about #chase, body.view-about #cpFold, body.view-about #install, body.view-about #netBar, body.view-about #locBtn, body.view-about #runBtn, body.view-about #clock{display:none!important}
 #aboutPage .ab{margin:10px 0;border:1px solid var(--line);border-radius:16px;background:var(--card,#141e34);padding:16px;overflow-wrap:anywhere}
 #aboutPage h2{font:700 30px/1.1 "Barlow Condensed",sans-serif;margin:14px 4px 4px}#aboutPage h3{font:700 20px/1.2 "Barlow Condensed",sans-serif;margin:0 0 6px}
 #aboutPage p{font-size:15px;line-height:1.55;margin:0 0 8px}#aboutPage p:last-child{margin-bottom:0}#aboutPage ol,#aboutPage ul{margin:4px 0 0;padding-left:20px;font-size:15px;line-height:1.55}#aboutPage li{margin:5px 0}
@@ -561,6 +561,19 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #yday .ph figcaption,#yday .ph .cr{padding:8px 10px;font-size:12.5px;line-height:1.4;color:var(--mute)}#yday .ph .cr b{color:var(--ink);font-size:13px}#yday .ph a{color:#8fd0ff}#yday figure{margin:0}
 #yday .ph .twitter-tweet{margin:0 auto!important}
 #yday .snapw img{display:block;width:100%;height:auto;border-radius:10px;margin-top:8px}#yday .rm{font-style:italic}
+#hmSearch{padding:10px 12px 0;background:var(--bg)}.srch{position:relative}
+.srchI{position:absolute;left:13px;top:50%;width:19px;height:19px;transform:translateY(-50%);color:var(--mute);pointer-events:none}
+#srchIn{width:100%;min-height:48px;padding:10px 14px 10px 42px;border-radius:14px;border:1px solid var(--line);background:var(--card,#141e34);color:var(--ink);font-size:16px;box-sizing:border-box}
+#srchIn:focus{outline:none;border-color:var(--accent,#4fb3ff)}
+#srchRes{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:1200;background:var(--card2,#18233d);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 10px 30px #0008}#srchRes:empty{display:none}
+#srchRes button{display:block;width:100%;text-align:left;min-height:48px;padding:9px 14px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font-size:15px;font-weight:700}#srchRes button:first-child{border-top:0}
+#srchRes button small{display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:1px}#srchRes button:hover,#srchRes button.on{background:#4fb3ff1f}
+#srchRes .sn{padding:12px 14px;font-size:13.5px;color:var(--mute)}
+.plc{margin-top:12px}.plh{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px}.plh b{font-size:14px}.plh small{font-size:12px;color:var(--mute)}
+.plr{display:flex;gap:6px;margin-bottom:6px}.plgo{flex:1;min-width:0;display:block;text-align:left;min-height:48px;padding:7px 11px;border-radius:11px;border:1px solid var(--line);border-left:4px solid #5fd3c9;background:#ffffff0a;color:var(--ink)}
+.plr.or .plgo{border-left-color:#ff8a1f}.plr.red .plgo{border-left-color:#ff3b5c;background:#ff3b5c1f}.plr.on .plgo{border-color:var(--accent,#4fb3ff);border-left-width:4px}
+.pln{display:block;font-weight:700;font-size:14px;overflow-wrap:anywhere}.pls{display:block;font-size:12.5px;color:var(--mute);margin-top:1px;line-height:1.35}.plr.red .pls,.plr.or .pls{color:var(--ink)}
+.plx{flex:none;width:44px;border-radius:11px;border:1px solid var(--line);background:#121a2e;color:var(--mute);font-size:20px;line-height:1}
 #hmSpots{margin:10px 0 2px}.spseg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#0d1424;border:1px solid var(--line);border-radius:14px;padding:4px}
 .spseg button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;border:0;border-radius:10px;background:transparent;color:var(--mute);font-weight:700;font-size:14.5px}.spseg button.on{background:var(--accent,#4fb3ff);color:#08111f}.spseg .ico{width:18px;height:18px}
 .spset{display:block;width:100%;margin-top:8px;min-height:44px;border-radius:12px;border:1px dashed #4fb3ff99;background:#4fb3ff14;color:var(--ink);font-weight:700;font-size:14px}
@@ -693,6 +706,10 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 </header>
 <div id="torBar" role="alert"></div>
 <div id="torList" aria-live="polite"></div>
+<div id="hmSearch" class="home-only" role="search"><div class="srch">
+  <svg class="srchI" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+  <input id="srchIn" type="search" placeholder="Search weather: city, town or ZIP" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" aria-label="Search weather by city, town or ZIP code" aria-controls="srchRes">
+  <div id="srchRes" role="listbox" aria-label="Places found"></div></div></div>
 <div id="answer" class="v2-only" role="status" aria-live="polite"></div>
 <div id="netBar" role="status"></div>
 <div id="chase" class="pro-only"></div>
@@ -762,11 +779,11 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
       <div id="hmNow" class="v2-only"></div>
       <div id="hmHours" class="v2-only"></div>
       <div id="hmWeek" class="v2-only"></div>
-      <div class="hm-card" id="hmAlerts"></div>
-      <div id="hmDays"></div>
       <div id="hmReports" class="v2-only"></div>
       <div id="hmReady" class="v2-only"></div>
       <div id="hmLearn"></div>
+      <div id="hmDays"></div>
+      <div class="hm-card" id="hmAlerts"></div>
       <button type="button" class="fbGo" style="display:block;width:100%;margin:14px 0 6px;min-height:52px;border-radius:14px;border:1px solid #4fb3ff88;background:#4fb3ff1a;color:var(--ink);font-weight:700;font-size:15px;padding:8px 14px" onclick="document.getElementById('fbBtn').click()">Send feedback<small style="display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px">Tell me what's broken, confusing or missing. Please help me make this better.</small></button>
       <button type="button" class="modeSw" data-go="pro">Switch to Advanced mode<small>Targets, radar tools and couplets for chasers and photographers</small></button>
     </section>
@@ -3134,15 +3151,48 @@ let spotMode = (() => { try { return localStorage.getItem("tb-spotmode") || "spo
 const alertSpot = () => house || homeLoc, atHouse = () => !!(house && homeLoc && kmBetween(house, homeLoc) < 0.3);
 let hereLoc = (() => { try { return JSON.parse(localStorage.getItem("tb-here") || "null"); } catch { return null; } })(); // the last place the phone's GPS put you
 let houseWx = {at: 0, k: "", html: ""};
+// Watched places: up to 5 more spots (family, work, a cabin) besides home. Each is one tap away, shows a live line saying
+// whether it has a warning or watch right now, and can get its own phone alerts (an alert slot of its own on the server).
+const MAX_PLACES = 5;
+let places = (() => { try { const p = JSON.parse(localStorage.getItem("tb-places") || "[]"); return Array.isArray(p) ? p.filter(x => x && Array.isArray(x.ll) && x.ll.length === 2 && x.id).slice(0, MAX_PLACES) : []; } catch { return []; } })();
+const savePlaces = () => { try { localStorage.setItem("tb-places", JSON.stringify(places)); } catch {} };
+const placeAt = ll => ll ? places.find(p => kmBetween(p.ll, ll) < 0.3) : null;
+const placeWx = new Map(); // "lat,lon" -> {at, top, n}: the NWS alerts at that point, kept 2 minutes
+async function placeAlerts(ll){
+  const k = ll.join(","), c = placeWx.get(k); if(c && Date.now() - c.at < 2*60e3) return c;
+  const al = (await getJSON(`https://api.weather.gov/alerts/active?point=${ll[0].toFixed(4)},${ll[1].toFixed(4)}`)).features.map(f => f.properties).filter(a => !/Test|Administrative/i.test(a.event));
+  const rank = a => a.event === "Tornado Warning" ? 0 : /Extreme Wind Warning|Severe Thunderstorm Warning|Flash Flood Warning/.test(a.event) ? 1 : /Warning$/.test(a.event) ? 2 : /Tornado Watch/.test(a.event) ? 3 : /Watch$/.test(a.event) ? 4 : 5;
+  const top = [...al].sort((a, b) => rank(a) - rank(b))[0] || null, r = {at: Date.now(), top, lvl: top ? rank(top) : 9, n: al.length};
+  placeWx.set(k, r); return r;
+}
+async function placesStatus(){
+  for(const p of places){ let r = null; try { r = await placeAlerts(p.ll); } catch {}
+    const row = document.querySelector(`#hmSpots .plr[data-pid="${p.id}"]`), line = row?.querySelector(".pls"); if(!line) continue;
+    row.classList.toggle("red", !!r && r.lvl === 0); row.classList.toggle("or", !!r && r.lvl > 0 && r.lvl <= 2);
+    const end = r?.top && (r.top.ends || r.top.expires) ? ` until ${new Date(r.top.ends || r.top.expires).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}` : "";
+    line.textContent = !r ? "Couldn't check warnings just now" : r.top ? `${r.top.event}${end}${r.n > 1 ? ` · ${r.n - 1} more` : ""}${p.alert ? " · alerts on" : ""}` : `No warnings or watches${p.alert ? " · alerts on" : ""}`; }
+}
 function renderSpots(){
   const el = $("hmSpots"); if(!el) return;
   const mode = atHouse() ? "house" : spotMode === "here" ? "here" : "spot";
   el.innerHTML = `<div class="spseg" role="group" aria-label="Which place to show"><button type="button" data-s="house" class="${mode === "house" ? "on" : ""}" aria-pressed="${mode === "house"}">${ico("home")}Home</button><button type="button" data-s="here" class="${mode === "here" ? "on" : ""}" aria-pressed="${mode === "here"}">${ico("eye")}Current location</button></div>
     ${homeLoc && !atHouse() ? `<button type="button" class="spset" data-s="set">${house ? "Make this spot my home instead" : "Set this spot as my home"}</button>` : ""}
     ${house ? `<div class="spnote">${atHouse() ? "Showing your home. Phone alerts are for this spot." : "Phone alerts stay on your home while you look at another place."}</div>` : homeLoc ? `<div class="spnote">Save a home so alerts keep watching your house wherever you are.</div>` : ""}
-    <div id="hmHouse"></div>`;
+    <div id="hmHouse"></div>
+    <div class="plc"><div class="plh"><b>Watched places</b><small>${places.length} of ${MAX_PLACES}</small></div>
+      ${places.map(p => `<div class="plr${homeLoc && kmBetween(p.ll, homeLoc) < 0.3 ? " on" : ""}" data-pid="${p.id}"><button type="button" class="plgo" data-p="go" data-pid="${p.id}"><span class="pln">${esc(p.name)}</span><span class="pls">Checking warnings…</span></button><button type="button" class="plx" data-p="del" data-pid="${p.id}" aria-label="Stop watching ${esc(p.name)}">×</button></div>`).join("")}
+      ${homeLoc && !atHouse() && !placeAt(homeLoc) && places.length < MAX_PLACES ? `<button type="button" class="spset" data-p="add">Watch this spot too</button>` : ""}
+      ${!places.length ? `<div class="spnote">Keep an eye on other places too, like family or work. Search for one or tap it on the map, then tap “Watch this spot too”.</div>` : places.length >= MAX_PLACES && homeLoc && !atHouse() && !placeAt(homeLoc) ? `<div class="spnote">You're watching ${MAX_PLACES} places, the most there's room for. Remove one (×) to add this spot.</div>` : ""}</div>`;
   if(house && homeLoc && !atHouse()) houseStatus();
+  if(places.length) placesStatus();
 }
+setInterval(() => { if(view === "home" && places.length && !document.hidden) placesStatus(); }, 2*60e3 + 5e3);
+document.addEventListener("click", async e => { const b = e.target.closest("#hmSpots [data-p]"); if(!b) return; const a = b.dataset.p, p = places.find(x => x.id === b.dataset.pid);
+  if(a === "go" && p){ setHome(p.ll[0], p.ll[1], "spot"); scrollTo({top: 0, behavior: "smooth"}); return; }
+  if(a === "add" && homeLoc && places.length < MAX_PLACES && !placeAt(homeLoc)){ const towns = await townsReady;
+    places.push({id: Math.random().toString(36).slice(2, 8), ll: [...homeLoc], name: RankCore.describePlace(towns, homeLoc[0], homeLoc[1]).place, alert: false}); savePlaces(); renderSpots();
+    $("hmTip").textContent = "Added to your watched places. To get phone alerts for it, switch it on under Storm alerts at the bottom."; renderAlerts(); return; }
+  if(a === "del" && p){ places = places.filter(x => x !== p); savePlaces(); renderSpots(); dropAlertSlot("p" + p.id); renderAlerts(); } });
 // While you're looking somewhere else: one line on what's happening at home right now (NWS warnings and watches for that spot).
 async function houseStatus(){
   const k = house.join(","), box = () => $("hmHouse"); if(!box()) return;
@@ -3195,6 +3245,39 @@ $("hmLoc").addEventListener("click", () => {
   navigator.geolocation.getCurrentPosition(p => { $("hmLoc").textContent = "Update location"; hereLoc = [+p.coords.latitude.toFixed(4), +p.coords.longitude.toFixed(4)]; try { localStorage.setItem("tb-here", JSON.stringify(hereLoc)); } catch {} setHome(p.coords.latitude, p.coords.longitude, "here"); },
     () => { $("hmLoc").textContent = "Use my location"; $("hmTip").textContent = "Location is blocked. Tap the map to pick your spot instead."; }, {enableHighAccuracy: true, timeout: 10000});
 });
+// Weather search (top of Basic): a city, town or ZIP code shows that place, the same as tapping it on the map. Towns come from
+// the app's own US town list as you type; a ZIP code, or a name the list doesn't have, goes to Open-Meteo's free geocoder.
+{
+  const inp = $("srchIn"), res = $("srchRes"); let seq = 0, tmr = 0, found = [], idx = null;
+  const norm = t => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\bst\.?\s/g, "saint ").replace(/\bft\.?\s/g, "fort ").replace(/\bmt\.?\s/g, "mount ").replace(/[^a-z0-9, ]/g, "").replace(/\s+/g, " ").trim();
+  const close = () => { res.innerHTML = ""; found = []; inp.setAttribute("aria-expanded", "false"); };
+  const show = (list, note) => { found = list; inp.setAttribute("aria-expanded", list.length ? "true" : "false");
+    res.innerHTML = list.length ? list.map((r, i) => `<button type="button" role="option" data-i="${i}">${esc(r.name)}<small>${esc(r.sub)}</small></button>`).join("") : note ? `<div class="sn">${esc(note)}</div>` : ""; };
+  async function local(q){ const d = await townsReady; if(!d?.towns) return [];
+    if(!idx) idx = d.towns.map(t => norm(t[0]));
+    const [nm, st] = q.split(",").map(x => x.trim()), want = st && st.length === 2 ? st : null, out = [];
+    for(let i = 0; i < idx.length; i++){ if(!idx[i].startsWith(nm)) continue; const t = d.towns[i]; if(want && t[1].toLowerCase() !== want) continue; out.push({t, exact: idx[i] === nm}); }
+    out.sort((a, b) => b.exact - a.exact || a.t[0].length - b.t[0].length || a.t[0].localeCompare(b.t[0]) || a.t[1].localeCompare(b.t[1]));
+    return out.slice(0, 8).map(({t}) => ({name: `${t[0]}, ${t[1]}`, sub: d.counties[t[2]] ? `${d.counties[t[2]]} County` : "", ll: [t[3], t[4]]})); }
+  const ST = {Alabama:"AL",Alaska:"AK",Arizona:"AZ",Arkansas:"AR",California:"CA",Colorado:"CO",Connecticut:"CT",Delaware:"DE","District of Columbia":"DC",Florida:"FL",Georgia:"GA",Hawaii:"HI",Idaho:"ID",Illinois:"IL",Indiana:"IN",Iowa:"IA",Kansas:"KS",Kentucky:"KY",Louisiana:"LA",Maine:"ME",Maryland:"MD",Massachusetts:"MA",Michigan:"MI",Minnesota:"MN",Mississippi:"MS",Missouri:"MO",Montana:"MT",Nebraska:"NE",Nevada:"NV","New Hampshire":"NH","New Jersey":"NJ","New Mexico":"NM","New York":"NY","North Carolina":"NC","North Dakota":"ND",Ohio:"OH",Oklahoma:"OK",Oregon:"OR",Pennsylvania:"PA","Rhode Island":"RI","South Carolina":"SC","South Dakota":"SD",Tennessee:"TN",Texas:"TX",Utah:"UT",Vermont:"VT",Virginia:"VA",Washington:"WA","West Virginia":"WV",Wisconsin:"WI",Wyoming:"WY","Puerto Rico":"PR"};
+  // The geocoder ranks places by population (Tuscaloosa before Tuscarora); the town list answers instantly and works offline.
+  async function geo(q, zip){ const j = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=en&format=json&countryCode=US`);
+    return (j.results || []).filter(r => Number.isFinite(+r.latitude) && Number.isFinite(+r.longitude)).map(r => ({name: `${r.name}${r.admin1 ? ", " + (ST[r.admin1] || r.admin1) : ""}`, st: (ST[r.admin1] || "").toLowerCase(), sub: [r.admin2 ? (/County|Parish|Borough/.test(r.admin2) ? r.admin2 : r.admin2 + " County") : "", zip ? "ZIP " + q : ""].filter(Boolean).join(" · "), ll: [+r.latitude, +r.longitude]})); }
+  async function run(){ const raw = inp.value.trim(), q = norm(raw), my = ++seq, zip = /^\d{5}$/.test(q); if(q.replace(/[ ,]/g, "").length < 2){ close(); return; }
+    if(/^\d{1,4}$/.test(q)){ show([], "Type all 5 digits of the ZIP code."); return; }
+    const near = zip ? [] : await local(q); if(my !== seq) return;
+    if(near.length) show(near); else if(q.length >= 3) show([], "Searching…");
+    if(q.length < 3){ if(!near.length) show([], "No US place found. Try a nearby town or a ZIP code."); return; }
+    let far = []; try { far = await geo(zip ? q : raw.split(",")[0].trim(), zip); } catch { if(my === seq && !near.length) show([], "Search isn't working right now. Tap the map instead."); return; }
+    if(my !== seq) return; const want = !zip && q.includes(",") ? q.split(",")[1].trim().slice(0, 2) : null; if(want && want.length === 2) far = far.filter(r => r.st === want);
+    const both = [...far.slice(0, 5)]; for(const r of near) if(both.length < 8 && !both.some(o => kmBetween(o.ll, r.ll) < 15)) both.push(r);
+    show(both, "No US place found. Try a nearby town or a ZIP code."); }
+  function pick(r){ if(!r) return; inp.value = ""; close(); inp.blur(); setHome(r.ll[0], r.ll[1], "spot"); scrollTo({top: 0, behavior: "smooth"}); }
+  inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(run, /^\d+$/.test(inp.value.trim()) ? 350 : 150); });
+  inp.addEventListener("keydown", e => { if(e.key === "Escape"){ inp.value = ""; close(); } else if(e.key === "Enter"){ e.preventDefault(); if(found.length) pick(found[0]); else { clearTimeout(tmr); run(); } } });
+  res.addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if(b) pick(found[+b.dataset.i]); });
+  document.addEventListener("click", e => { if(!e.target.closest("#hmSearch")) close(); });
+}
 // Storm timing at your spot: hours with thunderstorms in the forecast (weather codes 95-99), from Open-Meteo.
 let timingCache = null;
 async function stormHours(lat, lon){
@@ -4068,11 +4151,15 @@ async function syncAlerts(sub){
   const drop = slot => postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint, slot}).catch(() => {});
   if(W.home && home) await put("", home, house ? "Home" : (hereOn ? "Your spot" : "")); else await drop("");
   if(hereOn) await put("here", hereLoc, "Current location"); else await drop("here");
+  for(const p of places){ const same = (W.home && home && kmBetween(home, p.ll) < 1) || (hereOn && kmBetween(hereLoc, p.ll) < 1); // already covered: one set of alerts is enough
+    if(p.alert && !same) await put("p" + p.id, p.ll, p.name.split(",")[0]); else await drop("p" + p.id); }
   if(home) try { await (await caches.open("tb-meta")).put("/__alerts", new Response(JSON.stringify({worker: alertWorker, spot: home, prefs, tz, place: nm(home)}))); } catch {}
 }
+// A watched place that was removed: drop its alert record on the server too.
+async function dropAlertSlot(slot){ const sub = await pushSub().catch(() => null); if(sub && alertWorker) await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint, slot}).catch(() => {}); }
 async function alertsOff(){
   const sub = await pushSub().catch(() => null);
-  if(sub){ await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint}).catch(() => {}); await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint, slot: "here"}).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+  if(sub){ for(const slot of ["", "here", ...places.map(p => "p" + p.id)]) await postJSON(alertWorker + "/unsubscribe", {endpoint: sub.endpoint, slot}).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
   alertMsg = "Alerts are off."; renderAlerts();
 }
 async function renderAlerts(busy){
@@ -4090,7 +4177,8 @@ async function renderAlerts(busy){
     return head + `<div class="al">${st === "on" ? `<p>Alerts are on. Choose where and what below.</p>` : `<p>Get a notification ${where} when it matters, even with the app closed.</p>`}${stale}
       ${st === "on" ? (() => { const W = alertWhere(), hs = alertSpot(), hp = hs ? RankCore.describePlace(towns, hs[0], hs[1]).place : null, cp = hereLoc ? RankCore.describePlace(towns, hereLoc[0], hereLoc[1]).place : null;
         return `<div class="awh"><b>Where</b><label><input type="checkbox" data-w="home" ${W.home ? "checked" : ""}><span>${house ? "At my home" : "At my spot"}<small>${hp ? esc(hp) : "Not set yet"}</small></span></label>
-          <label><input type="checkbox" data-w="here" ${W.here ? "checked" : ""}><span>At my current location<small>${cp ? `Last seen: ${esc(cp)}. ` : ""}A web app can't follow you while it's closed, so open it when you get somewhere new and it updates.</small></span></label></div><b class="awt">What</b>`; })() : ""}
+          <label><input type="checkbox" data-w="here" ${W.here ? "checked" : ""}><span>At my current location<small>${cp ? `Last seen: ${esc(cp)}. ` : ""}A web app can't follow you while it's closed, so open it when you get somewhere new and it updates.</small></span></label>
+          ${places.map(p => `<label><input type="checkbox" data-pl="${p.id}" ${p.alert ? "checked" : ""}><span>${esc(p.name)}<small>A watched place</small></span></label>`).join("")}</div><b class="awt">What</b>`; })() : ""}
       ${types(adv)}
       ${(() => { const q = alertPrefs.quiet, hrs = sel => [...Array(24).keys()].map(h => `<option value="${h}" ${h === sel ? "selected" : ""}>${h % 12 || 12} ${h < 12 ? "AM" : "PM"}</option>`).join(""), dis = st !== "on" ? "disabled" : "";
         return `<div class="qh"><label><input type="checkbox" data-q="on" ${q ? "checked" : ""} ${dis}> Quiet hours</label><select data-q="s" aria-label="Quiet hours start" ${dis}>${hrs(q ? q[0] : 22)}</select>to<select data-q="e" aria-label="Quiet hours end" ${dis}>${hrs(q ? q[1] : 6)}</select>
@@ -4114,7 +4202,11 @@ async function renderAlerts(busy){
       alertPrefs.where = {...alertWhere(), [i.dataset.w]: i.checked}; try { localStorage.setItem("tb-alert-prefs", JSON.stringify(alertPrefs)); } catch {}
       if(i.dataset.w === "here" && i.checked && !hereLoc){ alertMsg = "Finding you… allow location if your phone asks."; renderAlerts(); useHere(true);
         navigator.geolocation?.getCurrentPosition(() => { alertMsg = "Saved. Current-location alerts are on."; renderAlerts(); }, () => { alertMsg = "Location is blocked, so current-location alerts can't start. Allow it in your phone's settings."; renderAlerts(); }); return; }
-      const W = alertWhere(); try { await syncAlerts(); alertMsg = !W.home && !W.here ? "Saved. No place is switched on, so no alerts will come." : "Saved."; } catch(e){ alertMsg = "Couldn't save: " + e.message; } renderAlerts();
+      const W = alertWhere(); try { await syncAlerts(); alertMsg = !W.home && !W.here && !places.some(p => p.alert) ? "Saved. No place is switched on, so no alerts will come." : "Saved."; } catch(e){ alertMsg = "Couldn't save: " + e.message; } renderAlerts();
+    }));
+    root.querySelectorAll("input[data-pl]").forEach(i => i.addEventListener("change", async () => {
+      const p = places.find(x => x.id === i.dataset.pl); if(!p) return; p.alert = i.checked; savePlaces();
+      try { await syncAlerts(); alertMsg = i.checked ? `Saved. Alerts are on for ${p.name}.` : `Saved. No more alerts for ${p.name}.`; } catch(e){ alertMsg = "Couldn't save: " + e.message; } renderAlerts(); renderSpots();
     }));
     root.querySelectorAll("[data-q]").forEach(i => i.addEventListener("change", async () => {
       const g = k => root.querySelector(`[data-q="${k}"]`); alertPrefs.quiet = g("on").checked ? [+g("s").value, +g("e").value] : null;

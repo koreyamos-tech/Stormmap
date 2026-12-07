@@ -27,7 +27,7 @@ const ORIGINS = ["https://koreyamos-tech.github.io"];
 const UA = { "User-Agent": "Stormline alerts (github.com/koreyamos-tech/Stormmap)", Accept: "application/geo+json, application/json" };
 const DATA = "https://raw.githubusercontent.com/koreyamos-tech/Stormmap/data/data/";
 const OUT = "https://www.spc.noaa.gov/products/outlook/";
-const MAX_SUBS = 200; // free plan: about 40 pushes per 2-minute run; raise with Workers Paid
+const MAX_SUBS = 1000; // alert records (a phone can hold up to 7: home, current location, 5 watched places); Workers Paid allows the pushes
 const H = 3600e3;
 
 // ---------- small helpers ----------
@@ -635,8 +635,9 @@ async function handle(req, env, ctx) {
   const sub = b.subscription, endpoint = sub?.endpoint || b.endpoint;
   let host = ""; try { host = new URL(endpoint).hostname; } catch { }
   if (!endpoint || !/^https:\/\//.test(endpoint) || !PUSH_HOSTS.test(host)) return json({ error: "missing or unsupported subscription" }, 400, origin);
-  // One phone can hold two alert records: its home (the default slot) and its current location (slot "here"), each switched on or off on its own.
-  const slot = b.slot === "here" ? "here" : "";
+  // One phone can hold several alert records: its home (the default slot), its current location (slot "here") and up to five
+  // watched places (slots "p" + a short id the app makes), each switched on or off on its own.
+  const slot = b.slot === "here" || /^p[a-z0-9]{1,8}$/.test(String(b.slot || "")) ? String(b.slot) : "";
   const id = await idOf(endpoint + (slot ? "|" + slot : ""));
   if (url.pathname === "/status") { // does the server still have this phone, and for which spot/settings?
     const s = await env.ALERTS.get("sub:" + id, "json"), hb = (await env.ALERTS.get("hb", "json")) || {};
