@@ -190,6 +190,8 @@ function dayReport(sc, cp, RankCore) {
     return { ...r, caught, why, ...(rv?.how ? { how: rv.how } : {}) }; });
   const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => inDay(p.made)), ta = td.filter(p => p.actArrive && !p.gapArrive);
   const timers = { graded: td.filter(p => !p.gapArrive && (p.actArrive || p.status === "noshow")).length, within10: ta.filter(p => Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3).length, noshow: td.filter(p => p.status === "noshow").length };
+  const whyN = k => td.filter(p => p.status === "noshow" && p.why === k).length, whyTxt = ["close", "passed", "faded"].some(whyN) ? `: ${[[whyN("close"), "slid past within 5 mi"], [whyN("passed"), "passed within 15 mi"], [whyN("faded"), "faded or turned well away"]].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(", ")}` : "";
+  if (whyTxt) timers.why = { close: whyN("close"), passed: whyN("passed"), faded: whyN("faded") };
   const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
   const S = [];
   S.push(R.severe ? `${R.tornado} tornado${R.tornado === 1 ? "" : "es"} and ${R.severe} severe report${R.severe === 1 ? "" : "s"} came in across the country.` : "No severe weather was reported anywhere.");
@@ -205,7 +207,7 @@ function dayReport(sc, cp, RankCore) {
     if (n("none")) P.push(`${n("none")} showed no rotation on radar beforehand`);
     if (n("unwatched")) P.push(`${n("unwatched")} ${n("unwatched") === 1 ? "was" : "were"} on a radar the app wasn't watching`);
     S.push(`Of ${pl(T, "reported tornado", "reported tornadoes")}, ${P.length > 1 ? P.slice(0, -1).join(", ") + " and " + P[P.length - 1] : P[0]}.`); }
-  if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived)` : ""}.`);
+  if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived${whyTxt})` : ""}.`);
   writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
     targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, timers }));
 }
