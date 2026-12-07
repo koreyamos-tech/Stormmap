@@ -45,5 +45,61 @@
    "lon": -94.54,
    "note": "Tornado damage to a building at Siloam Springs Middle School, photographed Sunday"
   }
+ ],
+ "2026-12-06": [
+  {
+   "url": "https://www.wtva.com/2026/12/06/storms-damages-aberdeen-neighborhood/",
+   "kind": "link",
+   "credit": "Madison McCarter | WTVA",
+   "source": "WTVA",
+   "lat": 33.52,
+   "lon": -89.42,
+   "note": "Reporter video of a demolished mobile home on Union Church Road, Webster County, MS"
+  },
+  {
+   "url": "https://www.wbrc.com/2026/12/07/over-50-tornado-warnings-issued-across-alabama-sunday-downed-trees-damaged-homes-vehicles-reported/",
+   "kind": "link",
+   "credit": "WBRC 6 News",
+   "source": "WBRC",
+   "lat": 33.24,
+   "lon": -86.55,
+   "note": "Gallery includes a badly damaged home in Four Mile, near Wilsonville, AL"
+  },
+  {
+   "url": "https://ryanhallyall.com/news/steeple-torn-off-mount-hebron-church-as-tornado-crosses-birmingham-sunday",
+   "kind": "link",
+   "credit": "Cody Woods",
+   "source": "Ryan Hall, Y'all",
+   "lat": 33.53,
+   "lon": -86.84,
+   "note": "Steeple torn off Mount Hebron Church off Finley Boulevard in Birmingham, AL"
+  },
+  {
+   "url": "https://yellowhammernews.com/alabama-struck-with-damaging-tornadoes-in-all-day-severe-weather-event/",
+   "kind": "link",
+   "credit": "Brett Adair (@Tornadair)",
+   "source": "Yellowhammer News",
+   "lat": 33.47,
+   "lon": -86.91,
+   "note": "Embedded chaser photos of damage around Midfield in southwest Birmingham, AL"
+  },
+  {
+   "url": "https://katv.com/news/local/national-weather-service-investigating-possible-tornado-damage-in-maumelle",
+   "kind": "link",
+   "credit": "KATV",
+   "source": "KATV",
+   "lat": 34.86,
+   "lon": -92.42,
+   "note": "Photo of storm damage in Maumelle, AR, where NWS later confirmed an EF-1 tornado"
+  },
+  {
+   "url": "https://www.wsfa.com/video/2026/12/07/tornado-captured-tuskegee-tower-camera/",
+   "kind": "link",
+   "credit": "WSFA 12 News",
+   "source": "WSFA 12 News",
+   "lat": 32.44,
+   "lon": -85.7,
+   "note": "Tower camera video of the tornado moving through Tuskegee, AL on Sunday afternoon"
+  }
  ]
 }
