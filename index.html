@@ -1324,9 +1324,9 @@ async function velTile(url){
 function warnAt(ll){ let w = null; lyr.warn.eachLayer(l => { const f = l.feature; if(f && inGeom(ll[1], ll[0], f.geometry)){ if(f.properties.phenomena === "TO") w = "TO"; else if(!w) w = "SV"; } }); return w; }
 const beamFt = RankCore.beamFt;
 // NOAA's N0S file as the tiles the rotation scan reads (same speeds per pixel as IEM's pictures; see scripts/l3scan.mjs).
-const KT_DET = new Map([[-64, -55], [-50, -45], [-36, -35], [-26, -25], [-20, -15], [-1, -5], [0, 5], [20, 15], [26, 25], [36, 35], [50, 45], [64, 55]]);
+const LEVEL_DET = [NaN, -55, -45, -35, -25, -15, NaN, -5, 5, NaN, 15, 25, 35, 45, 55]; // by level number, as IEM colors them (see scripts/l3scan.mjs)
 function n0sTiles(prod){
-  const T = new Float32Array(256).fill(NaN); for(let l = 0; l < 16; l++){ const v = prod.levels[l]; if(v === -9999) T[l] = 999; else if(KT_DET.has(v)) T[l] = KT_DET.get(v); }
+  const T = new Float32Array(256).fill(NaN); for(let l = 1; l < 15; l++) T[l] = prod.levels[l] === -9999 ? 999 : LEVEL_DET[l]; if(prod.levels[15] === -9999) T[15] = 999;
   const D = Math.PI / 180, byAz = new Array(3600);
   for(const r of prod.radials){ const s0 = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for(let k = 0; k < n; k++) byAz[(s0 + k) % 3600] = r; }
   for(let k = 0, last = null; k < 7200; k++){ const q = k % 3600; if(byAz[q]) last = byAz[q]; else if(last) byAz[q] = last; }

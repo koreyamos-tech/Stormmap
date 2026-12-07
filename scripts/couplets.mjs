@@ -139,7 +139,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
       if (src === "iem" && iemTiles > 0 && !checked && now - (Date.parse(sc.l3check?.last?.at) || 0) > 55 * MIN) { checked = true;
         try { const twin = await latestN0S(site.id, now, { at: Date.parse(ts) });
           if (twin) { const c = await compareSources({ site, ts, iemGetTile: limited, l3GetTile: tileSource(twin.prod), RankCore, scanArgs: { cellsAll, envTp, warns, embedded: true } });
-            sc.l3check = { last: { at: iso(now), ...c }, history: [...(sc.l3check?.history || []), { at: iso(now), site: c.site, pixels: c.pixels, same: c.same, within10: c.within10, finds: [c.finds.iem, c.finds.l3, c.finds.matched] }].slice(-72) };
+            sc.l3check = { last: { at: iso(now), ...c, levels: Array.from(twin.prod.levels.slice(1, 15)), keyOffsetSec: Math.round((twin.keyT - Date.parse(ts)) / 1000) }, history: [...(sc.l3check?.history || []), { at: iso(now), site: c.site, pixels: c.pixels, same: c.same, within10: c.within10, finds: [c.finds.iem, c.finds.l3, c.finds.matched] }].slice(-72) };
             console.log(`[couplets] backup check K${site.id}: ${c.pixels} pixels, ${Math.round((c.same ?? 0) * 100)}% same speed, ${Math.round((c.within10 ?? 0) * 100)}% within 10 kt; rotation finds IEM ${c.finds.iem} / NOAA ${c.finds.l3} / matched ${c.finds.matched}`); } }
         catch (e) { console.log(`[couplets] backup check skipped: ${e.message}`); } }
       const t = Date.parse(ts);

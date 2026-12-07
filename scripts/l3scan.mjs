@@ -18,10 +18,14 @@ const UA = { "User-Agent": "Stormline (github.com/koreyamos-tech/Stormmap)" };
 // N0S levels (knots) -> the speed the detector gets from IEM's color for that level. IEM colors N0S with the standard NWS
 // storm-relative velocity colors; the detector knows 13 of them, each read as the middle of a 10-kt bin (VCOL in rank-core.js).
 // The -10 and +10 levels use two colors the detector doesn't know, so they read as no data there too. Range folded = 999.
-const KT_TO_DET = new Map([[-64, -55], [-50, -45], [-36, -35], [-26, -25], [-20, -15], [-1, -5], [0, 5], [20, 15], [26, 25], [36, 35], [50, 45], [64, 55]]);
+// The mapping goes by level NUMBER (1-14), as IEM's coloring does, not by the level's speed: radars in clear-air or winter modes
+// send a different speed table, and matching by speed left most of their data blank (cross-check on KCBW and KBOX, Dec 7 2026:
+// only 42-53 percent of pixels agreed with IEM, against 85 percent on storm-mode radars). For the standard table the two are identical.
+const LEVEL_TO_DET = [NaN, -55, -45, -35, -25, -15, NaN, -5, 5, NaN, 15, 25, 35, 45, 55];
 export function detLevels(prod) {
   const T = new Float32Array(256).fill(NaN);
-  for (let l = 0; l < 16; l++) { const v = prod.levels[l]; if (v === -9999) T[l] = 999; else if (KT_TO_DET.has(v)) T[l] = KT_TO_DET.get(v); }
+  for (let l = 1; l < 15; l++) T[l] = prod.levels[l] === -9999 ? 999 : LEVEL_TO_DET[l];
+  if (prod.levels[15] === -9999) T[15] = 999;
   return T;
 }
 
