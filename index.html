@@ -413,6 +413,27 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .th.hd{border-top:0;padding:10px 0 2px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .th .h{font-weight:600;color:var(--mute)}.th .ico{width:20px;height:20px;color:#cfe3ff}.th.storm{background:#ffb02014;border-radius:8px}.th.storm .ico{color:#ffd166}
 .th .c{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.th small{display:block;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Color on Basic: weather icons, temperatures, the sky behind Right now, and an accent per card */
+#home .ico.k-sun{color:#ffc93c}#home .ico.k-partly{color:#ffd27a}#home .ico.k-moon{color:#dfe6ff}#home .ico.k-cloud,#home .ico.k-fog{color:#b8c7e6}
+#home .ico.k-rain,#home .ico.k-drizzle,#home .ico.k-umbrella{color:#5cb8ff}#home .ico.k-thunder,#home .ico.k-hail{color:#ffb020}#home .ico.k-snow{color:#e6f3ff}
+body.v2 #hmNow .hm-card{background:radial-gradient(120% 90% at 85% -10%,#ffb86b55 0%,transparent 55%),linear-gradient(160deg,#2a3f78 0%,#1b2a52 45%,#141d38 100%)}
+body.v2 #hmNow .sky-night{background:radial-gradient(60% 50% at 85% 10%,#c9d6ff33 0%,transparent 60%),linear-gradient(170deg,#1d2357 0%,#151a3e 55%,#0f132c 100%)}
+body.v2 #hmNow .sky-cloud{background:radial-gradient(110% 80% at 85% -10%,#c8d4ee30 0%,transparent 55%),linear-gradient(160deg,#2d3b5c 0%,#1d2840 50%,#151d31 100%)}
+body.v2 #hmNow .sky-rain{background:radial-gradient(110% 80% at 85% -10%,#5cb8ff30 0%,transparent 55%),linear-gradient(160deg,#203a5c 0%,#172a45 50%,#111d33 100%)}
+body.v2 #hmNow .sky-storm{background:radial-gradient(110% 80% at 85% -10%,#ffb02030 0%,transparent 50%),linear-gradient(160deg,#3a2a5c 0%,#251c42 50%,#171330 100%)}
+body.v2 #hmNow .sky-snow{background:radial-gradient(110% 80% at 85% -10%,#e6f3ff38 0%,transparent 55%),linear-gradient(160deg,#34466a 0%,#243350 50%,#18223a 100%)}
+#hmNow .now-main .t{background:linear-gradient(180deg,#fff 10%,var(--tc,#fff));-webkit-background-clip:text;background-clip:text;color:transparent}
+body.v2 #hmNow .now-grid div:nth-child(1){background:linear-gradient(160deg,#58b4ff2e,#58b4ff0a)}#hmNow .now-grid div:nth-child(1) .ico{color:#7fc8ff}
+body.v2 #hmNow .now-grid div:nth-child(2){background:linear-gradient(160deg,#5fe0c82e,#5fe0c80a)}#hmNow .now-grid div:nth-child(2) .ico{color:#5fe0c8}
+body.v2 #hmNow .now-grid div:nth-child(3){background:linear-gradient(160deg,#9be36a2e,#9be36a0a)}#hmNow .now-grid div:nth-child(3) .ico{color:#9be36a}
+#hmHours .hours .hr{position:relative;padding-bottom:12px}#hmHours .hours .hr b{color:var(--tc,var(--ink))}
+#hmHours .hours .hr::after{content:"";position:absolute;left:8px;right:8px;bottom:5px;height:4px;border-radius:2px;background:linear-gradient(90deg,#5cb8ff var(--pp,0%),#ffffff12 var(--pp,0%))}
+#hmWeek .wk .bar u{background:linear-gradient(90deg,var(--lo,#58b4ff),var(--hi,#eef3ff))}
+body.v2 #home .hm-card h4{background:linear-gradient(90deg,var(--hc,#8fb8ff),#c9b8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#hmRibbon{--hc:#7fd1ff}#hmBrief{--hc:#ffd27a}#hmWear{--hc:var(--w)}#hmNow{--hc:#ffc98a}#hmHours{--hc:#7fc8ff}#hmWords,#hmTomorrow{--hc:#9fb4ff}#hmWeek{--hc:#8be0c8}#hmDays{--hc:#ff9fb0}#hmAlerts{--hc:#ff8fa3}#hmStorm{--hc:#ffb86b}
+#hmWear .wear{--hc:var(--w)}
+body.v2 #hmWear .hm-card{background:linear-gradient(135deg,color-mix(in srgb,var(--w) 22%,transparent),transparent 60%),var(--card)}
+body.v2 #hmBrief .nx{background:linear-gradient(90deg,#ffd16622,#ffd16608)}
 /* What to wear */
 .wear{border-left:4px solid var(--w)!important}
 .wr-main{display:flex;align-items:center;gap:12px}.wr-main .ico{flex:0 0 38px;width:38px;height:38px;color:var(--w)}
@@ -3547,7 +3568,12 @@ const ICONS = {
   umbrella: '<path d="M3 12.5a9 9 0 0 1 18 0z"/><path d="M12 12.5v6a2 2 0 0 1-4 0"/><path d="M12 3.5v-1"/>',
   wave: '<path d="M3 15c3-6 7-7 9-3s5 3 9-3M3 19c3-3 6-3 9-1s6 2 9-1"/>',
 };
-const ico = (n, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.alert}</svg>`;
+const ico = (n, cls = "") => `<svg class="ico k-${n} ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.alert}</svg>`;
+// Temperature colors (°F): violet when bitter, blue when cold, teal when cool, yellow when warm, orange to red when hot.
+const TEMP_C = [[-99, "#c4b5fd"], [15, "#a5b4ff"], [32, "#7cc4ff"], [45, "#5fe0c8"], [60, "#b7ec7a"], [70, "#ffe27a"], [80, "#ffad5c"], [92, "#ff6b5a"]];
+const tempCol = f => { let c = TEMP_C[0][1]; for(const [t, k] of TEMP_C) if(f >= t) c = k; return c; };
+// Right now's background follows the sky: sun, night, cloud, rain, storms or snow.
+const skyOf = (code, day) => code >= 95 ? "storm" : (code >= 71 && code <= 77) || code === 85 || code === 86 ? "snow" : code >= 51 ? "rain" : !day ? "night" : code >= 3 ? "cloud" : "sun";
 const wxKind = (c, day = true) => c >= 96 ? ["hail", "Storms with hail"] : c >= 95 ? ["thunder", "Thunderstorms"] : c >= 85 ? ["snow", "Snow showers"] : c >= 80 ? ["rain", "Showers"]
   : c >= 71 ? ["snow", "Snow"] : c >= 61 ? ["rain", "Rain"] : c >= 51 ? ["drizzle", "Drizzle"] : c >= 45 ? ["fog", "Fog"] : c >= 3 ? ["cloud", "Cloudy"] : c >= 1 ? [day ? "partly" : "cloud", "Partly cloudy"] : [day ? "sun" : "moon", "Clear"];
 const SHORT = {0: "No storms expected.", 2: "Thunderstorms possible, not expected to be severe.", 3: "A storm or two could turn severe.", 4: "A few severe storms possible.",
@@ -3695,7 +3721,7 @@ function tomorrowHTML(wx, nws){
     <div class="th hd"><span>Time</span><span></span><span>Sky</span><span>Temp</span><span>Rain</span><span>Wind</span></div>
     ${rows.map(r => { const [k, word] = wxKind(r.code, r.dayl);
       return `<div class="th ${r.code >= 95 ? "storm" : ""}"><span class="h">${hrLbl(r.t)}</span>${ico(k)}<span class="c">${esc(r.code >= 96 ? "Storms, hail" : r.code >= 95 ? "Storms" : word)}${r.rh != null ? `<small>${Math.round(r.rh)}% humid</small>` : ""}</span>
-        <span class="tp"><b>${Math.round(r.temp)}°</b>${r.feel != null && Math.abs(r.feel - r.temp) >= 3 ? `<small>feels ${Math.round(r.feel)}°</small>` : ""}</span>
+        <span class="tp"><b style="color:${tempCol(r.temp)}">${Math.round(r.temp)}°</b>${r.feel != null && Math.abs(r.feel - r.temp) >= 3 ? `<small>feels ${Math.round(r.feel)}°</small>` : ""}</span>
         <span class="rn ${r.pop >= 40 ? "wet" : ""}">${Math.round(r.pop)}%${r.mm >= 0.01 ? `<small>${r.mm.toFixed(2)} in</small>` : ""}</span>
         <span class="wd">${r.ws != null ? `${dirName(r.wd || 0)} ${Math.round(r.ws)}` : "–"}${r.wg != null && r.wg >= 20 ? `<small class="${r.wg >= 40 ? "hi" : ""}">gusts ${Math.round(r.wg)}</small>` : ""}</span></div>`; }).join("")}
     <p class="wk-n">Hourly numbers from the forecast models (Open-Meteo), wind in mph${wx.hourlyAt ? `, issued ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} with the 12-hour forecast` : ""}.${words.length ? " Words from the National Weather Service." : ""} For warnings, always go by the National Weather Service.</p>`, false, "tmw");
@@ -4022,12 +4048,12 @@ async function renderHomeV2(moved){
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
     try { $("hmWear").innerHTML = wearHTML(wx); } catch(e){ console.error("wear", e); $("hmWear").innerHTML = ""; }
-    $("hmNow").innerHTML = `<div class="hm-card"><h4>Right now</h4><div class="now-main">${ico(wk)}<span class="t">${Math.round(c.temperature_2m)}°</span><div><div class="c">${esc(wl)}</div><div class="f">Feels like ${Math.round(c.apparent_temperature)}°</div></div></div>
+    $("hmNow").innerHTML = `<div class="hm-card sky-${skyOf(c.weather_code, c.is_day)}" style="--tc:${tempCol(c.temperature_2m)}"><h4>Right now</h4><div class="now-main">${ico(wk)}<span class="t">${Math.round(c.temperature_2m)}°</span><div><div class="c">${esc(wl)}</div><div class="f">Feels like ${Math.round(c.apparent_temperature)}°</div></div></div>
       <div class="now-grid"><div>${ico("wind")}<b>${dirName(c.wind_direction_10m)} ${Math.round(c.wind_speed_10m)} mph</b>gusts ${Math.round(c.wind_gusts_10m)}</div><div>${ico("drop")}<b>${Math.round(c.relative_humidity_2m)}%</b>humidity</div><div>${ico("leaf")}<b style="color:${acol}">${a != null ? "AQI " + Math.round(a) : "–"}</b>${esc(al)} air</div></div></div>`;
     const H = wx.hourly, hrs = H.time.map((t, i) => ({t, temp: H.temperature_2m[i], pop: H.precipitation_probability?.[i], code: H.weather_code[i], day: H.is_day?.[i], ws: H.wind_speed_10m?.[i], wg: H.wind_gusts_10m?.[i], wd: H.wind_direction_10m?.[i]})).slice(0, 13);
     const lbl = (t, i) => { if(!i) return "Now"; const h = +t.slice(11, 13); return (h % 12 || 12) + (h < 12 ? "a" : "p"); };
     const stormy = hrs.filter(h => h.code >= 95).length;
-    $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span>${h.ws != null ? `<span class="w">${dirName(h.wd || 0)} ${Math.round(h.ws)}</span>` : ""}${h.wg != null && h.wg >= 25 ? `<span class="g ${h.wg >= 40 ? "hi" : ""}">g${Math.round(h.wg)}</span>` : ""}</div>`).join("")}</div>${wx.hourlyAt ? `<p class="wk-n">Rain chance in blue, wind in mph (g = gusts). Forecast updated ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} · next update ${esc(new Date(wx.hourlyNext).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}. Updated every 3 hours.</p>` : ""}</div>`;
+    $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}" style="--tc:${tempCol(h.temp)};--pp:${Math.max(3, Math.round(h.pop || 0))}%">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span>${h.ws != null ? `<span class="w">${dirName(h.wd || 0)} ${Math.round(h.ws)}</span>` : ""}${h.wg != null && h.wg >= 25 ? `<span class="g ${h.wg >= 40 ? "hi" : ""}">g${Math.round(h.wg)}</span>` : ""}</div>`).join("")}</div>${wx.hourlyAt ? `<p class="wk-n">Rain chance in blue, wind in mph (g = gusts). Forecast updated ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} · next update ${esc(new Date(wx.hourlyNext).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}. Updated every 3 hours.</p>` : ""}</div>`;
     // Forecast in words (NWS) and tomorrow hour by hour. The NWS text loads on its own, so the numbers show first.
     const fcDraw = nws => { $("hmWords").innerHTML = wordsHTML(nws, wx.daily?.time?.[0] || ""); $("hmTomorrow").innerHTML = tomorrowHTML(wx, nws); };
     fcDraw(nwsFcCache && nwsFcCache.k === lat.toFixed(2) + "," + lon.toFixed(2) ? nwsFcCache.v : null);
@@ -4041,7 +4067,7 @@ async function renderHomeV2(moved){
       $("hmWeek").innerHTML = foldCard("week", "The week ahead", `${storms.length ? ico("thunder", "fi") : ""}${esc(head)}${windy.length ? ` Gusty ${esc(windy.join(", "))}.` : ""}`, `
         ${D.time.map((d, i) => { const c = D.weather_code[i], [k, word] = wxKind(c, true), tn = Math.round(D.temperature_2m_min[i]), tx = Math.round(D.temperature_2m_max[i]), pop = D.precipitation_probability_max?.[i], g = Math.round(D.wind_gusts_10m_max?.[i] || 0);
           return `<div class="wk ${c >= 95 ? "storm" : ""}"><span class="d">${esc(name(d, i))}</span>${ico(k)}<span class="w"><b>${esc(c >= 96 ? "Storms, hail" : c >= 95 ? "Storms" : word)}</b><small>${pop != null && pop >= 15 ? `${Math.round(pop / 5) * 5}% rain${(D.precipitation_sum?.[i] || 0) >= 0.05 ? `, ${D.precipitation_sum[i].toFixed(2)} in` : ""}` : "Dry"}${g >= 30 ? ` · gusts ${g} mph` : ""}</small></span>
-            <span class="t"><i>${tn}°</i><span class="bar"><u style="left:${((D.temperature_2m_min[i] - lo) / span * 100).toFixed(0)}%;right:${((hi - D.temperature_2m_max[i]) / span * 100).toFixed(0)}%"></u></span><b>${tx}°</b></span></div>`; }).join("")}
+            <span class="t"><i>${tn}°</i><span class="bar"><u style="--lo:${tempCol(D.temperature_2m_min[i])};--hi:${tempCol(D.temperature_2m_max[i])};left:${((D.temperature_2m_min[i] - lo) / span * 100).toFixed(0)}%;right:${((hi - D.temperature_2m_max[i]) / span * 100).toFixed(0)}%"></u></span><b>${tx}°</b></span></div>`; }).join("")}
         <p class="wk-n">From the forecast models (Open-Meteo), updated through the day. Days 5 to 7 are a rough guide. For severe storm risk, see "Next three days".</p>`, true);
     } else $("hmWeek").innerHTML = "";
   } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; $("hmWords").innerHTML = ""; $("hmTomorrow").innerHTML = ""; $("hmWear").innerHTML = ""; }
