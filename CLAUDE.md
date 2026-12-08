@@ -1,0 +1,92 @@
+# Stormline: notes for Claude
+
+Korey's severe-weather web app. Live at https://koreyamos-tech.github.io/Stormmap/ (GitHub Pages from `main`).
+Four pages: **Basic** (plain-language storm info for anyone at home), **Advanced** (targets, radar tools and couplets for
+chasers), **Photo** (photo targets and sunset scores) and **About**. Korey mostly works from his phone: he describes what he
+wants, reviews screenshots, and says "merge it".
+
+## How we work
+- Branch from `main`, open a PR with a plain-language description (what changed, why, how it was tested), then wait.
+  Merge (squash) only when Korey says so. Pushing straight to `main` is blocked.
+- After merging, check that "pages build and deployment" succeeded (and "Deploy alerts server" if `worker/`, `scan-core.js`
+  or `l3-core.js` changed).
+- Commit as `koreyamos-tech <koreyamos-tech@users.noreply.github.com>`.
+- Bump `VERSION` in `sw.js` with every change to the page or app files.
+- For a look or layout change, send screenshots (phone width, 390 px). For a "what would you suggest" question, mock it up
+  first and build only once he says yes.
+- Never edit files on the `data` branch by hand. The workflow writes them. The one exception is `data/photos.json`, which is
+  maintained by Korey's scheduled photo task.
+
+## Map of the repo
+- `index.html`: the whole app in one file (inline CSS and JS). The current design is `body.v2`. The page view is on `body`
+  as `view-home`, `view-pro`, `view-photo` or `view-about`.
+- `scan-core.js`: the storm-timer engine (radar along the storm's path, arrival and pass times, confidence, windows). Shared
+  by the app, `scripts/timers.mjs` and the alerts server, so keep it UMD and dependency-free.
+- `rank-core.js` (target ranking), `l3-core.js` (single-radar Level III decoding), `bzip.js`.
+- `sw.js`: service worker. The page is network-first; app files are cached and refreshed in the background, so the first
+  load after an update can pair a new `index.html` with an old `scan-core.js`. Guard any new `ScanCore.*` call the page
+  makes with a fallback.
+- `worker/`: Cloudflare alerts server (push alerts, lock-screen countdowns). It reads `data/learn.json` every 30 minutes.
+- `scripts/build-targets.mjs`: the main job, run by `.github/workflows/rank-targets.yml` every 15 minutes. It runs
+  rankings, scorecard, couplets, timers, arrivals, learn and the rest, then commits results to the `data` branch.
+- `data/` on `main`: static files only (`towns.json`, `nexrad.json`, `reviews.json`).
+
+## The `data` branch
+`report.json` (yesterday's storm report and report card), `scorecard.json`, `timers.json` (graded storm timers, last 30
+days, newest 400), `learn.json` (everything the app has learned, plus plain-language notes), `targets*.json`,
+`couplets*.json`, `arrivals.json` (people's "rain started" and "wind hit" taps), `photos.json`, `alerts.json` and more.
+
+## Self-learning (`scripts/learn.mjs`)
+Every run re-fits small corrections from graded data: ranking weights, tornado odds, couplet chances, timer arrival and
+pass factors (with a split by measured closing speed), timer confidence (a logistic model, `conf2`), arrival windows, the
+wind lead from people's taps, target peak timing, and chaser crowds. Each one switches on only if it beats the current
+behavior on held-back data (cross-validation), with a margin so it doesn't flicker. The notes in `learn.json` are shown on
+Advanced. It only tunes existing dials; new kinds of patterns need a human-led analysis.
+
+## Storm timers and the safety grade (important context)
+- The report card has a **Chase** grade (targets) and a **Safety** grade, which is 100% storm timers
+  (`scripts/scorecard.mjs`).
+- **Real arrival time** (`scripts/truth.mjs`): the radar's own scans (`l3Arrive`) when read, otherwise the mosaic arrival
+  minus the learned mosaic delay (about 2.4 min). The 5-minute national mosaic runs behind the radars. Until Dec 8, 2026,
+  timers were tuned to it, so storms beat the countdown in 45 of 52 checked cases (median 3.8 min). Learning, grading and
+  timer stats all use `truth()`.
+- **Confidence**: "high" must land within 10 minutes at least 85% of the time on held-back timers (checked on 10 or more),
+  or the line rises toward 0.95. Medium and low calls are shown as **windows** (countdown to the early edge), saved as
+  `win` and graded on the window shown. A narrow window earns more than a wide one; single times use the old scale.
+- Replaying Dec 6, the windows meant no storm arrived before the countdown ended (56 of 184 before the change), but honest
+  windows are about 19 minutes wide, so the precision-based grade stays low.
+- Open follow-ups:
+  - Proposed, not built: add a **"warned in time"** part to the Safety grade (share of storms that arrived after the
+    countdown ended).
+  - A one-time scheduled review on **Dec 15, 2026** analyzes no-show storms (`why` = close / passed / faded) and reports
+    to Korey.
+  - On Dec 6, no simple filter removed more no-shows than good calls.
+
+## Basic page design
+- Order: search → status card and timers → map → your spot (Home / Current location, home and watched places) →
+  12-hour ribbon → What to expect → **What to wear** → storm cards → Right now → Next 12 hours → Forecast in words → Tomorrow hour by hour → The week ahead → Next three days →
+  Storm alerts → Get ready → Learn more → How has the app done?
+- Tap-to-expand cards use `foldCard(id, title, summary, inner, defaultOpen)`. Open/closed state is per device
+  (`tb-folds`). Safety content (warnings, status card, ribbon, What to expect, nearest storm, next three days) never folds.
+  A warning at a watched place opens its fold.
+- Color: temperatures use `tempCol()` (the `TEMP_C` scale). Weather icons get `k-<name>` classes from `ico()`. Each card
+  heading has its own `--hc` accent. The page background follows the sky via `setSky()` (`body[data-sky]`: day, cloud,
+  rain, dusk, night, storm, watch, severe, warn). Warnings stay red and orange and must always stand out. Keep color CSS
+  scoped to Basic (`#home`, card IDs or `body.view-home`).
+- Forecast data: Open-Meteo (hourly forecast issued every 3 hours, cached on the device; bump `HR_VER` when the fields
+  change) and the NWS written forecast from `api.weather.gov`.
+- Wording: plain language, no jargon on Basic, honest about uncertainty, never overstate.
+
+## Testing
+- The cloud workspace usually can't reach weather APIs or CDNs. Test the page in headless Chromium (Playwright is
+  preinstalled) with routes that mock `api.open-meteo.com` and `api.weather.gov`, and that serve Leaflet and topojson from
+  npm. Use a 390 px viewport, and a scale of 2 for screenshots Korey will see.
+- Scripts: `node --check` each changed file. Run `updateLearn` and `updateScorecard` (offline `getJSON`) against a copy of
+  the `data` branch (`git archive origin/data data | tar -x -C <dir>`) and read the notes and report lines.
+- `updateTimers` needs live radar, so check the first workflow run after merging instead.
+- Claude Code on Korey's own computer can reach the live APIs. Use it when a change needs testing against real weather.
+
+## Scheduled tasks on Korey's account
+- Storm photos: 7 AM and 6 PM Central. Adds credited photos of the previous storm day to `data/photos.json` on the
+  `data` branch. Accuracy over quantity, never re-hosts images.
+- No-show timer review: one time, Dec 15, 2026, analysis only.
