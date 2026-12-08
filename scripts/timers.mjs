@@ -12,7 +12,9 @@ const require = createRequire(import.meta.url);
 const L3Core = require("../l3-core.js");
 const ScanCore = require("../scan-core.js");
 import { listL3, getL3, bundledSites } from "./l3scan.mjs";
+import { truth } from "./truth.mjs";
 
+const L3_PER_RUN = 10; // radar-scan arrival reads per run (each up to 15 s); grading and learning now lean on these (scripts/truth.mjs)
 const FILE = "data/timers.json", DAYS = 30, MAX_OPEN = 24, NEW_PER_RUN = 6, GAP = 12 * 60e3, MIN = 60e3;
 const VALID = "https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json";
 
@@ -44,7 +46,8 @@ const noshowWhy = p => p.near == null ? (p.nearSeen ? "faded" : null) : p.near <
 // those 5 minutes (the midpoint is used). The nearest radar's own low-level scans (Level III N0B, 0.5 degrees, 250 m) come every
 // 1.5 to 5 minutes (more often during severe weather). When the mosaic shows a storm arriving, those scans around the same
 // stretch are read at the spot, and the arrival is placed between the last scan without a core and the first with one. Saved as
-// l3Arrive beside the mosaic time; grading still uses the mosaic until the two have been compared over enough storms.
+// l3Arrive beside the mosaic time. Grading and learning use it as the real arrival (scripts/truth.mjs); timers without it use the
+// mosaic time less the mosaic's usual delay, measured on the timers that have both.
 let SITES = null;
 export async function radarArrival(p, from, to) {
   SITES ||= (() => { try { return [...bundledSites().values()]; } catch { return []; } })();
@@ -108,7 +111,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     p.obs.push([at, over]); if (p.obs.length > 80) p.obs.splice(1, p.obs.length - 80);
     if (!p.actArrive && over) {
       p.actArrive = Math.round((prev[0] + at) / 2); if (gap) p.gapArrive = true;
-      if (L3_ON && l3Tries < 5) { l3Tries++; // the radar's scans from a little before the earlier picture to just after this one (the mosaic can run a few minutes behind)
+      if (L3_ON && l3Tries < L3_PER_RUN) { l3Tries++; // the radar's scans from a little before the earlier picture to just after this one (the mosaic can run a few minutes behind)
         try { const q = await Promise.race([radarArrival(p, prev[0] - 8 * MIN, at + 3 * MIN), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 15e3))]);
           if (q) { p.l3 = q.site; if (q.t) { p.l3Arrive = q.t; p.l3Gap = q.gap; } else p.l3None = q.none || "none"; } } catch (e) { p.l3Err = String(e.message).slice(0, 40); } }
       if (r.over && !r.over.open) { p.predLeave = Math.round(r.over.leave); p.rawLeave = Math.round(r.raw?.leave ?? r.over.leave); } // what "Storm passes" would have said at that moment
@@ -139,27 +142,30 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const r = await predict({ lat, lon }); checked++;
     if (!r || r.slow || r.error || r.over || !r.next || !r.next.solid) continue; // grade what people are actually told: solid storms only
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
-    const place = RankCore.describePlace(towns, lat, lon).place;
+    const place = RankCore.describePlace(towns, lat, lon).place, cf = ScanCore.confidence(r, at), win = ScanCore.roundWindow(cf?.window, at); // the window the app would show, if any
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: ScanCore.confidence(r, at)?.level || null, confP: ScanCore.confidence(r, at)?.p ?? null, confRaw: ScanCore.confidence(r, at)?.raw ?? null, mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), obs: [[at, 0]] });
     made++;
   }
 
   // 3) Scores for the last 30 days
   db.done = db.done.filter(p => now - p.closed < DAYS * 24 * 60 * MIN).slice(-400);
-  const arr = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (p.actArrive - p.predArrive) / MIN);
+  const T = truth(db.done); // real arrival: the radar's own scans, or the mosaic time less its usual delay
+  const arr = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (T.at(p) - p.predArrive) / MIN), arrMosaic = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (p.actArrive - p.predArrive) / MIN);
   const pas = db.done.filter(p => p.actLeave && p.predLeave && !p.gapLeave).map(p => (p.actLeave - p.predLeave) / MIN);
   const graded = db.done.filter(p => p.status !== "timeout" || p.actArrive);
   // Confidence check: for each confidence level, how often the arrival time really landed within 10 minutes (a no-show counts as a miss).
   const byConf = {}; for (const lv of ["high", "medium", "low"]) { const g = graded.filter(p => p.conf === lv && !p.gapArrive && (p.actArrive || p.status === "noshow"));
-    byConf[lv] = { n: g.length, within10: g.filter(p => p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * MIN).length, said: g.length ? +(g.reduce((s, p) => s + (p.confP || 0), 0) / g.length).toFixed(2) : null }; }
+    byConf[lv] = { n: g.length, within10: g.filter(p => p.actArrive && Math.abs(T.at(p) - p.predArrive) <= 10 * MIN).length, said: g.length ? +(g.reduce((s, p) => s + (p.confP || 0), 0) / g.length).toFixed(2) : null }; }
   // Why storms never arrived (timers made since this was recorded), and the shadow radar-scan arrival times: how far the mosaic
   // midpoint sits from the radar's own time (positive = the mosaic says later), and how the timers would grade against it.
   const ns = graded.filter(p => p.status === "noshow"), why = { close: 0, passed: 0, faded: 0, unknown: 0 }; for (const p of ns) why[p.why || "unknown"]++;
   const l3 = db.done.filter(p => p.l3Arrive && p.actArrive && !p.gapArrive), off = l3.map(p => (p.actArrive - p.l3Arrive) / MIN).sort((a, b) => a - b);
   const l3sum = { tried: db.done.filter(p => p.l3 || p.l3Err).length, n: l3.length, offset: off.length ? +off[Math.floor(off.length / 2)].toFixed(1) : null,
     gapSec: l3.length ? Math.round(l3.map(p => p.l3Gap).sort((a, b) => a - b)[Math.floor(l3.length / 2)]) : null, arrive: stats(l3.map(p => (p.l3Arrive - p.predArrive) / MIN)), sameMosaic: stats(l3.map(p => (p.actArrive - p.predArrive) / MIN)) };
-  db.summary = { arrive: stats(arr), pass: stats(pas), noshow: ns.length, noshowWhy: why, graded: graded.length, byConf, l3: l3sum };
+  // windowed calls: how often the storm arrived inside the window that was shown
+  const wd = db.done.filter(p => p.win && p.actArrive && !p.gapArrive), inWin = wd.filter(p => T.at(p) >= p.win[0] && T.at(p) <= p.win[1]).length;
+  db.summary = { arrive: stats(arr), arriveMosaic: stats(arrMosaic), lag: T.lag, windows: { n: wd.length, inside: inWin }, pass: stats(pas), noshow: ns.length, noshowWhy: why, graded: graded.length, byConf, l3: l3sum };
   db.recent = db.done.slice(-12).reverse().map(p => ({ place: p.place, made: p.made, predArrive: p.predArrive, actArrive: p.actArrive || null,
     predLeave: p.predLeave || null, actLeave: p.actLeave || null, status: p.status, why: p.why || null, mph: p.mph, conf: p.conf || null }));
   db.updated = new Date(now).toISOString(); db.radarAt = new Date(at).toISOString();
