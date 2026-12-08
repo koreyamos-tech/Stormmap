@@ -413,6 +413,12 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .th.hd{border-top:0;padding:10px 0 2px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .th .h{font-weight:600;color:var(--mute)}.th .ico{width:20px;height:20px;color:#cfe3ff}.th.storm{background:#ffb02014;border-radius:8px}.th.storm .ico{color:#ffd166}
 .th .c{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.th small{display:block;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* What to wear */
+.wear{border-left:4px solid var(--w)!important}
+.wr-main{display:flex;align-items:center;gap:12px}.wr-main .ico{flex:0 0 38px;width:38px;height:38px;color:var(--w)}
+.wr-main p{margin:0;font-size:16px;font-weight:600;line-height:1.35}
+.wr-x{display:flex;gap:9px;align-items:flex-start;margin-top:10px;font-size:14px;line-height:1.4}.wr-x .ico{flex:0 0 18px;width:18px;height:18px;margin-top:1px;color:var(--accent,#4fb3ff)}
+.wr-n{margin:10px 0 0;font-size:12px;color:var(--mute);line-height:1.4}
 /* Tap-to-expand cards on Basic */
 .hmf>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:44px;margin:-4px 0}
 .hmf>summary::-webkit-details-marker{display:none}
@@ -792,6 +798,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
       <div id="hmBanner"></div>
       <div id="hmRibbon" class="v2-only"></div>
       <div id="hmBrief" class="v2-only"></div>
+      <div id="hmWear" class="v2-only"></div>
       <div id="hmRecap" class="v2-only"></div>
       <div id="hmOther" class="v2-only"></div>
       <div id="hmSea"></div>
@@ -894,6 +901,48 @@ let netOkAt = Date.now(), netFails = 0;
 function netBar(){ const el = $("netBar"); if(!el) return; const off = navigator.onLine === false || (netFails >= 3 && Date.now() - netOkAt > 3*60e3);
   el.classList.toggle("on", off); if(off) el.innerHTML = `<b>No signal since ${esc(new Date(netOkAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> Targets, the map and the last storm positions are saved copies. Warnings, radar and timers can't update until you're back in coverage: keep a weather radio on.`; }
 addEventListener("online", () => { netFails = 0; netBar(); }); addEventListener("offline", netBar); setInterval(netBar, 30e3);
+// What to wear, from how it FEELS outside (temperature with wind chill and humidity) now and over the next 12 hours.
+// Each band names the clothes for that feel. A big swing either way says what to add or shed, and when; rain, storms, wind,
+// snow and strong sun each add one line.
+const WEAR = [ // [feels-like floor °F, what to wear (fits mid-sentence), extra advice, color, icon]
+  [95, "light, loose clothes", "It's dangerously hot: drink water often and take breaks in the shade.", "#ff5a3c", "shirt"],
+  [80, "a T-shirt and shorts", "", "#ff8a3d", "shirt"],
+  [70, "a T-shirt", "", "#ffb020", "shirt"],
+  [60, "long sleeves or a light layer", "", "#ffd166", "shirt"],
+  [50, "a light jacket or hoodie", "", "#6fdcc0", "coat"],
+  [40, "a warm jacket", "", "#58b4ff", "coat"],
+  [25, "a heavy coat, hat and gloves", "", "#7c9bff", "coat"],
+  [0, "a winter coat, hat, gloves and scarf", "", "#a78bfa", "coat"],
+  [-999, "full winter gear, with every bit of skin covered", "Frostbite is a real risk in this cold. Keep trips outside short.", "#c4b5fd", "coat"]];
+const wearAt = f => WEAR.findIndex(w => f >= w[0]);
+const cap1 = t => t.charAt(0).toUpperCase() + t.slice(1);
+function wearHTML(wx){
+  const c = wx?.current, H = wx?.hourly; if(!c || c.apparent_temperature == null || !H?.time?.length) return "";
+  const hrs = H.time.map((t, i) => ({t, f: H.apparent_temperature?.[i] ?? H.temperature_2m[i], pop: H.precipitation_probability?.[i] ?? 0, code: H.weather_code[i], g: H.wind_gusts_10m?.[i] ?? 0, day: H.is_day?.[i]})).slice(1, 13);
+  if(!hrs.length) return "";
+  const at = t => { const h = +t.slice(11, 13); return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`; };
+  const nowF = c.apparent_temperature, now = wearAt(nowF), [, nowW, nowX, col, icon] = WEAR[now];
+  const warm = hrs.reduce((a, b) => b.f > a.f ? b : a), cold = hrs.reduce((a, b) => b.f < a.f ? b : a), wi = wearAt(warm.f), ci = wearAt(cold.f);
+  // Name the change at the first hour it arrives (that's when to act), not at the day's extreme.
+  const first = idx => hrs.find(h => wearAt(h.f) === idx) || warm;
+  let head;
+  if(wi < now && warm.f - nowF >= 10){ const h = first(wi); head = `${cap1(nowW)} now, but dress in layers: by ${at(h.t)} it feels like ${Math.round(h.f)}°, and ${WEAR[wi][1]} is plenty.`; }
+  else if(ci > now && nowF - cold.f >= 10 && WEAR[ci][0] < 70){ const h = hrs.find(x => wearAt(x.f) === ci) || cold; head = `${cap1(nowW)} for now. Take ${WEAR[ci][1]} if you'll be out later: it feels like ${Math.round(h.f)}° by ${at(h.t)}.`; }
+  else head = `${cap1(nowW)}.`;
+  const x = [], storm = hrs.find(h => h.code >= 95), wet = hrs.filter(h => h.pop >= 50), snow = hrs.find(h => (h.code >= 71 && h.code <= 77) || h.code === 85 || h.code === 86);
+  if(storm) x.push(["thunder", `Storms possible around ${at(storm.t)}. Plan to be indoors then: an umbrella is no help with lightning.`]);
+  else if(wet.length) x.push(["umbrella", `Bring a rain jacket or umbrella: rain is likely around ${at(wet[0].t)} (${Math.round(Math.max(...wet.map(h => h.pop)) / 10) * 10}% chance).`]);
+  if(snow) x.push(["snow", `Snow around ${at(snow.t)}: wear boots with good grip.`]);
+  const gust = Math.max(...hrs.map(h => h.g || 0));
+  if(gust >= 30) x.push(["wind", `Windy, with gusts to ${Math.round(gust)} mph. A windproof outer layer helps${wet.length ? ", and umbrellas won't hold up" : ""}.`]);
+  const uv = wx.daily?.uv_index_max?.[0];
+  if(uv >= 6 && hrs.some(h => h.day)) x.push(["sun", `Strong sun (UV ${Math.round(uv)}): sunglasses, a hat and sunscreen.`]);
+  if(nowX) x.unshift([icon === "shirt" ? "heat" : "alert", nowX]);
+  const lo = Math.round(Math.min(nowF, cold.f)), hi = Math.round(Math.max(nowF, warm.f));
+  return `<div class="hm-card wear" style="--w:${col}"><h4>What to wear</h4><div class="wr-main">${ico(icon)}<p>${esc(head)}</p></div>
+    ${x.map(([k, t]) => `<div class="wr-x">${ico(k)}<span>${esc(t)}</span></div>`).join("")}
+    <p class="wr-n">Feels like ${Math.round(nowF)}° now${hi - lo >= 3 ? `, ${lo}° to ${hi}° over the next 12 hours` : ""}. "Feels like" counts wind chill and humidity.</p></div>`;
+}
 // Tap-to-expand cards on Basic. Closed, each shows its title and a one-line summary; which ones you opened is remembered on
 // this device. The fold's state lives outside the card, so it survives the page redrawing the card every few minutes.
 const FOLD_KEY = "tb-folds";
@@ -3493,6 +3542,9 @@ const ICONS = {
   heat: '<path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
   flood: '<path d="M3 16c2 0 2-1.5 4.5-1.5S9.5 16 12 16s2-1.5 4.5-1.5S19 16 21 16M3 20c2 0 2-1.5 4.5-1.5S9.5 20 12 20s2-1.5 4.5-1.5S19 20 21 20"/><path d="M6 12V8l6-4.5L18 8v4"/>',
   fire: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.3 2.4-5.3 3.7-7.8.4 2 1.6 3 2.6 3.5.1-2.6 1.2-5 3.4-7 .2 3.6 3.3 5.7 3.3 10.8 0 3.9-2.7 6.7-6.5 6.7z"/>',
+  shirt: '<path d="M8.5 3.5 4 6l1.8 3.8 2.2-1V20h8V8.8l2.2 1L20 6l-4.5-2.5c-.5 1.4-1.9 2.3-3.5 2.3s-3-.9-3.5-2.3z"/>',
+  coat: '<path d="M9 3.5 5.2 5.4 4 20h7V10L9 3.5zM15 3.5l3.8 1.9L20 20h-7V10l2-6.5z"/><path d="M9 3.5h6L12 9z"/>',
+  umbrella: '<path d="M3 12.5a9 9 0 0 1 18 0z"/><path d="M12 12.5v6a2 2 0 0 1-4 0"/><path d="M12 3.5v-1"/>',
   wave: '<path d="M3 15c3-6 7-7 9-3s5 3 9-3M3 19c3-3 6-3 9-1s6 2 9-1"/>',
 };
 const ico = (n, cls = "") => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.alert}</svg>`;
@@ -3779,7 +3831,7 @@ function ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, e
 let homeSeq = 0;
 async function renderHomeV2(moved){
   homeLyr.clearLayers();
-  for(const id of ["hmOther", "hmNow", "hmHours", "hmReports", "hmRibbon"]) if(!homeLoc) $(id).innerHTML = "";
+  for(const id of ["hmOther", "hmNow", "hmHours", "hmReports", "hmRibbon", "hmWear"]) if(!homeLoc) $(id).innerHTML = "";
   if(!homeLoc){
     ansHome = ansHTML("info", "Start here", "Where are you?", "This page tells you in plain words if severe weather is coming to your spot, when, and what to do.", ico("eye"), "", "Tap Use my location below, or tap your spot on the map."); showAnswer();
     $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location"; renderSpots();
@@ -3969,6 +4021,7 @@ async function renderHomeV2(moved){
   showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
+    try { $("hmWear").innerHTML = wearHTML(wx); } catch(e){ console.error("wear", e); $("hmWear").innerHTML = ""; }
     $("hmNow").innerHTML = `<div class="hm-card"><h4>Right now</h4><div class="now-main">${ico(wk)}<span class="t">${Math.round(c.temperature_2m)}°</span><div><div class="c">${esc(wl)}</div><div class="f">Feels like ${Math.round(c.apparent_temperature)}°</div></div></div>
       <div class="now-grid"><div>${ico("wind")}<b>${dirName(c.wind_direction_10m)} ${Math.round(c.wind_speed_10m)} mph</b>gusts ${Math.round(c.wind_gusts_10m)}</div><div>${ico("drop")}<b>${Math.round(c.relative_humidity_2m)}%</b>humidity</div><div>${ico("leaf")}<b style="color:${acol}">${a != null ? "AQI " + Math.round(a) : "–"}</b>${esc(al)} air</div></div></div>`;
     const H = wx.hourly, hrs = H.time.map((t, i) => ({t, temp: H.temperature_2m[i], pop: H.precipitation_probability?.[i], code: H.weather_code[i], day: H.is_day?.[i], ws: H.wind_speed_10m?.[i], wg: H.wind_gusts_10m?.[i], wd: H.wind_direction_10m?.[i]})).slice(0, 13);
@@ -3991,7 +4044,7 @@ async function renderHomeV2(moved){
             <span class="t"><i>${tn}°</i><span class="bar"><u style="left:${((D.temperature_2m_min[i] - lo) / span * 100).toFixed(0)}%;right:${((hi - D.temperature_2m_max[i]) / span * 100).toFixed(0)}%"></u></span><b>${tx}°</b></span></div>`; }).join("")}
         <p class="wk-n">From the forecast models (Open-Meteo), updated through the day. Days 5 to 7 are a rough guide. For severe storm risk, see "Next three days".</p>`, true);
     } else $("hmWeek").innerHTML = "";
-  } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; $("hmWords").innerHTML = ""; $("hmTomorrow").innerHTML = ""; }
+  } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; $("hmWords").innerHTML = ""; $("hmTomorrow").innerHTML = ""; $("hmWear").innerHTML = ""; }
   // 4b) Next 12 hours at a glance: one color bar
   $("hmRibbon").innerHTML = ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf, meter: meterHTML(lv1, `Severe storm risk ${tonight}`)});
   const dayLv = {}, dayValid = {};
