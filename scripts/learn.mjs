@@ -11,6 +11,7 @@
 // Output: data/learn.json, read by the app, this job and the alerts server.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { truth } from "./truth.mjs";
 const ScanCore = createRequire(import.meta.url)("../scan-core.js"); // the timer engine: the learned confidence uses its feature list so the two can never drift apart
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
@@ -147,17 +148,17 @@ export function fitCouplet(cp) {
 // was: the timer section of the last saved learn.json, so a correction that is already on only switches off when it stops
 // winning outright, and one that is off needs a clear margin to switch on. Otherwise a result near the line would flicker.
 export function fitTimer(tm, was = null) {
-  const done = tm?.done || [], med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 1; };
+  const done = tm?.done || [], T = truth(done), at = T.at, med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 1; };
   const one = (ratios, need) => { const r = ratios.filter(x => isFinite(x) && x > 0.3 && x < 3), n = r.length, f = clamp(1 + (med(r) - 1) * n / (n + 6), 0.6, 2.2); // misses were large on the first night, so corrections may be large too
     return { n, f: +f.toFixed(3), need, active: n >= need && Math.abs(f - 1) >= 0.02 }; };
-  const arrOf = m => done.filter(p => (p.m || 1) === m && p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (p.actArrive - p.made) / lead : NaN; });
+  const arrOf = m => done.filter(p => (p.m || 1) === m && p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (at(p) - p.made) / lead : NaN; }); // against the real arrival (scripts/truth.mjs)
   const pas = done.filter(p => p.actLeave && p.actArrive && (p.rawLeave ?? p.predLeave) && !p.gapLeave).map(p => { const d = (p.rawLeave ?? p.predLeave) - p.actArrive; return d > 3 * 60e3 ? (p.actLeave - p.actArrive) / d : NaN; });
   // arrive: for predictions made from storm-tracking motion alone (the alerts server); arrive2: for predictions that measured the closing speed (the app)
-  const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6) };
-  out.arrive2.bySpeed = fitBySpeed(done, 0.9, !!was?.arrive2?.bySpeed?.active);
-  out.conf = fitConf(done, !!was?.conf?.active);
-  out.conf2 = fitConf2(done, !!was?.conf2?.active);
-  out.window = fitWindow(done, out.conf);
+  const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6), lag: T.lag };
+  out.arrive2.bySpeed = fitBySpeed(done, 0.9, !!was?.arrive2?.bySpeed?.active, at);
+  out.conf = fitConf(done, !!was?.conf?.active, at);
+  out.conf2 = fitConf2(done, !!was?.conf2?.active, undefined, at);
+  out.window = fitWindow(done, out.conf, at);
   return out;
 }
 // Learned confidence: the measured chance that a timer lands within 10 minutes, from the three things that have separated good
@@ -165,9 +166,9 @@ export function fitTimer(tm, was = null) {
 // model is fit to every graded timer (a storm that never arrived is a miss). It only switches on when, on timers held back
 // from the fit (4 rotating folds), it scores better than both "every call is average" and the old rule-of-thumb confidence.
 // Levels: high = 85% or better, medium = 65 to 85%, low = under 65%.
-export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85]) {
+export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85], at = p => p.actArrive) {
   const rows = done.filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow") && p.maxDbz != null && p.mph != null)
-    .map(p => ({ made: p.made, x: ScanCore.confX(((p.rawArrive ?? p.predArrive) - p.made) / 60e3, p.maxDbz, p.mph * 1.609), y: p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3 ? 1 : 0, old: p.confRaw ?? p.confP })).sort((a, b) => a.made - b.made);
+    .map(p => ({ made: p.made, x: ScanCore.confX(((p.rawArrive ?? p.predArrive) - p.made) / 60e3, p.maxDbz, p.mph * 1.609), y: p.actArrive && Math.abs(at(p) - p.predArrive) <= 10 * 60e3 ? 1 : 0, old: p.confRaw ?? p.confP })).sort((a, b) => a.made - b.made);
   const sig = z => 1 / (1 + Math.exp(-z)), dot = (w, x) => w.reduce((t, v, i) => t + v * x[i], 0);
   const fit = xs => { const k = xs[0].x.length, w = new Array(k).fill(0), n = xs.length;
     for (let it = 0; it < 1500; it++) { const g = new Array(k).fill(0); for (const r of xs) { const e = sig(dot(w, r.x)) - r.y; for (let j = 0; j < k; j++) g[j] += e * r.x[j]; }
@@ -175,10 +176,17 @@ export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85]) {
     return w; };
   const res = { n: rows.length, need: 100, levels: LEVELS, active: false }; if (rows.length < res.need) return res;
   res.w = fit(rows).map(v => +v.toFixed(3));
-  let bm = 0, bc = 0, bo = 0; const lv = { high: [0, 0], medium: [0, 0], low: [0, 0] };
+  let bm = 0, bc = 0, bo = 0; const lv = { high: [0, 0], medium: [0, 0], low: [0, 0] }, held = [];
   for (let k = 0; k < 4; k++) { const tr = rows.filter((_, i) => i % 4 !== k), w = fit(tr), base = tr.reduce((t, r) => t + r.y, 0) / tr.length;
-    for (const r of rows.filter((_, i) => i % 4 === k)) { const q = sig(dot(w, r.x)), L = q >= LEVELS[1] ? "high" : q >= LEVELS[0] ? "medium" : "low"; lv[L][0]++; lv[L][1] += r.y;
+    for (const r of rows.filter((_, i) => i % 4 === k)) { const q = sig(dot(w, r.x)); held.push([q, r.y]);
       bm += (q - r.y) ** 2; bc += (base - r.y) ** 2; bo += ((r.old ?? base) - r.y) ** 2; } }
+  // "High" has to earn its name: on held-back timers, calls at or above the high line must land within 10 minutes at least 85%
+  // of the time (checked on 10 or more). If they don't, or there are too few to show it, the line is raised, up to 0.95, where
+  // almost nothing is called high. Until timers prove they can be that sure, they are shown as windows instead of single times.
+  let hiCut = 0.95;
+  for (const c of [0.85, 0.87, 0.89, 0.91, 0.93].filter(c => c >= LEVELS[1])) { const g = held.filter(([q]) => q >= c); if (g.length >= 10 && g.filter(([, y]) => y).length / g.length >= 0.85) { hiCut = c; break; } }
+  res.levels = [LEVELS[0], hiCut];
+  for (const [q, y] of held) { const L = q >= hiCut ? "high" : q >= LEVELS[0] ? "medium" : "low"; lv[L][0]++; lv[L][1] += y; }
   res.cv = { model: +(bm / rows.length).toFixed(4), constant: +(bc / rows.length).toFixed(4), old: +(bo / rows.length).toFixed(4) };
   res.held = Object.fromEntries(Object.entries(lv).map(([k, [n, h]]) => [k, { n, hits: h }]));
   res.active = res.cv.model <= res.cv.constant - (wasOn ? 0 : 0.005) && res.cv.model <= res.cv.old;
@@ -187,13 +195,14 @@ export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85]) {
 // Arrival windows for calls that aren't high confidence. For each level, how early and how late storms really came compared
 // with the countdown, as a share of the time that was left (the middle 70% of graded timers). The app shows that span as a
 // window, such as "4:15 to 4:40", in place of a single minute. Few graded timers at a level pull the window toward a default.
-export function fitWindow(done, conf) {
+export function fitWindow(done, conf, at = p => p.actArrive) {
   const DEF = { medium: [0.6, 1.3], low: [0.4, 1.4] }, m = conf && conf.active ? conf.map : null;
   const cal = x => { if (!m || !m.length) return x; if (x <= m[0][0]) return m[0][1]; for (let i = 1; i < m.length; i++) if (x <= m[i][0]) { const a = m[i - 1], b = m[i]; return b[0] > a[0] ? a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) : b[1]; } return m[m.length - 1][1]; };
   const lvl = q => q >= 0.72 ? "high" : q >= 0.55 ? "medium" : "low", out = {};
   for (const L of ["medium", "low"]) {
-    const r = done.filter(p => p.actArrive && !p.gapArrive && (p.confRaw ?? p.confP) != null && p.predArrive - p.made > 4 * 60e3 && lvl(cal(p.confRaw ?? p.confP)) === L)
-      .map(p => (p.actArrive - p.made) / (p.predArrive - p.made)).sort((a, b) => a - b), n = r.length, w = n / (n + 10), q = f => r[Math.min(n - 1, Math.floor(f * n))];
+    // grouped by the level the timer was given when it was made (older timers without one: from their stated chance)
+    const r = done.filter(p => p.actArrive && !p.gapArrive && p.predArrive - p.made > 4 * 60e3 && (p.conf ? p.conf === L : (p.confRaw ?? p.confP) != null && lvl(cal(p.confRaw ?? p.confP)) === L))
+      .map(p => (at(p) - p.made) / (p.predArrive - p.made)).sort((a, b) => a - b), n = r.length, w = n / (n + 10), q = f => r[Math.min(n - 1, Math.floor(f * n))];
     const lo = n ? DEF[L][0] + (q(0.15) - DEF[L][0]) * w : DEF[L][0], hi = n ? DEF[L][1] + (q(0.85) - DEF[L][1]) * w : DEF[L][1];
     out[L] = { n, r: [+clamp(lo, 0.2, 0.95).toFixed(2), +clamp(hi, 1.05, 2).toFixed(2)], active: n >= 12 };
   }
@@ -203,9 +212,9 @@ export function fitWindow(done, conf) {
 // with what happened (a storm that never arrived counts as a miss) and builds a map from the stated chance to the real one.
 // A higher stated chance never maps to a lower real one. The map only switches on if it scores better (Brier score) on
 // timers held back from the fit.
-export function fitConf(done, wasOn = false) {
+export function fitConf(done, wasOn = false, arrAt = p => p.actArrive) {
   const rows = done.filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow") && (p.confRaw ?? p.confP) != null)
-    .map(p => ({ made: p.made, x: p.confRaw ?? p.confP, y: p.actArrive && Math.abs(p.actArrive - p.predArrive) <= 10 * 60e3 ? 1 : 0 })).sort((a, b) => a.made - b.made);
+    .map(p => ({ made: p.made, x: p.confRaw ?? p.confP, y: p.actArrive && Math.abs(arrAt(p) - p.predArrive) <= 10 * 60e3 ? 1 : 0 })).sort((a, b) => a.made - b.made);
   const EDG = [0, 0.62, 0.72, 0.76, 0.82, 0.88, 0.93, 1.01], M = 4;
   const build = xs => { let bins = [];
     for (let i = 0; i + 1 < EDG.length; i++) { const g = xs.filter(r => r.x >= EDG[i] && r.x < EDG[i + 1]); if (!g.length) continue;
@@ -225,10 +234,10 @@ export function fitConf(done, wasOn = false) {
 // tracked speed (ratio under 0.9), storms have been beating the countdown by much more than when the two speeds agree. So the
 // correction is split in two at that line. It only switches on if, on timers held back from the fit (4 rotating folds), the
 // split puts at least 2 points more timers within 5 minutes than the single correction does.
-export function fitBySpeed(done, CUT = 0.9, wasOn = false) {
+export function fitBySpeed(done, CUT = 0.9, wasOn = false, at = p => p.actArrive) {
   const med = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   const rows = done.filter(p => (p.m || 1) === 2 && p.actArrive && !p.gapArrive && p.obsKmh && p.mph).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made;
-    return { made: p.made, lead, act: p.actArrive - p.made, r: (p.actArrive - p.made) / lead, oc: p.obsKmh / (p.mph * 1.609) }; }).filter(x => x.lead > 5 * 60e3 && x.r > 0.3 && x.r < 3).sort((a, b) => a.made - b.made);
+    return { made: p.made, lead, act: at(p) - p.made, r: (at(p) - p.made) / lead, oc: p.obsKmh / (p.mph * 1.609) }; }).filter(x => x.lead > 5 * 60e3 && x.r > 0.3 && x.r < 3).sort((a, b) => a.made - b.made);
   const shr = rs => rs.length ? clamp(1 + (med(rs) - 1) * rs.length / (rs.length + 6), 0.5, 2.2) : 1;
   const fit = xs => ({ flat: shr(xs.map(x => x.r)), slow: shr(xs.filter(x => x.oc < CUT).map(x => x.r)), fast: shr(xs.filter(x => x.oc >= CUT).map(x => x.r)) });
   const nS = rows.filter(x => x.oc < CUT).length, nF = rows.length - nS, all = fit(rows), res = { cut: CUT, slow: +all.slow.toFixed(3), fast: +all.fast.toFixed(3), n: [nS, nF], need: [20, 20], active: false };
@@ -251,6 +260,9 @@ export function updateLearn({ now = Date.now() } = {}) {
     : `Tornado odds: ${t.n < t.need ? `collecting (${t.n} of ${t.need} verified picks)` : "matching what happened, no change"}.`);
   N.push(c.active ? `Couplet tornado chances: corrected from ${c.n} verified couplets (${c.hits} followed by a tornado). ${c.bins.filter(b => Math.abs(b.now - b.said) >= 0.02).map(b => `~${Math.round(b.said * 100)}% now shows ~${Math.round(b.now * 100)}%`).join("; ")}.`
     : `Couplet tornado chances: ${c.n < c.need ? `collecting (${c.n} of ${c.need} fully verified couplets)` : "matching what happened, no change"}.`);
+  const lg = out.timer.lag;
+  N.push(lg.active ? `Real arrival times: the radar mosaic shows storms arriving about ${lg.min} min after the radars' own scans do (${lg.n} timers checked both ways), so timers are graded and tuned to the radar scans, or to the mosaic time moved ${lg.min} min earlier where the scans weren't read.`
+    : `Real arrival times: collecting (${lg.n} of ${lg.need} timers checked against the radars' own scans). Until then timers are graded against the radar mosaic.`);
   N.push(a.active ? `Storm arrival timers: storms have been arriving ${a.f > 1 ? "later" : "sooner"} than first predicted, so countdowns now run ${pct(a.f)} ${a.f > 1 ? "longer" : "shorter"} (${a.n} graded storms).`
     : `Storm arrival timers: ${a.n < a.need ? `collecting (${a.n} of ${a.need} graded storms)` : "on target, no change"}.`);
   const bs = out.timer.arrive2.bySpeed;
@@ -259,15 +271,15 @@ export function updateLearn({ now = Date.now() } = {}) {
     : `Storm arrival timers, second correction: collecting (${bs.n[0]} and ${bs.n[1]} of 20 graded storms in each group).`);
   const cf = out.timer.conf, worst = cf && [...cf.bins].filter(b => b.n >= 5).sort((x, y) => Math.abs(y.now - y.said) - Math.abs(x.now - x.said))[0];
   const c2 = out.timer.conf2, hb = c2?.held, sh = L => hb[L].n ? `${L} ${hb[L].hits} of ${hb[L].n}` : `${L} none`;
-  if (c2) N.push(c2.active ? `Timer confidence: now the measured chance that a call lands within 10 minutes, worked out from how far away the storm is, how strong its core is and how fast it is moving (${c2.n} graded timers). High means 85% or better, medium 65 to 85%, low under 65%. On timers held back for testing, calls landed within 10 minutes: ${["high", "medium", "low"].map(sh).join(", ")}.`
+  if (c2) N.push(c2.active ? `Timer confidence: now the measured chance that a call lands within 10 minutes, worked out from how far away the storm is, how strong its core is and how fast it is moving (${c2.n} graded timers). ${c2.levels?.[1] > 0.93 ? "No kind of call has yet proven it lands within 10 minutes 85% of the time, so nothing is called high and every countdown is shown as a window" : `High means ${Math.round((c2.levels?.[1] ?? 0.85) * 100)}% or better`}, medium 65% and up, low under 65%. On timers held back for testing, calls landed within 10 minutes: ${["high", "medium", "low"].map(sh).join(", ")}.`
     : c2.cv ? `Timer confidence: a learned version was tested on ${c2.n} graded timers but didn't beat the current labels on held-back timers, so the current labels stay.`
     : `Timer confidence: collecting (${c2.n} of ${c2.need} graded timers before a learned version is tested).`);
   if (cf && !(c2 && c2.active)) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`
     : cf.cv ? `Timer confidence: the stated confidence levels were checked against ${cf.n} graded timers and re-fitting them didn't score better on held-back timers, so they are unchanged.`
     : `Timer confidence: collecting (${cf.n} of ${cf.need} graded timers).`);
-  const wn = out.timer.window; // only low-confidence calls are shown as a window
-  if (wn) N.push(wn.low.active ? `Arrival windows: low-confidence calls are shown as a window, not a single minute. From ${wn.low.n} graded low-confidence timers, those storms have come anywhere from ${Math.round(wn.low.r[0] * 100)}% to ${Math.round(wn.low.r[1] * 100)}% of the countdown, so that is the window shown.`
-    : `Arrival windows: low-confidence calls are shown as a window. Its width is a starting guess until 12 of those timers are graded (${wn.low.n} so far).`);
+  const wn = out.timer.window; // medium- and low-confidence calls are shown as a window; only high-confidence calls get a single time
+  if (wn) for (const L of ["medium", "low"]) N.push(wn[L].active ? `Arrival windows (${L} confidence): shown as a window, not a single minute. From ${wn[L].n} graded ${L}-confidence timers, those storms have come anywhere from ${Math.round(wn[L].r[0] * 100)}% to ${Math.round(wn[L].r[1] * 100)}% of the countdown, so that is the window shown.`
+    : `Arrival windows (${L} confidence): shown as a window. Its width is a starting guess until 12 of those timers are graded (${wn[L].n} so far).`);
   const ar = read("data/arrivals.json");
   // How far ahead of the rain the wind arrives: from people's "Wind hit" taps once there are 8 that can be compared, else a starting guess.
   { const w = ar?.by?.wind, ok = w && w.compared >= 8 && w.medianMin != null; out.timer.windLead = { min: ok ? +clamp(-w.medianMin, 0, 15).toFixed(1) : 4, n: w?.compared || 0, need: 8, active: !!ok };

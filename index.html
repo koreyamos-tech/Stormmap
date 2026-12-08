@@ -3964,8 +3964,9 @@ async function renderHomeV2(moved){
   const passTxt = scan?.over && !scan.over.open ? `Storm passes in ${cd(scan.over.leave)}.` : "";
   // Not a high-confidence call: show a window (earliest to latest likely arrival, rounded out to 5-minute marks) and count
   // down to the earliest, so nobody is told "40 minutes" about a storm that could be here in 20.
-  const win = (() => { const w = scan?.next && !scan.next.stalled ? ScanCore.confidence(scan)?.window : null; if(!w) return null; const F = 5 * 60e3;
-    return [Math.max(Date.now() + 60e3, Math.floor(w[0] / F) * F), Math.ceil(w[1] / F) * F]; })();
+  // (the fallback covers a cached older scan-core.js for the one load after an update)
+  const roundWin = ScanCore.roundWindow || ((w, now = Date.now()) => w ? [Math.max(now + 60e3, Math.floor(w[0] / 3e5) * 3e5), Math.ceil(w[1] / 3e5) * 3e5] : null);
+  const win = scan?.next && !scan.next.stalled ? roundWin(ScanCore.confidence(scan)?.window) : null;
   const winTxt = win ? `${clock(win[0])} to ${clock(win[1])}` : "", winAnd = win ? `${clock(win[0])} and ${clock(win[1])}` : "", winShort = win ? `${clock(win[0]).replace(/\s?[AP]M$/i, "")}–${clock(win[1])}` : "";
   // The countdown ends at the wind (the gust front), a few minutes ahead of the heavy rain. For a window, at its early edge.
   const windLead = scan?.next?.windLead ?? 4, windAt = !scan?.next ? null : win ? Math.max(Date.now() + 60e3, win[0] - windLead * 60e3) : (scan.next.wind ?? scan.next.arrive);
