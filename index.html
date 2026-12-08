@@ -405,6 +405,15 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .hours .hr .ico{width:24px;height:24px;color:#cfe3ff;margin:4px auto 0;display:block}
 .hours .hr.storm{border-color:#ffb02099;background:#ffb02014}.hours .hr.storm .ico{color:#ffd166}
 .hours .hr .p{color:#8fd0ff}
+.hours .hr .w,.hours .hr .g{display:block;font-size:11px;white-space:nowrap;margin-top:2px}.hours .hr .g{color:#ffd166}.hours .hr .g.hi,.th small.hi{color:#ff8a1f}
+.fcw p{margin:0 0 10px;font-size:14px;line-height:1.45}.fcw p b{display:block;font-size:13px;color:var(--accent,#4fb3ff);margin-bottom:2px}
+.tmw .fcw{margin:10px 0 4px;padding:10px 12px;border-radius:12px;background:var(--card2,#ffffff0a)}.tmw .fcw p:last-child{margin-bottom:0}
+.tm-sun{margin:0;font-size:12.5px;color:var(--mute)}
+.th{display:grid;grid-template-columns:30px 20px minmax(0,1fr) 54px 38px 62px;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--hair,#ffffff0f);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.2}
+.th.hd{border-top:0;padding:10px 0 2px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+.th .h{font-weight:600;color:var(--mute)}.th .ico{width:20px;height:20px;color:#cfe3ff}.th.storm{background:#ffb02014;border-radius:8px}.th.storm .ico{color:#ffd166}
+.th .c{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.th small{display:block;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th .tp b{font-size:15px;font-weight:600}.th .rn{color:#8fd0ff99}.th .rn.wet{color:#8fd0ff;font-weight:600}.th .wd{white-space:nowrap}
 .d3{display:grid;gap:10px}
 .dcard{background:var(--card2);border-radius:14px;padding:12px;border-left:4px solid var(--c)}
 .dcard .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
@@ -777,7 +786,9 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
         </details>
       </div>
       <div id="hmNow" class="v2-only"></div>
+      <div id="hmWords" class="v2-only"></div>
       <div id="hmHours" class="v2-only"></div>
+      <div id="hmTomorrow" class="v2-only"></div>
       <div id="hmWeek" class="v2-only"></div>
       <div id="hmReports" class="v2-only"></div>
       <div id="hmReady" class="v2-only"></div>
@@ -3530,27 +3541,78 @@ async function wxAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
   if(wxCache && wxCache.k === k && Date.now() - wxCache.at < 10*60e3) return wxCache.v;
   const q = new URLSearchParams({latitude: lat.toFixed(3), longitude: lon.toFixed(3), current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day",
-    hourly: "temperature_2m,precipitation_probability,weather_code,is_day", daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max", forecast_days: "7", forecast_hours: "16", temperature_unit: "fahrenheit", wind_speed_unit: "mph", timezone: "auto"});
+    hourly: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_gusts_10m_max,sunrise,sunset,uv_index_max",
+    forecast_days: "7", forecast_hours: "50", temperature_unit: "fahrenheit", wind_speed_unit: "mph", precipitation_unit: "inch", timezone: "auto"});
   const v = issueHourly(k, await getJSON("https://api.open-meteo.com/v1/forecast?" + q)); wxCache = {k, at: Date.now(), v}; return v;
 }
 // The hourly forecast is issued every 3 hours (12, 3, 6 and 9 o'clock, local time) and stamped, instead of shifting every few
-// minutes. "Right now" and the week stay live. Each issue fetches 16 hours, so 12 hours ahead always remain until the next
-// one; the hours roll forward as they pass. The issue is remembered on this device so a reload doesn't reissue it.
-const HR_BLOCK = 3 * 3600e3, HR_KEY = "hourlyIssue";
+// minutes. "Right now" and the week stay live. Each issue fetches 50 hours: 12 hours ahead always remain until the next one,
+// and all of tomorrow is always covered (for "Tomorrow, hour by hour"). The hours roll forward as they pass. The issue is
+// remembered on this device so a reload doesn't reissue it.
+const HR_BLOCK = 3 * 3600e3, HR_KEY = "hourlyIssue", HR_VER = 2;
 let hrIssue = null;
 function issueHourly(k, v){
   const d = new Date(), blk = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(d.getHours() / 3) * 3).getTime();
   if(!hrIssue){ try { hrIssue = JSON.parse(localStorage.getItem(HR_KEY) || "null"); } catch { } }
-  if(!hrIssue || hrIssue.k !== k || hrIssue.blk !== blk || !hrIssue.hourly?.time?.length){
+  if(!hrIssue || hrIssue.ver !== HR_VER || hrIssue.k !== k || hrIssue.blk !== blk || !hrIssue.hourly?.time?.length){
     if(!v?.hourly) return v;
-    hrIssue = {k, blk, at: Date.now(), off: v.utc_offset_seconds || 0, hourly: v.hourly};
+    hrIssue = {ver: HR_VER, k, blk, at: Date.now(), off: v.utc_offset_seconds || 0, hourly: v.hourly};
     try { localStorage.setItem(HR_KEY, JSON.stringify(hrIssue)); } catch { }
   }
   // Drop the hours already gone (keep the current one), then show 13: now plus the next 12.
   const H = hrIssue.hourly, off = hrIssue.off * 1000, now = Date.now();
   let i0 = H.time.findIndex(t => Date.parse(t + ":00Z") - off > now - 3600e3); if(i0 < 0) i0 = 0;
   const hourly = Object.fromEntries(Object.entries(H).map(([key, arr]) => [key, Array.isArray(arr) ? arr.slice(i0, i0 + 13) : arr]));
-  return {...v, hourly, hourlyAt: hrIssue.at, hourlyNext: blk + HR_BLOCK};
+  return {...v, hourly, hourlyAll: H, hourlyAt: hrIssue.at, hourlyNext: blk + HR_BLOCK};
+}
+// The National Weather Service's own written forecast for the spot (api.weather.gov: points, then the gridpoint forecast).
+// US only; anywhere else, or if it fails, the cards just leave the words out.
+let nwsFcCache = null;
+async function nwsForecastAt(lat, lon){
+  const k = lat.toFixed(2) + "," + lon.toFixed(2);
+  if(nwsFcCache && nwsFcCache.k === k && Date.now() - nwsFcCache.at < 30*60e3) return nwsFcCache.v;
+  const pt = await getJSONt(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`, 12000), url = pt?.properties?.forecast;
+  if(!url) throw new Error("no NWS forecast here");
+  const fc = await getJSONt(url, 15000), periods = fc?.properties?.periods;
+  if(!periods?.length) throw new Error("empty NWS forecast");
+  const v = {periods, office: pt.properties.cwa, updated: fc.properties.updateTime || fc.properties.generatedAt}; nwsFcCache = {k, at: Date.now(), v}; return v;
+}
+const hrLbl = t => { const h = +t.slice(11, 13), m = t.slice(14, 16); return (h % 12 || 12) + (m && m !== "00" ? ":" + m : "") + (h < 12 ? "a" : "p"); };
+// "Today and tonight" in the forecaster's words: the NWS periods before tomorrow.
+function wordsHTML(nws, today){
+  if(!nws) return "";
+  const ps = nws.periods.filter(p => p.startTime.slice(0, 10) <= today).slice(0, 2);
+  if(!ps.length) return "";
+  return `<div class="hm-card fcw"><h4>Forecast in words</h4>${ps.map(p => `<p><b>${esc(p.name)}</b>${esc(p.detailedForecast || p.shortForecast || "")}</p>`).join("")}
+    <p class="wk-n">Written by the National Weather Service${nws.office ? ` (${esc(nws.office)})` : ""}${nws.updated ? `, updated ${esc(new Date(nws.updated).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}.</p></div>`;
+}
+// Tomorrow, hour by hour: a summary line, the NWS words for tomorrow and tomorrow night, then all 24 hours.
+function tomorrowHTML(wx, nws){
+  const H = wx?.hourlyAll, D = wx?.daily, day = D?.time?.[1];
+  if(!H?.time || !day) return "";
+  const rows = H.time.map((t, i) => ({t, temp: H.temperature_2m[i], feel: H.apparent_temperature?.[i], rh: H.relative_humidity_2m?.[i], pop: H.precipitation_probability?.[i] ?? 0,
+    mm: H.precipitation?.[i] ?? 0, code: H.weather_code[i], dayl: H.is_day?.[i], ws: H.wind_speed_10m?.[i], wg: H.wind_gusts_10m?.[i], wd: H.wind_direction_10m?.[i]})).filter(r => r.t.startsWith(day));
+  if(rows.length < 12) return "";
+  const nm = new Date(day + "T12:00:00").toLocaleDateString([], {weekday: "long"});
+  const span = list => list.length ? (list.length === 1 ? hrLbl(list[0].t) : `${hrLbl(list[0].t)}–${hrLbl(list[list.length - 1].t)}`) : "";
+  const wet = rows.filter(r => r.pop >= 40), storms = rows.filter(r => r.code >= 95), topPop = Math.max(...rows.map(r => r.pop)), gust = Math.max(...rows.map(r => r.wg || 0));
+  const total = rows.reduce((s, r) => s + (r.mm || 0), 0), hi = D.temperature_2m_max[1], lo = D.temperature_2m_min[1], uv = D.uv_index_max?.[1];
+  const s = [`High ${Math.round(hi)}°, low ${Math.round(lo)}°.`];
+  s.push(storms.length ? `Thunderstorms possible ${span(storms)}.` : "");
+  s.push(wet.length ? `Rain most likely ${span(wet)} (up to ${Math.round(topPop / 5) * 5}%)${total >= 0.01 ? `, about ${total < 0.1 ? "under 0.1" : total.toFixed(2)} in total` : ""}.` : topPop >= 15 ? `A small chance of rain (up to ${Math.round(topPop / 5) * 5}%).` : "Dry.");
+  if(gust >= 25) s.push(`Gusts up to ${Math.round(gust)} mph.`);
+  const sun = D.sunrise?.[1] && D.sunset?.[1] ? `Sunrise ${hrLbl(D.sunrise[1])} · sunset ${hrLbl(D.sunset[1])}${uv != null ? ` · UV ${Math.round(uv)}` : ""}` : "";
+  const words = nws ? nws.periods.filter(p => p.startTime.slice(0, 10) === day).slice(0, 2) : [];
+  return `<div class="hm-card tmw"><h4>Tomorrow, hour by hour · ${esc(nm)}</h4><p class="wk-s">${esc(s.filter(Boolean).join(" "))}</p>${sun ? `<p class="tm-sun">${esc(sun)}</p>` : ""}
+    ${words.length ? `<div class="fcw">${words.map(p => `<p><b>${esc(p.name)}</b>${esc(p.detailedForecast || p.shortForecast || "")}</p>`).join("")}</div>` : ""}
+    <div class="th hd"><span>Time</span><span></span><span>Sky</span><span>Temp</span><span>Rain</span><span>Wind</span></div>
+    ${rows.map(r => { const [k, word] = wxKind(r.code, r.dayl);
+      return `<div class="th ${r.code >= 95 ? "storm" : ""}"><span class="h">${hrLbl(r.t)}</span>${ico(k)}<span class="c">${esc(r.code >= 96 ? "Storms, hail" : r.code >= 95 ? "Storms" : word)}${r.rh != null ? `<small>${Math.round(r.rh)}% humid</small>` : ""}</span>
+        <span class="tp"><b>${Math.round(r.temp)}°</b>${r.feel != null && Math.abs(r.feel - r.temp) >= 3 ? `<small>feels ${Math.round(r.feel)}°</small>` : ""}</span>
+        <span class="rn ${r.pop >= 40 ? "wet" : ""}">${Math.round(r.pop)}%${r.mm >= 0.01 ? `<small>${r.mm.toFixed(2)} in</small>` : ""}</span>
+        <span class="wd">${r.ws != null ? `${dirName(r.wd || 0)} ${Math.round(r.ws)}` : "–"}${r.wg != null && r.wg >= 20 ? `<small class="${r.wg >= 40 ? "hi" : ""}">gusts ${Math.round(r.wg)}</small>` : ""}</span></div>`; }).join("")}
+    <p class="wk-n">Hourly numbers from the forecast models (Open-Meteo), wind in mph${wx.hourlyAt ? `, issued ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} with the 12-hour forecast` : ""}.${words.length ? " Words from the National Weather Service." : ""} For warnings, always go by the National Weather Service.</p></div>`;
 }
 async function aqAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
@@ -3875,10 +3937,14 @@ async function renderHomeV2(moved){
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
     $("hmNow").innerHTML = `<div class="hm-card"><h4>Right now</h4><div class="now-main">${ico(wk)}<span class="t">${Math.round(c.temperature_2m)}°</span><div><div class="c">${esc(wl)}</div><div class="f">Feels like ${Math.round(c.apparent_temperature)}°</div></div></div>
       <div class="now-grid"><div>${ico("wind")}<b>${dirName(c.wind_direction_10m)} ${Math.round(c.wind_speed_10m)} mph</b>gusts ${Math.round(c.wind_gusts_10m)}</div><div>${ico("drop")}<b>${Math.round(c.relative_humidity_2m)}%</b>humidity</div><div>${ico("leaf")}<b style="color:${acol}">${a != null ? "AQI " + Math.round(a) : "–"}</b>${esc(al)} air</div></div></div>`;
-    const H = wx.hourly, hrs = H.time.map((t, i) => ({t, temp: H.temperature_2m[i], pop: H.precipitation_probability?.[i], code: H.weather_code[i], day: H.is_day?.[i]})).slice(0, 13);
+    const H = wx.hourly, hrs = H.time.map((t, i) => ({t, temp: H.temperature_2m[i], pop: H.precipitation_probability?.[i], code: H.weather_code[i], day: H.is_day?.[i], ws: H.wind_speed_10m?.[i], wg: H.wind_gusts_10m?.[i], wd: H.wind_direction_10m?.[i]})).slice(0, 13);
     const lbl = (t, i) => { if(!i) return "Now"; const h = +t.slice(11, 13); return (h % 12 || 12) + (h < 12 ? "a" : "p"); };
     const stormy = hrs.filter(h => h.code >= 95).length;
-    $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span></div>`).join("")}</div>${wx.hourlyAt ? `<p class="wk-n">Forecast updated ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} · next update ${esc(new Date(wx.hourlyNext).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}. Updated every 3 hours.</p>` : ""}</div>`;
+    $("hmHours").innerHTML = `<div class="hm-card"><h4>Next 12 hours${stormy ? ` · storms in ${stormy} hr${stormy > 1 ? "s" : ""}` : ""}</h4><div class="hours">${hrs.map((h, i) => `<div class="hr ${h.code >= 95 ? "storm" : ""}">${lbl(h.t, i)}${ico(wxKind(h.code, h.day)[0])}<b>${Math.round(h.temp)}°</b><span class="p">${h.pop != null ? Math.round(h.pop) + "%" : ""}</span>${h.ws != null ? `<span class="w">${dirName(h.wd || 0)} ${Math.round(h.ws)}</span>` : ""}${h.wg != null && h.wg >= 25 ? `<span class="g ${h.wg >= 40 ? "hi" : ""}">g${Math.round(h.wg)}</span>` : ""}</div>`).join("")}</div>${wx.hourlyAt ? `<p class="wk-n">Rain chance in blue, wind in mph (g = gusts). Forecast updated ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} · next update ${esc(new Date(wx.hourlyNext).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}. Updated every 3 hours.</p>` : ""}</div>`;
+    // Forecast in words (NWS) and tomorrow hour by hour. The NWS text loads on its own, so the numbers show first.
+    const fcDraw = nws => { $("hmWords").innerHTML = wordsHTML(nws, wx.daily?.time?.[0] || ""); $("hmTomorrow").innerHTML = tomorrowHTML(wx, nws); };
+    fcDraw(nwsFcCache && nwsFcCache.k === lat.toFixed(2) + "," + lon.toFixed(2) ? nwsFcCache.v : null);
+    nwsForecastAt(lat, lon).then(n => { if(seq === homeSeq) fcDraw(n); }).catch(e => console.warn("NWS forecast", e.message));
     // The week ahead: one row per day with the sky, the high and low on a shared scale, rain chance, and a flag on storm days.
     const D = wx.daily;
     if(D?.time?.length){ const lo = Math.min(...D.temperature_2m_min), hi = Math.max(...D.temperature_2m_max), span = Math.max(1, hi - lo), todayKey = D.time[0];
@@ -3887,11 +3953,11 @@ async function renderHomeV2(moved){
       const head = storms.length ? `Thunderstorms possible ${storms.length > 3 ? "on several days" : storms.join(", ")}.` : "No thunderstorms in the forecast this week.";
       $("hmWeek").innerHTML = `<div class="hm-card"><h4>The week ahead</h4><p class="wk-s">${esc(head)}${windy.length ? ` Gusty ${esc(windy.join(", "))}.` : ""}</p>
         ${D.time.map((d, i) => { const c = D.weather_code[i], [k, word] = wxKind(c, true), tn = Math.round(D.temperature_2m_min[i]), tx = Math.round(D.temperature_2m_max[i]), pop = D.precipitation_probability_max?.[i], g = Math.round(D.wind_gusts_10m_max?.[i] || 0);
-          return `<div class="wk ${c >= 95 ? "storm" : ""}"><span class="d">${esc(name(d, i))}</span>${ico(k)}<span class="w"><b>${esc(c >= 96 ? "Storms, hail" : c >= 95 ? "Storms" : word)}</b><small>${pop != null && pop >= 15 ? `${Math.round(pop / 5) * 5}% rain` : "Dry"}${g >= 30 ? ` · gusts ${g} mph` : ""}</small></span>
+          return `<div class="wk ${c >= 95 ? "storm" : ""}"><span class="d">${esc(name(d, i))}</span>${ico(k)}<span class="w"><b>${esc(c >= 96 ? "Storms, hail" : c >= 95 ? "Storms" : word)}</b><small>${pop != null && pop >= 15 ? `${Math.round(pop / 5) * 5}% rain${(D.precipitation_sum?.[i] || 0) >= 0.05 ? `, ${D.precipitation_sum[i].toFixed(2)} in` : ""}` : "Dry"}${g >= 30 ? ` · gusts ${g} mph` : ""}</small></span>
             <span class="t"><i>${tn}°</i><span class="bar"><u style="left:${((D.temperature_2m_min[i] - lo) / span * 100).toFixed(0)}%;right:${((hi - D.temperature_2m_max[i]) / span * 100).toFixed(0)}%"></u></span><b>${tx}°</b></span></div>`; }).join("")}
         <p class="wk-n">From the forecast models (Open-Meteo), updated through the day. Days 5 to 7 are a rough guide. For severe storm risk, see "Next three days".</p></div>`;
     } else $("hmWeek").innerHTML = "";
-  } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; }
+  } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; $("hmWords").innerHTML = ""; $("hmTomorrow").innerHTML = ""; }
   // 4b) Next 12 hours at a glance: one color bar
   $("hmRibbon").innerHTML = ribbonHTML({wx, scan, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf, meter: meterHTML(lv1, `Severe storm risk ${tonight}`)});
   const dayLv = {}, dayValid = {};
