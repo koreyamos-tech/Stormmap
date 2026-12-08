@@ -413,6 +413,29 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .th.hd{border-top:0;padding:10px 0 2px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .th .h{font-weight:600;color:var(--mute)}.th .ico{width:20px;height:20px;color:#cfe3ff}.th.storm{background:#ffb02014;border-radius:8px}.th.storm .ico{color:#ffd166}
 .th .c{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.th small{display:block;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Tap-to-expand cards on Basic */
+.hmf>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:44px;margin:-4px 0}
+.hmf>summary::-webkit-details-marker{display:none}
+.hmf>summary::after{content:"";flex:0 0 9px;height:9px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;margin-right:4px}
+.hmf[open]>summary::after{transform:rotate(45deg)}
+.hmf .fh{flex:1;min-width:0}
+body .hmf .fh h4{margin:0 0 4px}
+.hmf .fs{display:block;font-size:14.5px;font-weight:600;line-height:1.35;color:var(--ink)}
+.hmf .fs .fi{width:18px;height:18px;vertical-align:-3px;margin-right:5px;color:#ffd166}
+.hmf .fs .aon{color:#5fd3c9}
+.hmf[open]>summary{margin-bottom:6px}
+.hmf>.fb>.wk:first-child{border-top:0}
+.hm-tiprow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 2px}
+.hm-tiprow .hm-tip{margin:0;min-width:0}.hm-tiprow .hm-pick{margin:0;flex:0 0 auto}
+.spmore{margin-top:8px;border:1px solid var(--line);border-radius:14px;padding:0 12px}
+.spmore>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:48px}
+.spmore>summary::-webkit-details-marker{display:none}
+.spmore>summary>span{flex:1;min-width:0}.spmore>summary b{display:block;font-size:14px}.spmore>summary small{display:block;font-size:12px;color:var(--mute)}
+.spmore>summary::after{content:"";flex:0 0 8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(-45deg);transition:transform .15s;margin-right:4px}
+.spmore[open]>summary::after{transform:rotate(45deg)}
+.spmore[open]{padding-bottom:12px}
+.spmore .spwarn{font-style:normal;font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px}.spmore .spwarn.red{background:#ff4d6d26;color:#ff8fa3}.spmore .spwarn.or{background:#ffb02026;color:#ffd166}
+.spmore .plc{margin-top:10px}
 .th .tp b{font-size:15px;font-weight:600}.th .rn{color:#8fd0ff99}.th .rn.wet{color:#8fd0ff;font-weight:600}.th .wd{white-space:nowrap}
 .d3{display:grid;gap:10px}
 .dcard{background:var(--card2);border-radius:14px;padding:12px;border-left:4px solid var(--c)}
@@ -764,9 +787,8 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
   <aside>
     <section id="home" class="home-only">
       <div class="hm-loc"><div><div class="hm-k" id="hmSpotK">Your spot</div><div class="hm-place" id="hmPlace">Not set yet</div></div><button type="button" id="hmLoc">Use my location</button></div>
+      <div class="hm-tiprow"><div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div><button type="button" id="hmPick" class="hm-pick">Pick a spot on the map</button></div>
       <div id="hmSpots" class="v2-only"></div>
-      <div class="hm-tip" id="hmTip">Or tap anywhere on the map to pick a spot.</div>
-      <button type="button" id="hmPick" class="hm-pick">Pick a spot on the map</button>
       <div id="hmBanner"></div>
       <div id="hmRibbon" class="v2-only"></div>
       <div id="hmBrief" class="v2-only"></div>
@@ -775,6 +797,16 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
       <div id="hmSea"></div>
       <div id="hmStorm"></div>
       <div id="hmTruth"></div>
+      <div id="hmReports" class="v2-only"></div>
+      <div id="hmNow" class="v2-only"></div>
+      <div id="hmHours" class="v2-only"></div>
+      <div id="hmWords" class="v2-only"></div>
+      <div id="hmTomorrow" class="v2-only"></div>
+      <div id="hmWeek" class="v2-only"></div>
+      <div id="hmDays"></div>
+      <div id="hmAlerts"></div>
+      <div id="hmReady" class="v2-only"></div>
+      <div id="hmLearn"></div>
       <div id="hmDone" class="hm-done">
         <div class="k">How has the app done?</div>
         <div id="hmDoneStat"></div>
@@ -785,16 +817,6 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
           <div id="trHome"></div>
         </details>
       </div>
-      <div id="hmNow" class="v2-only"></div>
-      <div id="hmWords" class="v2-only"></div>
-      <div id="hmHours" class="v2-only"></div>
-      <div id="hmTomorrow" class="v2-only"></div>
-      <div id="hmWeek" class="v2-only"></div>
-      <div id="hmReports" class="v2-only"></div>
-      <div id="hmReady" class="v2-only"></div>
-      <div id="hmLearn"></div>
-      <div id="hmDays"></div>
-      <div class="hm-card" id="hmAlerts"></div>
       <button type="button" class="fbGo" style="display:block;width:100%;margin:14px 0 6px;min-height:52px;border-radius:14px;border:1px solid #4fb3ff88;background:#4fb3ff1a;color:var(--ink);font-weight:700;font-size:15px;padding:8px 14px" onclick="document.getElementById('fbBtn').click()">Send feedback<small style="display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px">Tell me what's broken, confusing or missing. Please help me make this better.</small></button>
       <button type="button" class="modeSw" data-go="pro">Switch to Advanced mode<small>Targets, radar tools and couplets for chasers and photographers</small></button>
     </section>
@@ -872,6 +894,16 @@ let netOkAt = Date.now(), netFails = 0;
 function netBar(){ const el = $("netBar"); if(!el) return; const off = navigator.onLine === false || (netFails >= 3 && Date.now() - netOkAt > 3*60e3);
   el.classList.toggle("on", off); if(off) el.innerHTML = `<b>No signal since ${esc(new Date(netOkAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}.</b> Targets, the map and the last storm positions are saved copies. Warnings, radar and timers can't update until you're back in coverage: keep a weather radio on.`; }
 addEventListener("online", () => { netFails = 0; netBar(); }); addEventListener("offline", netBar); setInterval(netBar, 30e3);
+// Tap-to-expand cards on Basic. Closed, each shows its title and a one-line summary; which ones you opened is remembered on
+// this device. The fold's state lives outside the card, so it survives the page redrawing the card every few minutes.
+const FOLD_KEY = "tb-folds";
+let foldSt = (() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "{}") || {}; } catch { return {}; } })();
+const foldOpen = (id, def) => foldSt[id] ?? def;
+// title and sum are HTML: escape anything from outside before passing it in.
+const foldCard = (id, title, sum, inner, def = false, cls = "") => `<details class="hm-card hmf ${cls}" data-fold="${id}"${foldOpen(id, def) ? " open" : ""}><summary><span class="fh"><h4>${title}</h4>${sum ? `<span class="fs">${sum}</span>` : ""}</span></summary><div class="fb">${inner}</div></details>`;
+document.addEventListener("toggle", e => { const d = e.target; if(!d.matches?.("details[data-fold]")) return;
+  if(d.dataset.auto){ delete d.dataset.auto; return; } // opened by the app (a warning), not by you: don't remember it
+  if(foldSt[d.dataset.fold] === d.open) return; foldSt[d.dataset.fold] = d.open; try { localStorage.setItem(FOLD_KEY, JSON.stringify(foldSt)); } catch { } }, true);
 async function getJSONt(url, ms = 12000){ const r = await fetch(url, {signal: AbortSignal.timeout(ms)}); if(!r.ok) throw new Error(new URL(url).host + " returned " + r.status); return r.json(); }
 // Every data request gives up after 30 s, so one stuck connection can't hold up the rest of the app (it just shows "couldn't load").
 async function getJSON(url){ let r; const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
@@ -3180,6 +3212,7 @@ async function placesStatus(){
   for(const p of places){ let r = null; try { r = await placeAlerts(p.ll); } catch {}
     const row = document.querySelector(`#hmSpots .plr[data-pid="${p.id}"]`), line = row?.querySelector(".pls"); if(!line) continue;
     row.classList.toggle("red", !!r && r.lvl === 0); row.classList.toggle("or", !!r && r.lvl > 0 && r.lvl <= 2);
+    if(r && r.lvl <= 2){ const f = row.closest("details.spmore"), w = f?.querySelector(".spwarn"); if(f && !f.open){ f.dataset.auto = "1"; f.open = true; } if(w){ w.hidden = false; w.className = "spwarn " + (r.lvl === 0 ? "red" : "or"); w.textContent = "Warning at a watched place"; } }
     const end = r?.top && (r.top.ends || r.top.expires) ? ` until ${new Date(r.top.ends || r.top.expires).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}` : "";
     line.textContent = !r ? "Couldn't check warnings just now" : r.top ? `${r.top.event}${end}${r.n > 1 ? ` · ${r.n - 1} more` : ""}${p.alert ? " · alerts on" : ""}` : `No warnings or watches${p.alert ? " · alerts on" : ""}`; }
 }
@@ -3187,13 +3220,14 @@ function renderSpots(){
   const el = $("hmSpots"); if(!el) return;
   const mode = atHouse() ? "house" : spotMode === "here" ? "here" : "spot";
   el.innerHTML = `<div class="spseg" role="group" aria-label="Which place to show"><button type="button" data-s="house" class="${mode === "house" ? "on" : ""}" aria-pressed="${mode === "house"}">${ico("home")}Home</button><button type="button" data-s="here" class="${mode === "here" ? "on" : ""}" aria-pressed="${mode === "here"}">${ico("eye")}Current location</button></div>
+    <div id="hmHouse"></div>
+    <details class="spmore" data-fold="spots"${foldOpen("spots", false) ? " open" : ""}><summary><span><b>Home and watched places</b><small>${house ? (atHouse() ? "Showing your home" : "Home saved") : "No home saved"} · ${places.length ? `${places.length} watched` : "none watched"}</small></span><i class="spwarn" hidden></i></summary>
     ${homeLoc && !atHouse() ? `<button type="button" class="spset" data-s="set">${house ? "Make this spot my home instead" : "Set this spot as my home"}</button>` : ""}
     ${house ? `<div class="spnote">${atHouse() ? "Showing your home. Phone alerts are for this spot." : "Phone alerts stay on your home while you look at another place."}</div>` : homeLoc ? `<div class="spnote">Save a home so alerts keep watching your house wherever you are.</div>` : ""}
-    <div id="hmHouse"></div>
     <div class="plc"><div class="plh"><b>Watched places</b><small>${places.length} of ${MAX_PLACES}</small></div>
       ${places.map(p => `<div class="plr${homeLoc && kmBetween(p.ll, homeLoc) < 0.3 ? " on" : ""}" data-pid="${p.id}"><button type="button" class="plgo" data-p="go" data-pid="${p.id}"><span class="pln">${esc(p.name)}</span><span class="pls">Checking warnings…</span></button><button type="button" class="plx" data-p="del" data-pid="${p.id}" aria-label="Stop watching ${esc(p.name)}">×</button></div>`).join("")}
       ${homeLoc && !atHouse() && !placeAt(homeLoc) && places.length < MAX_PLACES ? `<button type="button" class="spset" data-p="add">Watch this spot too</button>` : ""}
-      ${!places.length ? `<div class="spnote">Keep an eye on other places too, like family or work. Search for one or tap it on the map, then tap “Watch this spot too”.</div>` : places.length >= MAX_PLACES && homeLoc && !atHouse() && !placeAt(homeLoc) ? `<div class="spnote">You're watching ${MAX_PLACES} places, the most there's room for. Remove one (×) to add this spot.</div>` : ""}</div>`;
+      ${!places.length ? `<div class="spnote">Keep an eye on other places too, like family or work. Search for one or tap it on the map, then tap “Watch this spot too”.</div>` : places.length >= MAX_PLACES && homeLoc && !atHouse() && !placeAt(homeLoc) ? `<div class="spnote">You're watching ${MAX_PLACES} places, the most there's room for. Remove one (×) to add this spot.</div>` : ""}</div></details>`;
   if(house && homeLoc && !atHouse()) houseStatus();
   if(places.length) placesStatus();
 }
@@ -3584,8 +3618,8 @@ function wordsHTML(nws, today){
   if(!nws) return "";
   const ps = nws.periods.filter(p => p.startTime.slice(0, 10) <= today).slice(0, 2);
   if(!ps.length) return "";
-  return `<div class="hm-card fcw"><h4>Forecast in words</h4>${ps.map(p => `<p><b>${esc(p.name)}</b>${esc(p.detailedForecast || p.shortForecast || "")}</p>`).join("")}
-    <p class="wk-n">Written by the National Weather Service${nws.office ? ` (${esc(nws.office)})` : ""}${nws.updated ? `, updated ${esc(new Date(nws.updated).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}.</p></div>`;
+  return foldCard("words", "Forecast in words", `${esc(ps[0].name)}: ${esc(ps[0].shortForecast || (ps[0].detailedForecast || "").split(". ")[0])}${ps[0].temperature != null ? `, ${ps[0].isDaytime ? "high" : "low"} ${Math.round(ps[0].temperature)}°` : ""}`, `<div class="fcw">${ps.map(p => `<p><b>${esc(p.name)}</b>${esc(p.detailedForecast || p.shortForecast || "")}</p>`).join("")}</div>
+    <p class="wk-n">Written by the National Weather Service${nws.office ? ` (${esc(nws.office)})` : ""}${nws.updated ? `, updated ${esc(new Date(nws.updated).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))}` : ""}.</p>`);
 }
 // Tomorrow, hour by hour: a summary line, the NWS words for tomorrow and tomorrow night, then all 24 hours.
 function tomorrowHTML(wx, nws){
@@ -3604,7 +3638,7 @@ function tomorrowHTML(wx, nws){
   if(gust >= 25) s.push(`Gusts up to ${Math.round(gust)} mph.`);
   const sun = D.sunrise?.[1] && D.sunset?.[1] ? `Sunrise ${hrLbl(D.sunrise[1])} · sunset ${hrLbl(D.sunset[1])}${uv != null ? ` · UV ${Math.round(uv)}` : ""}` : "";
   const words = nws ? nws.periods.filter(p => p.startTime.slice(0, 10) === day).slice(0, 2) : [];
-  return `<div class="hm-card tmw"><h4>Tomorrow, hour by hour · ${esc(nm)}</h4><p class="wk-s">${esc(s.filter(Boolean).join(" "))}</p>${sun ? `<p class="tm-sun">${esc(sun)}</p>` : ""}
+  return foldCard("tomorrow", `Tomorrow hour by hour · ${esc(nm)}`, `${storms.length ? ico("thunder", "fi") : ""}${esc(s.filter(Boolean).join(" "))}`, `${sun ? `<p class="tm-sun">${esc(sun)}</p>` : ""}
     ${words.length ? `<div class="fcw">${words.map(p => `<p><b>${esc(p.name)}</b>${esc(p.detailedForecast || p.shortForecast || "")}</p>`).join("")}</div>` : ""}
     <div class="th hd"><span>Time</span><span></span><span>Sky</span><span>Temp</span><span>Rain</span><span>Wind</span></div>
     ${rows.map(r => { const [k, word] = wxKind(r.code, r.dayl);
@@ -3612,7 +3646,7 @@ function tomorrowHTML(wx, nws){
         <span class="tp"><b>${Math.round(r.temp)}°</b>${r.feel != null && Math.abs(r.feel - r.temp) >= 3 ? `<small>feels ${Math.round(r.feel)}°</small>` : ""}</span>
         <span class="rn ${r.pop >= 40 ? "wet" : ""}">${Math.round(r.pop)}%${r.mm >= 0.01 ? `<small>${r.mm.toFixed(2)} in</small>` : ""}</span>
         <span class="wd">${r.ws != null ? `${dirName(r.wd || 0)} ${Math.round(r.ws)}` : "–"}${r.wg != null && r.wg >= 20 ? `<small class="${r.wg >= 40 ? "hi" : ""}">gusts ${Math.round(r.wg)}</small>` : ""}</span></div>`; }).join("")}
-    <p class="wk-n">Hourly numbers from the forecast models (Open-Meteo), wind in mph${wx.hourlyAt ? `, issued ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} with the 12-hour forecast` : ""}.${words.length ? " Words from the National Weather Service." : ""} For warnings, always go by the National Weather Service.</p></div>`;
+    <p class="wk-n">Hourly numbers from the forecast models (Open-Meteo), wind in mph${wx.hourlyAt ? `, issued ${esc(new Date(wx.hourlyAt).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}))} with the 12-hour forecast` : ""}.${words.length ? " Words from the National Weather Service." : ""} For warnings, always go by the National Weather Service.</p>`, false, "tmw");
 }
 async function aqAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
@@ -3951,11 +3985,11 @@ async function renderHomeV2(moved){
       const name = (d, i) => i === 0 ? "Today" : new Date(d + "T12:00:00").toLocaleDateString([], {weekday: "short"});
       const storms = D.time.map((d, i) => D.weather_code[i] >= 95 ? name(d, i) : null).filter(Boolean), windy = D.time.map((d, i) => (D.wind_gusts_10m_max?.[i] || 0) >= 40 ? name(d, i) : null).filter(Boolean);
       const head = storms.length ? `Thunderstorms possible ${storms.length > 3 ? "on several days" : storms.join(", ")}.` : "No thunderstorms in the forecast this week.";
-      $("hmWeek").innerHTML = `<div class="hm-card"><h4>The week ahead</h4><p class="wk-s">${esc(head)}${windy.length ? ` Gusty ${esc(windy.join(", "))}.` : ""}</p>
+      $("hmWeek").innerHTML = foldCard("week", "The week ahead", `${storms.length ? ico("thunder", "fi") : ""}${esc(head)}${windy.length ? ` Gusty ${esc(windy.join(", "))}.` : ""}`, `
         ${D.time.map((d, i) => { const c = D.weather_code[i], [k, word] = wxKind(c, true), tn = Math.round(D.temperature_2m_min[i]), tx = Math.round(D.temperature_2m_max[i]), pop = D.precipitation_probability_max?.[i], g = Math.round(D.wind_gusts_10m_max?.[i] || 0);
           return `<div class="wk ${c >= 95 ? "storm" : ""}"><span class="d">${esc(name(d, i))}</span>${ico(k)}<span class="w"><b>${esc(c >= 96 ? "Storms, hail" : c >= 95 ? "Storms" : word)}</b><small>${pop != null && pop >= 15 ? `${Math.round(pop / 5) * 5}% rain${(D.precipitation_sum?.[i] || 0) >= 0.05 ? `, ${D.precipitation_sum[i].toFixed(2)} in` : ""}` : "Dry"}${g >= 30 ? ` · gusts ${g} mph` : ""}</small></span>
             <span class="t"><i>${tn}°</i><span class="bar"><u style="left:${((D.temperature_2m_min[i] - lo) / span * 100).toFixed(0)}%;right:${((hi - D.temperature_2m_max[i]) / span * 100).toFixed(0)}%"></u></span><b>${tx}°</b></span></div>`; }).join("")}
-        <p class="wk-n">From the forecast models (Open-Meteo), updated through the day. Days 5 to 7 are a rough guide. For severe storm risk, see "Next three days".</p></div>`;
+        <p class="wk-n">From the forecast models (Open-Meteo), updated through the day. Days 5 to 7 are a rough guide. For severe storm risk, see "Next three days".</p>`, true);
     } else $("hmWeek").innerHTML = "";
   } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; $("hmWords").innerHTML = ""; $("hmTomorrow").innerHTML = ""; }
   // 4b) Next 12 hours at a glance: one color bar
@@ -4254,7 +4288,8 @@ async function renderAlerts(busy){
       ${adv ? `<button type="button" data-a="spot">Use my location as the alert spot</button>` : ""}</div>
       ${!adv && st !== "on" ? `<p class="w">Chasers: the Advanced page adds SPC upgrade and couplet alerts.</p>` : ""}</div>`;
   };
-  $("hmAlerts").innerHTML = body(false); $("proAlerts").innerHTML = body(true);
+  const aSum = st === "on" ? `<b class="aon">On</b>${spot ? ` · ${esc(spot)}` : ""}` : st === "install" ? "Off · add the app to your Home Screen first" : st === "notready" ? "Almost ready: the alerts server is being set up" : st === "blocked" ? "Off · notifications are blocked" : st === "unsupported" ? "This browser can't get alerts" : "Off · tap to turn on";
+  $("hmAlerts").innerHTML = foldCard("alerts", "Storm alerts on this phone", aSum, body(false).replace(/^<h4>[\s\S]*?<\/h4>/, "")); $("proAlerts").innerHTML = body(true);
   setSum("alerts", st === "on" ? "on" : st === "install" ? "add to Home Screen first" : st === "notready" ? "setting up" : "off");
   for(const root of [$("hmAlerts"), $("proAlerts")]){
     root.querySelectorAll("button[data-a]").forEach(b => b.addEventListener("click", async () => {
