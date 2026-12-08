@@ -413,6 +413,25 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .th.hd{border-top:0;padding:10px 0 2px;font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 .th .h{font-weight:600;color:var(--mute)}.th .ico{width:20px;height:20px;color:#cfe3ff}.th.storm{background:#ffb02014;border-radius:8px}.th.storm .ico{color:#ffd166}
 .th .c{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.th small{display:block;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Sky backdrop on Basic: deep color at the top that fades to the usual navy, so cards stay readable */
+body.v2.view-home[data-sky]{background-color:var(--bg);background-repeat:no-repeat;background-size:100% 1100px}
+body.v2.view-home[data-sky="day"]{background-image:radial-gradient(120% 50% at 85% 0%,#ffd27a38 0%,transparent 55%),linear-gradient(180deg,#1f4d8c 0%,#173a6e 25%,#11234a 55%,var(--bg) 100%)}
+body.v2.view-home[data-sky="cloud"]{background-image:radial-gradient(120% 50% at 85% 0%,#c8d4ee26 0%,transparent 55%),linear-gradient(180deg,#34466a 0%,#26365a 25%,#172443 55%,var(--bg) 100%)}
+body.v2.view-home[data-sky="rain"]{background-image:radial-gradient(120% 50% at 85% 0%,#5cb8ff2e 0%,transparent 55%),linear-gradient(180deg,#1f3d63 0%,#192f50 25%,#121f3b 55%,var(--bg) 100%)}
+body.v2.view-home[data-sky="dusk"]{background-image:radial-gradient(130% 50% at 85% 0%,#ff8a5c40 0%,transparent 55%),radial-gradient(120% 55% at 0% 10%,#8b5cf645 0%,transparent 60%),linear-gradient(180deg,#2b1f55 0%,#1c1a40 28%,#10142c 60%,var(--bg) 100%)}
+body.v2.view-home[data-sky="night"]{background-image:radial-gradient(60% 40% at 85% 4%,#c9d6ff2b 0%,transparent 60%),linear-gradient(180deg,#1d2357 0%,#161b45 28%,#10142f 60%,var(--bg) 100%)}
+body.v2.view-home[data-sky="storm"]{background-image:radial-gradient(120% 50% at 80% 0%,#ffb02030 0%,transparent 50%),linear-gradient(180deg,#3a2a5c 0%,#2a1f4a 28%,#171433 60%,var(--bg) 100%)}
+body.v2.view-home[data-sky="watch"]{background-image:radial-gradient(120% 50% at 50% 0%,#ffd84d38 0%,transparent 60%),linear-gradient(180deg,#4a3a18 0%,#2e2618 30%,#151321 60%,var(--bg) 100%)}
+body.v2.view-home[data-sky="severe"]{background-image:radial-gradient(120% 50% at 50% 0%,#ff8a1f45 0%,transparent 60%),linear-gradient(180deg,#4a2614 0%,#2e1a18 30%,#151021 60%,var(--bg) 100%)}
+body.v2.view-home[data-sky="warn"]{background-image:radial-gradient(120% 50% at 50% 0%,#ff4d6d45 0%,transparent 60%),linear-gradient(180deg,#4a1830 0%,#2a142c 30%,#140f22 60%,var(--bg) 100%)}
+body.v2.view-home[data-sky] header{background:transparent;border-bottom-color:#ffffff12;backdrop-filter:none}
+body.v2.view-home[data-sky] #hmSearch{background:transparent}
+body.v2.view-home .views button.on{background:linear-gradient(135deg,#7fd0ff,#58b4ff 50%,#8b7bff)}
+.ans.calm{--tc:#5fd3c9}
+body.v2 .ans.calm .m{font-size:22px;font-weight:600}
+body.v2.view-home .tmr.zero{background:linear-gradient(180deg,color-mix(in srgb,var(--zc) 16%,transparent),transparent 70%),var(--card);border-top:3px solid color-mix(in srgb,var(--zc) 70%,transparent)}
+body.v2.view-home .tmr.zero .v{color:color-mix(in srgb,var(--zc) 55%,#8e9cbc)}
+body.v2.view-home .tmrs .tmr:nth-child(1){--zc:#ffb020}body.v2.view-home .tmrs .tmr:nth-child(2){--zc:#58b4ff}body.v2.view-home .tmrs .tmr:nth-child(3){--zc:#5fe0c8}
 /* Color on Basic: weather icons, temperatures, the sky behind Right now, and an accent per card */
 #home .ico.k-sun{color:#ffc93c}#home .ico.k-partly{color:#ffd27a}#home .ico.k-moon{color:#dfe6ff}#home .ico.k-cloud,#home .ico.k-fog{color:#b8c7e6}
 #home .ico.k-rain,#home .ico.k-drizzle,#home .ico.k-umbrella{color:#5cb8ff}#home .ico.k-thunder,#home .ico.k-hail{color:#ffb020}#home .ico.k-snow{color:#e6f3ff}
@@ -3574,6 +3593,19 @@ const TEMP_C = [[-99, "#c4b5fd"], [15, "#a5b4ff"], [32, "#7cc4ff"], [45, "#5fe0c
 const tempCol = f => { let c = TEMP_C[0][1]; for(const [t, k] of TEMP_C) if(f >= t) c = k; return c; };
 // Right now's background follows the sky: sun, night, cloud, rain, storms or snow.
 const skyOf = (code, day) => code >= 95 ? "storm" : (code >= 71 && code <= 77) || code === 85 || code === 86 ? "snow" : code >= 51 ? "rain" : !day ? "night" : code >= 3 ? "cloud" : "sun";
+// The page background on Basic follows the sky at your spot: warnings first (red for tornado and other dangerous warnings,
+// orange when a storm is close, amber for watches), then thunderstorms, rain, cloud, dawn and dusk, day or night.
+function setSky(top, wx){
+  const tone = (top.match(/class="ans (\w+)/) || [])[1];
+  let sky = tone === "red" ? "warn" : tone === "orange" ? "severe" : tone === "yellow" ? "watch" : null;
+  const c = wx?.current, D = wx?.daily;
+  if(!sky && c){
+    const off = (wx.utc_offset_seconds || 0) * 1000, t = x => Date.parse(x + ":00Z") - off, now = Date.now();
+    const rise = D?.sunrise?.[0] ? t(D.sunrise[0]) : null, set = D?.sunset?.[0] ? t(D.sunset[0]) : null, near = x => x != null && Math.abs(now - x) < 50*60e3;
+    sky = c.weather_code >= 95 ? "storm" : c.weather_code >= 51 ? (c.is_day ? "rain" : "night") : near(rise) || near(set) ? "dusk" : !c.is_day ? "night" : c.weather_code >= 3 ? "cloud" : "day";
+  }
+  if(sky) document.body.dataset.sky = sky; else delete document.body.dataset.sky;
+}
 const wxKind = (c, day = true) => c >= 96 ? ["hail", "Storms with hail"] : c >= 95 ? ["thunder", "Thunderstorms"] : c >= 85 ? ["snow", "Snow showers"] : c >= 80 ? ["rain", "Showers"]
   : c >= 71 ? ["snow", "Snow"] : c >= 61 ? ["rain", "Rain"] : c >= 51 ? ["drizzle", "Drizzle"] : c >= 45 ? ["fog", "Fog"] : c >= 3 ? ["cloud", "Cloudy"] : c >= 1 ? [day ? "partly" : "cloud", "Partly cloudy"] : [day ? "sun" : "moon", "Clear"];
 const SHORT = {0: "No storms expected.", 2: "Thunderstorms possible, not expected to be severe.", 3: "A storm or two could turn severe.", 4: "A few severe storms possible.",
@@ -3984,7 +4016,7 @@ async function renderHomeV2(moved){
   else if(firstStorm && (lv1 >= 2 || n1)) top = ansHTML(lv1 >= 3 ? "yellow" : "quiet", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms possible", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", noWarn, firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start", lv1 >= 3 ? esc(LEVELS[lv1][2]) : "");
   else if(n1) top = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, `${esc(LEVELS[lv1][2])} ${noWarn}`, `<b>${n1}</b><small>/5</small>`, "severe risk");
   else if(scan?.passed && Date.now() - scan.passed.at < 30*60e3) top = ansHTML("green", "All clear", "The storm has passed", "Nothing else lined up toward you on radar. " + noWarn, ico("shield"), "");
-  else top = ansHTML("quiet", `Low risk ${tonight}`, "No severe weather expected", esc(SHORT[lv1] || SHORT[0]) + " " + noWarn, ico("shield"), "");
+  else top = ansHTML("calm", `Low risk ${tonight}`, "No severe weather expected", esc(SHORT[lv1] || SHORT[0]) + " " + noWarn, ico("shield"), "");
   $("hmBanner").innerHTML = ""; // the status card now lives in the top card
   if(scan?.next && scan.next.arrive - Date.now() < 3*3600e3){ const col = lvCol(dNext);
     L.polyline([scan.next.core, homeLoc], {color: col, weight: 3, dashArray: "6 6", opacity: .9, interactive: false}).addTo(homeLyr);
@@ -4035,6 +4067,7 @@ async function renderHomeV2(moved){
       : tmr("Next storm", windAt, false, "none lined up", win ? "could arrive any minute" : "arriving now", lvCol(dNext), win ? winShort : null)}${(passing && !scan?.clear ? tmr("All clear", passing.clearAt, false, "", "clearing now", LVL.clear, `once it's past · ${clock(passing.clearAt)}`) : scan?.over && scan.clear && !scan.clear.open && !scan.over.open && Math.abs(scan.clear.at - scan.over.leave) < 2*60e3
         ? tmr("Safe outside", scan.clear.at + 30*60e3, false, "", "safe to head out", LVL.clear, `30 min after it passes · ${clock(scan.clear.at + 30*60e3)}`) // only one storm: "All clear" would repeat "Storm passes", so count to the 30-minute lightning rule instead
         : tmr("All clear", scan?.clear?.at, scan?.clear?.open, scan?.nowDbz >= 20 ? "light rain only" : "clear now", "clearing now", LVL.clear))}</div>`;
+  try { setSky(top, wx); } catch(e){ console.error("sky", e); }
   ansHome = top;
   const fKey = tw || eww ? (tw || eww).id || String(endOf(tw || eww)) : null; focusOn = !!fKey && focusOff !== fKey;
   const fBtn = !fKey ? "" : `<button type="button" class="focusBtn" data-f="${focusOn ? "off" : "on"}" data-k="${esc(fKey)}">${focusOn ? "Show the map and everything else" : "Back to the simple warning view"}</button>`;
