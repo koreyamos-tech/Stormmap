@@ -100,6 +100,24 @@
    "lat": 32.44,
    "lon": -85.7,
    "note": "Tower camera video of the tornado moving through Tuskegee, AL on Sunday afternoon"
+  },
+  {
+   "url": "https://www.wtva.com/2026/12/07/nws-confirms-ef-1-tornado-touched-down-aberdeen/",
+   "kind": "link",
+   "credit": "WTVA",
+   "source": "WTVA",
+   "lat": 33.82,
+   "lon": -88.6,
+   "note": "Photo of damage left in Aberdeen, MS, where NWS confirmed an EF-1 tornado"
+  },
+  {
+   "url": "https://www.cbsnews.com/detroit/news/ef-0-tornado-canton-michigan-30th-tornado-2026/",
+   "kind": "link",
+   "credit": "CBS News Detroit",
+   "source": "CBS News Detroit",
+   "lat": 42.27,
+   "lon": -83.51,
+   "note": "Photo of property damage in Canton, MI from the brief EF-0 tornado on Sunday night"
   }
  ]
 }
