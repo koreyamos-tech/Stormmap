@@ -427,6 +427,16 @@ body.v2.view-home[data-sky="warn"]{background-image:radial-gradient(120% 50% at 
 body.v2.view-home[data-sky] header{background:transparent;border-bottom-color:#ffffff12;backdrop-filter:none}
 body.v2.view-home[data-sky] #hmSearch{background:transparent}
 body.v2.view-home .views button.on{background:linear-gradient(135deg,#7fd0ff,#58b4ff 50%,#8b7bff)}
+/* Current conditions strip above the status card (Basic) */
+#answer .nowbar{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:10px 14px;border-radius:16px;background:var(--card);box-shadow:inset 0 1px 0 var(--hair)}
+#answer .ans + .nowbar{margin:8px 0 0}
+#answer .nowbar.wet{background:linear-gradient(100deg,#5cb8ff2e,transparent 70%),var(--card)}
+#answer .nowbar .ico{width:30px;height:30px;flex:none}
+#answer .nowbar .nt{font:700 32px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:var(--tc,var(--ink));flex:none}
+#answer .nowbar .nw{min-width:0;line-height:1.25}#answer .nowbar .nw b{display:block;font-size:16px;color:var(--ink)}
+#answer .nowbar .nw small{display:block;font-size:12.5px;color:var(--mute)}
+body.focus.view-home #answer .nowbar{display:none}
+#answer .nowbar .ico.k-sun{color:#ffc93c}#answer .nowbar .ico.k-partly{color:#ffd27a}#answer .nowbar .ico.k-moon{color:#dfe6ff}#answer .nowbar .ico.k-cloud,#answer .nowbar .ico.k-fog{color:#b8c7e6}#answer .nowbar .ico.k-rain,#answer .nowbar .ico.k-drizzle{color:#5cb8ff}#answer .nowbar .ico.k-thunder,#answer .nowbar .ico.k-hail{color:#ffb020}#answer .nowbar .ico.k-snow{color:#e6f3ff}
 .ans.calm{--tc:#5fd3c9}
 body.v2 .ans.calm .m{font-size:22px;font-weight:600}
 body.v2.view-home .tmr.zero{background:linear-gradient(180deg,color-mix(in srgb,var(--zc) 16%,transparent),transparent 70%),var(--card);border-top:3px solid color-mix(in srgb,var(--zc) 70%,transparent)}
@@ -3668,6 +3678,21 @@ function setSky(top, wx){
 }
 const wxKind = (c, day = true) => c >= 96 ? ["hail", "Storms with hail"] : c >= 95 ? ["thunder", "Thunderstorms"] : c >= 85 ? ["snow", "Snow showers"] : c >= 80 ? ["rain", "Showers"]
   : c >= 71 ? ["snow", "Snow"] : c >= 61 ? ["rain", "Rain"] : c >= 51 ? ["drizzle", "Drizzle"] : c >= 45 ? ["fog", "Fog"] : c >= 3 ? ["cloud", "Cloudy"] : c >= 1 ? [day ? "partly" : "cloud", "Partly cloudy"] : [day ? "sun" : "moon", "Clear"];
+// What it's doing at your spot right now, for the strip above the status card. Radar over the spot comes first (it sees rain the
+// forecast model can miss), then the model's own "current" reading. Returns {k: icon, word, wet} or null when nothing is known.
+function skyNow(wx, scan){
+  const c = wx?.current, dbz = scan?.nowDbz, code = c?.weather_code, snow = code != null && ((code >= 71 && code <= 77) || code === 85 || code === 86);
+  if(dbz >= 20 && !snow) return {k: code >= 95 ? "thunder" : "rain", word: code >= 95 ? "Thunderstorm now" : dbz >= 40 ? "Heavy rain now" : dbz >= 30 ? "Raining now" : "Light rain now", wet: true};
+  if(!c) return null;
+  const [k, word] = wxKind(code, c.is_day);
+  if(code >= 51) return {k, word: word + " now", wet: true};
+  if(c.precipitation >= 0.01) return {k: "rain", word: "Light rain now", wet: true};
+  return {k, word, wet: false};
+}
+function nowStripHTML(wx, scan){
+  const n = skyNow(wx, scan); if(!n) return ""; const c = wx?.current;
+  return `<div class="nowbar${n.wet ? " wet" : ""}"${c ? ` style="--tc:${tempCol(c.temperature_2m)}"` : ""}>${ico(n.k)}${c ? `<b class="nt">${Math.round(c.temperature_2m)}°</b>` : ""}<span class="nw"><b>${esc(n.word)}</b>${c ? `<small>Feels like ${Math.round(c.apparent_temperature)}° · wind ${dirName(c.wind_direction_10m)} ${Math.round(c.wind_speed_10m)} mph${c.wind_gusts_10m >= 25 ? `, gusts ${Math.round(c.wind_gusts_10m)}` : ""}</small>` : ""}</span></div>`;
+}
 const SHORT = {0: "No storms expected.", 2: "Thunderstorms possible, not expected to be severe.", 3: "A storm or two could turn severe.", 4: "A few severe storms possible.",
   5: "Numerous severe storms possible.", 6: "Widespread severe storms likely.", 8: "A major outbreak is expected."};
 const LV_N = {3: 1, 4: 2, 5: 3, 6: 4, 8: 5};
@@ -3744,7 +3769,7 @@ let wxCache = null, aqCache = null;
 async function wxAt(lat, lon){
   const k = lat.toFixed(2) + "," + lon.toFixed(2);
   if(wxCache && wxCache.k === k && Date.now() - wxCache.at < 10*60e3) return wxCache.v;
-  const q = new URLSearchParams({latitude: lat.toFixed(3), longitude: lon.toFixed(3), current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day",
+  const q = new URLSearchParams({latitude: lat.toFixed(3), longitude: lon.toFixed(3), current: "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,is_day,precipitation",
     hourly: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m",
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_gusts_10m_max,sunrise,sunset,uv_index_max",
     forecast_days: "7", forecast_hours: "50", temperature_unit: "fahrenheit", wind_speed_unit: "mph", precipitation_unit: "inch", timezone: "auto"});
@@ -4051,6 +4076,9 @@ async function renderHomeV2(moved){
   // A tornado reported within 25 miles in the last 45 minutes (NWS storm reports)
   const torRep = lsrFeed.map(f => { const [plon, plat] = f.geometry.coordinates; return {p: f.properties, d: kmBetween([lat, lon], [plat, plon]), brg: (Math.atan2((plon - lon) * k, plat - lat) * 180 / Math.PI + 360) % 360}; })
     .filter(o => o.p.typetext === "TORNADO" && o.d <= 40.2 && Date.now() - Date.parse(o.p.valid) < 45*60e3).sort((a, b) => a.d - b.d)[0] || null;
+  // Rain that isn't a storm: say so on the quiet cards, so "storms possible later" never reads as "nothing is happening" while it pours.
+  let wetNow = null; try { wetNow = skyNow(wx, scan); } catch(e){ console.error("now", e); }
+  const rainNote = wetNow?.wet && !scan?.over && !(wx?.current?.weather_code >= 95) ? "It's raining at your spot now, but nothing storm-strength is overhead. " : "";
   const inTop = new Set(), lvCol = ds => ds && ds[0][0] >= 65 ? LVL.severe : LVL.storms;
   let top;
   if(tw){ inTop.add(tw); top = ansHTML("red", "Tornado warning" + tail(tw), "Take shelter now", passTxt, left(tw), "left in warning", "Go to the lowest floor, into a small interior room away from windows, and cover your head. Mobile homes and cars aren't safe."); }
@@ -4071,13 +4099,13 @@ async function renderHomeV2(moved){
   else if(scan?.slow) top = ansHTML("yellow", "Storms barely moving", "Storms near you are almost standing still", noWarn, ico("thunder"), "", "Arrival times are hard to call, so watch the radar and be ready to head inside.");
   else if(twa || swa){ inTop.add(twa || swa); top = ansHTML("yellow", (twa ? "Tornado watch" : "Severe thunderstorm watch") + tail(twa || swa), "Be ready", `Conditions are right for ${twa ? "tornadoes" : "severe storms"}. Nothing is happening at your spot yet.`, left(twa || swa), "left in watch", "Keep your phone charged with alerts on, and know where you'll go if a warning is issued."); }
   else if(otherWarn){ inTop.add(otherWarn); top = ansHTML("orange", esc(otherWarn.event) + tail(otherWarn), esc(otherWarn.event.replace(/ Warning$/, "")) + " warning for your area", esc(firstSentences(otherWarn.headline || "", 1)), left(otherWarn), "left in warning", esc(helpFor(otherWarn)[1])); }
-  else if(scan?.maybe && scan.maybe.arrive - Date.now() < 60*60e3) top = ansHTML("info", "Watching a possible storm", "Not sure it will reach you", `Radar shows ${scan.maybe.fresh ? "a storm that just formed" : scan.maybe.stalled ? "a storm that isn't closing in right now" : "a small or weak storm"} upstream. There's no countdown until it holds together and keeps coming. ${noWarn}`, ico("eye"), "", "");
+  else if(scan?.maybe && scan.maybe.arrive - Date.now() < 60*60e3) top = ansHTML("info", "Watching a possible storm", "Not sure it will reach you", `${rainNote}Radar shows ${scan.maybe.fresh ? "a storm that just formed" : scan.maybe.stalled ? "a storm that isn't closing in right now" : "a small or weak storm"} upstream. There's no countdown until it holds together and keeps coming. ${noWarn}`, ico("eye"), "", "");
   else if(scan?.next && scan.next.arrive - Date.now() < 3*3600e3) top = ansHTML("yellow", "Storm on the way", danger(dNext), `${win ? `Hard to time: most likely between ${winAnd}. ` : `Wind first, heavy rain around ${clock(scan.next.arrive)}. `}Lasts about ${durTxt(scan.next.dur)}${scan.next.open ? " or more" : ""}. ${nextHeavy}${noWarn}`, cd(windAt, "big"), win ? "at the earliest" : "until the wind hits", goIn);
   else if(alertsFailed) top = ansHTML("info", "Can't reach the National Weather Service", "Warnings may not show right now", "If storms are near, check local TV or a weather radio.", ico("alert"), "");
-  else if(firstStorm && (lv1 >= 2 || n1)) top = ansHTML(lv1 >= 3 ? "yellow" : "quiet", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms possible", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", noWarn, firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start", lv1 >= 3 ? esc(LEVELS[lv1][2]) : "");
-  else if(n1) top = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, `${esc(LEVELS[lv1][2])} ${noWarn}`, `<b>${n1}</b><small>/5</small>`, "severe risk");
+  else if(firstStorm && (lv1 >= 2 || n1)) top = ansHTML(lv1 >= 3 ? "yellow" : "quiet", lv1 >= 3 ? `Severe risk ${n1} of 5 ${tonight}` : "Thunderstorms possible", lv1 >= 3 ? "Storms could turn severe" : "Storms possible, not expected to be severe", rainNote + noWarn, firstStorm - Date.now() < 5*60e3 ? "<b>NOW</b>" : cd(firstStorm, "big"), "until storms may start", lv1 >= 3 ? esc(LEVELS[lv1][2]) : "");
+  else if(n1) top = ansHTML("yellow", `Severe risk ${tonight}`, `Severe storms possible ${tonight}`, `${rainNote}${esc(LEVELS[lv1][2])} ${noWarn}`, `<b>${n1}</b><small>/5</small>`, "severe risk");
   else if(scan?.passed && Date.now() - scan.passed.at < 30*60e3) top = ansHTML("green", "All clear", "The storm has passed", "Nothing else lined up toward you on radar. " + noWarn, ico("shield"), "");
-  else top = ansHTML("calm", `Low risk ${tonight}`, "No severe weather expected", esc(SHORT[lv1] || SHORT[0]) + " " + noWarn, ico("shield"), "");
+  else top = ansHTML("calm", `Low risk ${tonight}`, "No severe weather expected", rainNote + esc(SHORT[lv1] || SHORT[0]) + " " + noWarn, ico("shield"), "");
   $("hmBanner").innerHTML = ""; // the status card now lives in the top card
   if(scan?.next && scan.next.arrive - Date.now() < 3*3600e3){ const col = lvCol(dNext);
     L.polyline([scan.next.core, homeLoc], {color: col, weight: 3, dashArray: "6 6", opacity: .9, interactive: false}).addTo(homeLyr);
@@ -4137,7 +4165,9 @@ async function renderHomeV2(moved){
     : passing?.clip ? `Storm tracking puts this storm's path within about ${Math.max(1, Math.round(passing.close * 0.621))} mile${Math.round(passing.close * 0.621) > 1 ? "s" : ""} of you, so it's counted as coming over you. These times come from its tracked motion and firm up as it gets closer.`
     : passing ? `The storm to your ${dirName(passing.brg)} should pass about ${Math.round(passing.close * 0.621)} miles away, not over you. "Closest pass" shows when it will be nearest, and "All clear" when it's past. If it turns toward you, the timers switch on their own.`
     : near && near.d < 40 ? `A strong storm is ${Math.round(near.d * 0.621)} miles to your ${dirName(near.brg)}, but it isn't heading over your spot, so there's nothing to count down. If that changes, the timers switch on their own.` : "";
-  const ansMain = ansHome + timers + (tNote ? `<p class="tnote">${esc(tNote)}</p>` : "") + fBtn + installTip(); ansHome = ansMain + (sinceHTML.home || "");
+  let strip = ""; try { strip = nowStripHTML(wx, scan); } catch(e){ console.error("now strip", e); }
+  const redTop = /class="ans red/.test(top);
+  const ansMain = (redTop ? "" : strip) + ansHome + (redTop ? strip : "") + timers + (tNote ? `<p class="tnote">${esc(tNote)}</p>` : "") + fBtn + installTip(); ansHome = ansMain + (sinceHTML.home || "");
   showAnswer();
   // 4) Right now at your spot
   if(wx && wx.current){ const c = wx.current, [wk, wl] = wxKind(c.weather_code, c.is_day), a = aq?.current?.us_aqi, [al, acol] = a != null ? AQI(a) : ["–", "#94a3c4"];
