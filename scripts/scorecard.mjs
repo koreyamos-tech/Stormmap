@@ -34,6 +34,7 @@ function picksFrom(t, RankCore, now) {
   return { issue: t.issue, frozenAt: new Date(now).toISOString(), window: t.window, top, real1: realTop ? slim(realTop, 1) : null, grid: t.grid || [], feat, gridF: t.gridF || [] };
 }
 
+const DMG_RE = /roof|home|house|building|structure|barn|mobile|overturn|destroy|collaps/i;
 function isSevere(p) {
   const t = p.typetext, m = p.magf;
   if (t === "TORNADO") return true;
@@ -82,7 +83,8 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     let reps;
     try {
       const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${key}T12:00Z&ets=${new Date(end).toISOString().slice(0, 16)}Z`);
-      reps = gj.features.map(f => f.properties).filter(isSevere).map(p => ({ tor: p.typetext === "TORNADO", lat: p.lat, lon: p.lon, t: Date.parse(p.valid), ...(p.typetext === "TORNADO" ? { city: p.city, st: p.state, src: p.source, remark: String(p.remark || "").slice(0, 220) } : {}) }));
+      reps = gj.features.map(f => f.properties).filter(isSevere).map(p => ({ tor: p.typetext === "TORNADO", lat: p.lat, lon: p.lon, t: Date.parse(p.valid), ...(p.typetext === "TORNADO" ? { city: p.city, st: p.state, src: p.source, remark: String(p.remark || "").slice(0, 220) }
+        : { kind: p.typetext === "HAIL" ? "hail" : "wind", mag: p.magf ?? null, city: p.city, st: p.state, remark: String(p.remark || "").slice(0, 160) }) }));
     } catch (e) { console.log(`[scorecard] reports for ${key} failed: ${e.message}`); continue; }
     // For each pick: counts within 25 mi, how far the nearest tornado and nearest severe report were (destination accuracy),
     // and when the nearest one happened (timing accuracy, compared with the pick's predicted peak hour).
@@ -106,6 +108,11 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     day.reports = { severe: reps.length, tornado: reps.filter(r => r.tor).length };
     day.torReps = reps.filter(r => r.tor).map(r => [+r.lat.toFixed(3), +r.lon.toFixed(3), r.t]);
     day.torInfo = reps.filter(r => r.tor).slice(0, 40).map(r => ({ lat: +r.lat.toFixed(3), lon: +r.lon.toFixed(3), t: r.t, city: r.city, st: r.st, src: r.src, remark: r.remark }));
+    // The most notable hail and wind reports (biggest hail, strongest gusts, wind damage to buildings), with places, so the storm
+    // photo task can look for pictures of them too. Report counts above still use every report.
+    const sevScore = r => r.kind === "hail" ? (r.mag || 1) * 30 : r.mag ? r.mag : 55 + (DMG_RE.test(r.remark) ? 25 : 0);
+    day.sevInfo = reps.filter(r => !r.tor).map(r => ({ r, s: sevScore(r) })).sort((a, b) => b.s - a.s).slice(0, 25)
+      .map(({ r }) => ({ kind: r.kind, mag: r.mag, lat: +r.lat.toFixed(3), lon: +r.lon.toFixed(3), t: r.t, city: r.city, st: r.st, remark: r.remark }));
     day.verifiedAt = new Date(now).toISOString(); day.final = final;
     if (LG[key]) { LG[key].hit = LG[key].rows.map(r => { const h = check(r[0], r[1]); return h.tor ? 2 : h.sev ? 1 : 0; }); LG[key].final = final; lgDirty = true; }
     console.log(`[scorecard] verified ${key}${final ? " (final)" : ""}: ${reps.length} severe reports, ${day.reports.tornado} tornadoes`);
@@ -211,7 +218,7 @@ function dayReport(sc, cp, RankCore) {
     S.push(`Of ${pl(T, "reported tornado", "reported tornadoes")}, ${P.length > 1 ? P.slice(0, -1).join(", ") + " and " + P[P.length - 1] : P[0]}.`); }
   if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived${whyTxt})` : ""}.`);
   writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
-    targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, timers }));
+    targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, severe: day.sevInfo || [], timers }));
 }
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
