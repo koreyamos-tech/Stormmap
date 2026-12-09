@@ -63,7 +63,7 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   - On Dec 6, no simple filter removed more no-shows than good calls.
 
 ## Basic page design
-- Order: search → status card and timers → map → your spot (Home / Current location, home and watched places) →
+- Order: search → current conditions strip (`nowStripHTML`: radar over the spot first, then the model) → status card and timers → map → your spot (Home / Current location, home and watched places) →
   12-hour ribbon → What to expect → **What to wear** → storm cards → Right now → Next 12 hours → Forecast in words → Tomorrow hour by hour → The week ahead → Next three days →
   Storm alerts → Get ready → Learn more → How has the app done?
 - Tap-to-expand cards use `foldCard(id, title, summary, inner, defaultOpen)`. Open/closed state is per device
