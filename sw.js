@@ -2,7 +2,7 @@
 // Caching rules: the page itself is network-first (always the newest version when online, the saved copy when not);
 // app files and map libraries are served from cache and refreshed in the background. Weather data, radar and
 // map tiles are never cached here: they always come live.
-const VERSION = "tb-20261208a";
+const VERSION = "tb-20261209a";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "data/towns.json?v=1",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css", "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
   "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"];
