@@ -41,8 +41,11 @@ const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
 const bearing = (from, to) => (Math.atan2((to[1] - from[1]) * Math.cos(from[0] * Math.PI / 180), to[0] - from[0]) * 180 / Math.PI + 360) % 360;
 const clock = (ms, tz) => { try { return new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz || "America/Chicago" }); } catch { return new Date(ms).toISOString().slice(11, 16) + " UTC"; } };
 // Every outside request gives up after 8 seconds: a source that accepts the connection and never answers (IEM, Dec 6 2026)
-// must not hold up a whole check.
-async function getJSON(url, headers = UA) { const r = await fetch(url, { headers, cf: { cacheTtl: 60 }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`); return r.json(); }
+// must not hold up a whole check. Warnings and storm reports are always read fresh (fresh = true): a 60-second edge cache could
+// hold a brand-new tornado warning back for up to a minute. Slower-moving data (outlooks, radar lists, learn.json) keeps it.
+async function getJSON(url, headers = UA, { fresh = false, timeout = 8000 } = {}) {
+  const r = await fetch(url, { headers, ...(fresh ? { cache: "no-store" } : { cf: { cacheTtl: 60 } }), signal: AbortSignal.timeout(timeout) });
+  if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`); return r.json(); }
 function inRing(x, y, ring) { let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j];
     if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside; } return inside; }
@@ -106,7 +109,7 @@ function sentFor(sent, id) {
 function sentLevel(sent, prefix, vk, a, sub) {
   let lv = -1; const old = new Set([a.id, ...(a.references || []).map(r => r.identifier || r["@id"])].filter(Boolean).map(id => `${prefix}${id}:${sub.id}`));
   for (const [k, v] of sentFor(sent, sub.id)) {
-    if (v.skip || !(v.ok || (v.tries || 0) >= 3)) continue; // an alert held back for quiet hours or the cap was never shown: not "already told"
+    if (v.skip || !v.ok) continue; // held back (quiet hours, cap) or never accepted by the push service: not "already told"
     if (k.startsWith(`${prefix}${vk}:L`)) lv = Math.max(lv, +k.slice(prefix.length + vk.length + 2, prefix.length + vk.length + 3) || 0);
     else if (old.has(k)) lv = Math.max(lv, 0);
   }
@@ -119,19 +122,20 @@ export function warningAlerts(alerts, sub, sent = {}) {
     const ev = a.event, until = a.ends || a.expires ? ` until ${clock(Date.parse(a.ends || a.expires), sub.tz)}` : "";
     const vk = vtecKey(a), lv = /Warning$/.test(ev) ? dangerLevel(a) : 0, prev = sentLevel(sent, "w:", vk, a, sub);
     if (prev >= lv) continue; // already told this phone about this warning, and it hasn't gotten more dangerous
-    const key = `w:${vk}:L${lv}`, upd = prev >= 0;
+    const key = `w:${vk}:L${lv}`, upd = prev >= 0, exp = Date.parse(a.ends || a.expires) || undefined; // exp: an urgent push is retried until then
+    const add = m => out.push(exp ? { ...m, exp } : m);
     if (ev === "Tornado Warning" && p.warnings !== false)
-      out.push({ key, urgent: true, ttl: 1800, title: TOR_TITLE[lv],
+      add({ key, urgent: true, ttl: 1800, title: TOR_TITLE[lv],
         body: `${lv >= 1 ? "A tornado is on the ground. " : ""}Take shelter now${until}: lowest floor, interior room, away from windows. Cover your head.` });
     else if (ev === "Severe Thunderstorm Warning" && p.warnings !== false)
-      out.push({ key, urgent: true, ttl: 1800, title: lv >= 2 ? `${upd ? "Upgraded: d" : "D"}estructive Severe Thunderstorm Warning` : "Severe Thunderstorm Warning",
+      add({ key, urgent: true, ttl: 1800, title: lv >= 2 ? `${upd ? "Upgraded: d" : "D"}estructive Severe Thunderstorm Warning` : "Severe Thunderstorm Warning",
         body: lv >= 2 ? `Destructive wind or very large hail expected at your spot${until}. Get to an interior room away from windows now.` : `Damaging wind and large hail possible at your spot${until}. Get indoors, away from windows.` });
     else if (ev === "Flash Flood Warning" && p.warnings !== false)
-      out.push({ key, urgent: true, ttl: 3600, title: lv >= 3 ? "FLASH FLOOD EMERGENCY" : lv >= 2 ? "Flash Flood Warning: considerable damage threat" : "Flash Flood Warning", body: `Flooding is happening or about to${until}. Never drive into water on the road.` });
+      add({ key, urgent: true, ttl: 3600, title: lv >= 3 ? "FLASH FLOOD EMERGENCY" : lv >= 2 ? "Flash Flood Warning: considerable damage threat" : "Flash Flood Warning", body: `Flooding is happening or about to${until}. Never drive into water on the road.` });
     else if (p.hazards !== false && isHazard(ev)) { const [help, urgent] = hazardHelp(ev);
-      out.push({ key, urgent, ttl: 3 * 3600, title: `${ev} for your spot`, body: `${help}${until ? ` In effect${until}.` : ""}` }); }
+      add({ key, urgent, ttl: 3 * 3600, title: `${ev} for your spot`, body: `${help}${until ? ` In effect${until}.` : ""}` }); }
     else if ((ev === "Tornado Watch" || ev === "Severe Thunderstorm Watch") && p.watches !== false)
-      out.push({ key, urgent: false, ttl: 3 * 3600, title: ev, body: `Conditions are right for ${ev === "Tornado Watch" ? "tornadoes" : "severe storms"} near you${until}. Be ready to act if a warning is issued.` });
+      add({ key, urgent: false, ttl: 3 * 3600, title: ev, body: `Conditions are right for ${ev === "Tornado Watch" ? "tornadoes" : "severe storms"} near you${until}. Be ready to act if a warning is issued.` });
   }
   return out;
 }
@@ -184,7 +188,7 @@ export function reportAlerts(lsrs, sub, now = Date.now()) {
     if (!tor && !big) continue;
     const what = r.typetext === "TORNADO" ? "Tornado" : r.typetext === "HAIL" ? `${mag}" hail` : r.typetext === "TSTM WND GST" ? `${Math.round(kt * 1.15)} mph wind gust` : "Wind damage";
     const where = `${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [r.lat, r.lon]))} of you`;
-    out.push({ key: `rp:${String(r.product_id || "").slice(0, 12)}:${(+r.lat).toFixed(2)},${(+r.lon).toFixed(2)}:${r.typetext.slice(0, 4)}`, urgent: tor, ttl: 1800, ...(tor ? { near: true, d, confirmed: true } : {}),
+    out.push({ key: `rp:${String(r.product_id || "").slice(0, 12)}:${(+r.lat).toFixed(2)},${(+r.lon).toFixed(2)}:${r.typetext.slice(0, 4)}`, urgent: tor, ttl: 1800, ...(tor ? { near: true, d, confirmed: true, exp: t + 45 * 60e3 } : {}),
       title: `${what} reported ${where}`, body: `${src.label}${src.confirmed ? " ✓" : ""} · ${clock(t, sub.tz)} · ${String(r.city || "").replace(/^(\d+(?:\.\d+)?) ([NSEW]{1,3}) (.+)$/, "$1 mi $2 of $3")}, ${r.state}.${r.remark ? " " + String(r.remark).slice(0, 110) : ""}${tor ? " Be ready to take shelter." : ""}` });
   }
   return out.slice(0, 2);
@@ -219,7 +223,7 @@ export function nearTornadoAlerts(torWarns, sub, mine, sent = {}, now = Date.now
     const n = nearKm(sub.spot, f.geometry); if (!n || n === Infinity || !(n.d > 0) || n.d > 80.5) continue;
     const obs = dangerLevel(a) >= 1, lv = obs ? 1 : 0;
     if (sentLevel(sent, "tn:", vk, a, sub) >= lv) continue; // one alert per warning; again only if a tornado gets confirmed
-    out.push({ key: `tn:${vk}:L${lv}`, urgent: true, ttl: 1800, near: true, d: n.d, confirmed: obs, title: `${obs ? "Confirmed tornado" : "Tornado warning"} ${Math.round(n.d * 0.621)} mi ${dirName(bearing(sub.spot, n.at))} of you`,
+    out.push({ key: `tn:${vk}:L${lv}`, urgent: true, ttl: 1800, exp: Date.parse(a.ends || a.expires) || undefined, near: true, d: n.d, confirmed: obs, title: `${obs ? "Confirmed tornado" : "Tornado warning"} ${Math.round(n.d * 0.621)} mi ${dirName(bearing(sub.spot, n.at))} of you`,
       body: `Not for your spot yet. ${a.areaDesc ? `Covers ${String(a.areaDesc).slice(0, 70)}` : "Nearby"} until ${clock(Date.parse(a.ends || a.expires), sub.tz)}. Know where you'd shelter and watch for a warning of your own.` }); }
   return out.slice(0, 2);
 }
@@ -273,7 +277,7 @@ export function timerAlerts(res, sub, cells, sent, now = Date.now(), warnings = 
     // one alert per storm: a new one only if it's a different storm (arrives 20+ min after the last one alerted) or a more dangerous one
     const fresh = !prev || now - prev.at > 25 * 60e3 || Math.abs(res.next.arrive - (prev.arrive || 0)) > 20 * 60e3 || d[0][0] > (prev.rank || 0) + 10;
     if (m >= 3 && m <= 13 && fresh)
-      out.push({ key: `tm:a:${Math.round(res.next.arrive / 900e3)}`, urgent: d[0][0] >= 65, ttl: 900, arrive: Math.round(res.next.arrive), rank: d[0][0], title: `Storm reaches you in ~${Math.max(1, Math.round(m))} min`,
+      out.push({ key: `tm:a:${Math.round(res.next.arrive / 900e3)}`, urgent: d[0][0] >= 65, ttl: 900, exp: Math.round(res.next.arrive), arrive: Math.round(res.next.arrive), rank: d[0][0], title: `Storm reaches you in ~${Math.max(1, Math.round(m))} min`,
         body: `${say(res.next)}. Around ${clock(res.next.arrive, tz)}, lasting about ${dur(res.next.dur)}${res.next.open ? "+" : ""}. Head inside before it gets there.` });
   }
   const ago = res.passed ? now - res.passed.at : null, prevP = last("tm:p:");
@@ -307,40 +311,75 @@ const loadCells = async run => { const c = (await run.json("https://mesonet.agro
   if (!c.some(x => Date.now() - Date.parse(x.valid) < 20 * 60e3)) throw new Error("storm cells stale or empty"); return c; };
 
 // ---------- delivery ----------
-// Free plan: 50 outside fetches per run. Each run counts its own; pushes that don't fit go out on the next run (2 min), most urgent first.
-const BUDGET = 45;
-const io = () => { const run = { n: 0 }; run.json = (url, headers = UA) => { run.n++; return getJSON(url, headers); }; return run; };
-// A push counts as sent only when the push service accepts it. Failures are retried on later runs, up to 3 tries.
+// Workers Paid allows 10,000 outside requests per run and 6 open connections at a time. Lookups and pushes are counted apart,
+// so lookups can never use up the room for pushes (until Dec 2026 they shared a 45-request budget sized for the free plan, and
+// a busy run could hold every push back). Urgent pushes (warnings for the spot, tornado reports, dangerous-storm countdowns)
+// are never held back short of the platform's own limit. Other pushes get up to PUSH_BUDGET a run; the rest go out on the next
+// run (2 min), most urgent first.
+export const SUBREQ_LIMIT = 9000; // under Cloudflare's 10,000, with room for KV reads and writes
+export const PUSH_BUDGET = 1500;  // non-urgent pushes per run
+const PARALLEL = 5;               // pushes in flight at once
+const io = () => { const run = { n: 0, pushes: 0, errs: [] };
+  run.json = (url, headers = UA, opt) => { run.n++; return getJSON(url, headers, opt); };
+  run.fail = (what, e) => { if (run.errs.length < 8) run.errs.push(`${what}: ${String(e?.message || e).slice(0, 90)}`); };
+  return run; };
+// A push counts as sent only when the push service accepts it. A failed urgent push is tried again every run until what it
+// warns about is over (the warning ends, the report is 45 minutes old, the storm arrives), for at most 3 hours. Until Dec 2026
+// it gave up after 3 tries and counted the warning as delivered. Other pushes still get 3 tries.
+const URGENT_RETRY_MAX = 3 * H;
+export function canSend(rec, m, now) {
+  if (!rec) return true;
+  if (rec.ok || rec.tries === undefined) return false; // sent, or recorded the old way
+  if (m.urgent) return now < Math.min(m.exp || rec.at + (m.ttl || 1800) * 1000, rec.at + URGENT_RETRY_MAX);
+  return rec.tries < 3;
+}
 export function inQuiet(s, now) {
   const q = s.prefs && s.prefs.quiet; if (!Array.isArray(q)) return false;
   let h; try { h = parseInt(new Date(now).toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: s.tz || "America/Chicago" })) % 24; } catch { return false; }
   return q[0] === q[1] ? false : q[0] < q[1] ? h >= q[0] && h < q[1] : h >= q[0] || h < q[1];
 }
-async function sendAll(run, queue, sent, vapid, now) {
+async function pool(items, n, fn) { const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const j = i++; out[j] = await fn(items[j]); } }));
+  return out; }
+const okStatus = st => st >= 200 && st < 300;
+async function pushOne(run, s, m, vapid, send = sendPush) {
+  const go = () => send(s.sub, { title: m.title, body: (s.tag ? `${s.tag}${s.place ? ` (${s.place})` : ""}: ` : "") + m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
+    { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0); // 0 = couldn't reach the push service
+  let st = await go();
+  // An urgent push that didn't go through gets one quick second try in this run (a push service hiccup), not just on the next run.
+  if (m.urgent && !okStatus(st) && st !== 404 && st !== 410 && (st === 0 || st === 429 || st >= 500) && run.n < SUBREQ_LIMIT) {
+    await new Promise(r => setTimeout(r, 1000)); run.n++; st = await go(); }
+  return st;
+}
+export async function sendAll(run, queue, sent, vapid, now, send = sendPush) {
   SENT_IDX.delete(sent); // records change below: the per-phone index is rebuilt if anything reads it again
   queue.sort((a, b) => (b[1].urgent ? 1 : 0) - (a[1].urgent ? 1 : 0));
-  let pushed = 0, changed = false, deferred = 0; const gone = new Set();
+  let pushed = 0, changed = false, deferred = 0, failed = 0; const gone = new Set(), jobs = [], planned = new Set(), nuRun = new Map();
+  // 1) decide what goes out this run (in order, so the cap counts this run's pushes too)
   for (const [s, m] of queue) {
-    if (gone.has(s.id)) continue;
-    const k = `${m.key}:${s.id}`, rec = sent[k];
+    const k = `${m.key}:${s.id}`, rec = sent[k]; if (planned.has(k)) continue;
     const heldForQuiet = rec && rec.skip === "quiet" && !inQuiet(s, now); // held back overnight and still in effect: send it now
-    if (rec && !heldForQuiet && (rec.ok || rec.tries === undefined || rec.tries >= 3)) continue; // sent, recorded the old way, or tried 3 times
+    if (rec && !heldForQuiet && !canSend(rec, m, now)) continue;
     // Alert fatigue guard: non-urgent alerts are dropped during the phone's quiet hours and capped at 3 per check type per 12 hours.
     // Tornado, severe thunderstorm and flash flood warnings, tornado reports, dangerous-storm countdowns and tornado watches always go out.
     if (!m.urgent && m.title !== "Tornado Watch") {
-      const why = inQuiet(s, now) ? "quiet" : Object.entries(sent).filter(([kk, v]) => v.nu && kk.endsWith(":" + s.id) && now - v.at < 12 * H).length >= 3 ? "cap" : null;
+      const why = inQuiet(s, now) ? "quiet" : Object.entries(sent).filter(([kk, v]) => v.nu && kk.endsWith(":" + s.id) && now - v.at < 12 * H).length + (nuRun.get(s.id) || 0) >= 3 ? "cap" : null;
       if (why) { sent[k] = { at: now, ok: true, skip: why }; changed = true; continue; }
     }
-    if (run.n + 1 > BUDGET) { deferred++; continue; }
-    run.n++;
-    const st = await sendPush(s.sub, { title: m.title, body: (s.tag ? `${s.tag}${s.place ? ` (${s.place})` : ""}: ` : "") + m.body, tag: m.key.slice(0, 60), urgent: m.urgent, url: SITE + (m.urgent ? "?view=home" : "") }, vapid, SITE,
-      { ttl: m.ttl, urgency: m.urgent ? "high" : "normal", topic: m.urgent ? undefined : m.key }).catch(() => 0);
-    changed = true;
-    if (st === 404 || st === 410) { gone.add(s.id); continue; }
-    if (st >= 200 && st < 300) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}), ...(m.near ? { d: Math.round(m.d * 10) / 10, ...(m.confirmed ? { cf: 1 } : {}) } : {}) }; }
-    else sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1 };
+    if (run.n >= SUBREQ_LIMIT || (!m.urgent && run.pushes >= PUSH_BUDGET)) { deferred++; continue; }
+    run.n++; run.pushes++; planned.add(k); if (!m.urgent) nuRun.set(s.id, (nuRun.get(s.id) || 0) + 1);
+    jobs.push([s, m, k, rec]);
   }
-  return { pushed, changed, deferred, gone: [...gone] };
+  // 2) send, a few at a time, urgent first
+  const res = await pool(jobs, PARALLEL, ([s, m]) => pushOne(run, s, m, vapid, send));
+  // 3) record what happened
+  jobs.forEach(([s, m, k, rec], j) => { const st = res[j]; changed = true;
+    if (st === 404 || st === 410) { gone.add(s.id); return; }
+    if (okStatus(st)) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}), ...(m.near ? { d: Math.round(m.d * 10) / 10, ...(m.confirmed ? { cf: 1 } : {}) } : {}) }; }
+    else { failed++; sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1, st }; } });
+  if (failed) run.fail("push", `${failed} of ${jobs.length} not accepted`);
+  if (deferred) run.fail("push", `${deferred} held for the next run`);
+  return { pushed, changed, deferred, failed, gone: [...gone] };
 }
 // Each kind of check keeps its own "sent" list, so two checks never overwrite each other's record.
 const SENT = { fast: "sent", slow: "sentS", timer: "sentT" };
@@ -354,29 +393,84 @@ async function dropSubs(env, ids) {
   const fresh = (await env.ALERTS.get("subs", "json")) || {}; for (const id of ids) delete fresh[id];
   await env.ALERTS.put("subs", JSON.stringify(fresh)); for (const id of ids) await env.ALERTS.delete("sub:" + id);
 }
-// Heartbeat: when each check last finished (read by GET / and the app). Written at most every 10 min (fast) or 30 min (others).
-async function beat(env, kind, now, err) {
-  const hb = (await env.ALERTS.get("hb", "json")) || {};
-  if (!err && now - (hb[kind] || 0) < (kind === "fast" ? 10 : 30) * 60e3) return;
-  if (err) hb.err = { kind, at: now, msg: String(err).slice(0, 200) }; else hb[kind] = now;
-  await env.ALERTS.put("hb", JSON.stringify(hb));
+// Heartbeat: when each check last finished (read by GET / and the app). Written at most every 10 min (fast) or 30 min (others),
+// and at once when the warnings check changes state. The fast check also says how its warnings lookup went (warn): "ok" (NWS),
+// "backup" (NWS down, Iowa State's warnings used) or "failing" (some phones' warnings couldn't be read from either), and warnOk
+// is the last time every phone's warnings were read. Until Dec 2026 a failed lookup was silent and still counted as a check.
+export function nextBeat(hb, kind, now, err, health) {
+  hb = { ...hb };
+  if (err) { hb.err = { kind, at: now, msg: String(err).slice(0, 200) }; return hb; }
+  const state = health ? (health.missing ? "failing" : health.src === "backup" ? "backup" : "ok") : null;
+  const due = now - (hb[kind] || 0) >= (kind === "fast" ? 10 : 30) * 60e3, flip = state && state !== hb.warn;
+  if (!due && !flip) return null;
+  hb[kind] = now;
+  if (state) { hb.warn = state; if (state !== "failing") hb.warnOk = now;
+    if (health.errs?.length) hb.probs = { at: now, msg: health.errs.join("; ").slice(0, 300) }; else if (state === "ok") delete hb.probs; }
+  return hb;
+}
+async function beat(env, kind, now, err, health) {
+  const hb = nextBeat((await env.ALERTS.get("hb", "json")) || {}, kind, now, err, health);
+  if (hb) await env.ALERTS.put("hb", JSON.stringify(hb));
 }
 
 // ---------- NWS alerts for every phone ----------
-// One lookup per state, matched to each phone here (warning polygons by point, everything else by the phone's NWS zones).
-// Phones signed up before zones were saved fall back to a lookup at their point. null = couldn't reach the NWS.
+// One lookup of every active alert in the states the phones are in, matched to each phone here (warning polygons by point,
+// everything else by the phone's NWS zones). Not the whole country: on a busy day that list can run to tens of megabytes, more
+// than a Worker's memory comfortably holds. If that lookup fails, one lookup per state (the old way). Phones signed up before zones were saved get a
+// lookup at their point, and so does a check of only a few phones (the countdown check), which is cheaper than the whole list.
+// If the NWS can't be reached for a phone, the fast check (backup: true) falls back to Iowa State's storm-based warnings feed,
+// which carries the warnings that matter most (tornado, severe thunderstorm, flash flood, extreme wind, snow squall, dust storm).
+// Returns a Map of phone id -> its alerts, or null if they couldn't be checked from any source. The map also carries
+// .feed (the combined list, when it was read), .src ("nws" | "backup") and .missing (phones nothing could be read for).
 const pkey = spot => spot.map(x => x.toFixed(2)).join(",");
-const covers = (f, s) => f.geometry ? inGeom(s.spot[1], s.spot[0], f.geometry) : (f.properties.geocode?.UGC || []).some(u => s.zones.includes(u));
-async function alertsFor(run, list) {
-  const byState = new Map(), byPoint = new Map(), out = new Map();
-  for (const s of list) { const st = stateOf(s); if (st && s.zones?.length) byState.set(st, null); else byPoint.set(pkey(s.spot), null); }
-  await Promise.all([...byState.keys()].map(async st => { try { byState.set(st, (await run.json(`https://api.weather.gov/alerts/active?area=${st}`)).features); } catch { byState.set(st, null); } }));
-  await Promise.all([...byPoint.keys()].map(async k => { try { byPoint.set(k, (await run.json(`https://api.weather.gov/alerts/active?point=${k}`)).features.map(f => f.properties)); } catch { byPoint.set(k, null); } }));
+const covers = (f, s) => f.geometry ? inGeom(s.spot[1], s.spot[0], f.geometry) : (f.properties.geocode?.UGC || []).some(u => (s.zones || []).includes(u));
+const NWS_ACTIVE = "https://api.weather.gov/alerts/active";
+async function alertsFor(run, list, { backup = false } = {}) {
+  const out = new Map(), few = list.length <= 3, zoned = few ? [] : list.filter(s => stateOf(s) && s.zones?.length), zonedIds = new Set(zoned.map(s => s.id));
+  let feed = null, byState = null; const byPoint = new Map();
+  if (zoned.length) {
+    const states = [...new Set(zoned.map(stateOf))].sort();
+    try { feed = (await run.json(`${NWS_ACTIVE}?status=actual&area=${states.join(",")}`, UA, { fresh: true, timeout: 12000 })).features || []; } catch (e) { run.fail("NWS alerts for all phones' states", e); }
+    if (!feed) { byState = new Map(zoned.map(s => [stateOf(s), null]));
+      await Promise.all([...byState.keys()].map(async st => { try { byState.set(st, (await run.json(`${NWS_ACTIVE}?area=${st}`, UA, { fresh: true })).features); } catch (e) { run.fail(`NWS alerts for ${st}`, e); } })); }
+  }
+  for (const s of list) if (!zonedIds.has(s.id)) byPoint.set(pkey(s.spot), null);
+  await Promise.all([...byPoint.keys()].map(async k => { try { byPoint.set(k, (await run.json(`${NWS_ACTIVE}?point=${k}`, UA, { fresh: true })).features.map(f => f.properties)); } catch (e) { run.fail("NWS alerts at a spot", e); } }));
   for (const s of list) {
-    const st = stateOf(s); if (st && s.zones?.length) { const f = byState.get(st); out.set(s.id, f == null ? null : f.filter(x => covers(x, s)).map(x => x.properties)); }
-    else out.set(s.id, byPoint.get(pkey(s.spot)));
+    if (zonedIds.has(s.id)) { const f = feed || byState.get(stateOf(s)); out.set(s.id, f == null ? null : f.filter(x => covers(x, s)).map(x => x.properties)); }
+    else out.set(s.id, byPoint.get(pkey(s.spot)) ?? null);
+  }
+  out.feed = feed; out.src = "nws";
+  let missing = list.filter(s => out.get(s.id) == null);
+  if (missing.length && backup) { const bk = await backupWarnings(run);
+    if (bk) { out.src = "backup"; for (const s of missing) out.set(s.id, bk.filter(f => covers(f, s)).map(f => f.properties)); missing = []; } }
+  out.missing = missing.length;
+  return out;
+}
+// Backup warnings: Iowa State's storm-based warnings (the same feed the app's map uses), shaped like NWS alerts so a warning
+// keeps the same key (office, type, number) whichever source it came from and is never sent twice. Read at most once a run.
+const SBW_EVENT = { TO: "Tornado Warning", SV: "Severe Thunderstorm Warning", FF: "Flash Flood Warning", EW: "Extreme Wind Warning", SQ: "Snow Squall Warning", DS: "Dust Storm Warning" };
+const WFO4 = { AFC: "PAFC", AFG: "PAFG", AJK: "PAJK", HFO: "PHFO", GUM: "PGUM", SJU: "TJSJ" }; // offices whose 4-letter ID doesn't start with K
+export function sbwToAlerts(gj, now = Date.now()) {
+  const out = [];
+  for (const f of gj?.features || []) { const p = f.properties || {}, ev = SBW_EVENT[p.phenomena];
+    if (!ev || p.significance !== "W" || !f.geometry || ["CAN", "EXP"].includes(p.status)) continue;
+    const ends = p.polygon_end || p.expire; if (!(Date.parse(ends) > now)) continue;
+    const wfo = String(p.wfo || "").toUpperCase(), off = WFO4[wfo] || (wfo.length === 3 ? "K" + wfo : wfo), num = +p.eventid;
+    if (!/^[A-Z]{4}$/.test(off) || !(num > 0)) continue;
+    const id = String(num).padStart(4, "0"), dmg = String(p.damagetag || "").toUpperCase(), tag = v => v ? [v] : [];
+    const threat = { TO: "tornadoDamageThreat", SV: "thunderstormDamageThreat", FF: "flashFloodDamageThreat" }[p.phenomena];
+    out.push({ type: "Feature", geometry: f.geometry, properties: { id: `iem:${off}.${p.phenomena}.${id}`, event: ev, ends, expires: p.expire || ends, areaDesc: "", src: "iem",
+      description: p.is_emergency ? (p.phenomena === "FF" ? "FLASH FLOOD EMERGENCY" : p.phenomena === "TO" ? "TORNADO EMERGENCY" : "") : "",
+      parameters: { VTEC: [`/O.CON.${off}.${p.phenomena}.W.${id}.000000T0000Z-000000T0000Z/`], tornadoDetection: tag(String(p.tornadotag || "").toUpperCase()), ...(threat ? { [threat]: tag(dmg) } : {}) } } });
   }
   return out;
+}
+async function backupWarnings(run) {
+  if (run.sbw !== undefined) return run.sbw;
+  try { run.sbw = sbwToAlerts(await run.json("https://mesonet.agron.iastate.edu/geojson/sbw.py?t=" + Math.floor(Date.now() / 60e3), { "User-Agent": UA["User-Agent"] }, { fresh: true }), Date.now()); }
+  catch (e) { run.fail("backup warnings (Iowa State)", e); run.sbw = null; }
+  return run.sbw;
 }
 // The phone's NWS zones and state (saved at sign-up; filled in later for older sign-ups).
 // The spot's state, from its own NWS zone codes ("LAC073" -> LA). The saved state came from the nearest city, which can be across a state line.
@@ -480,17 +574,20 @@ async function check(env, kind) {
   if (!list.length) { await beat(env, kind, now); return { subs: 0 }; }
   const sent = (await env.ALERTS.get(SENT[kind], "json")) || {}, vapid = await vapidKeys(env);
   let cells = [], couplets = null, outlooks = [], lsrs = [], torWarns = [];
+  // Warnings first: every phone's own alerts (NWS, or Iowa State's warnings if the NWS can't be reached), and every tornado
+  // warning in the country (for "tornado warning nearby", which can be across a state line).
+  const alerts = kind === "fast" ? await alertsFor(run, list, { backup: true }) : new Map();
   if (kind === "fast") {
-    try { torWarns = (await run.json("https://api.weather.gov/alerts/active?event=Tornado%20Warning")).features || []; } catch { }
+    try { torWarns = (await run.json("https://api.weather.gov/alerts/active?event=Tornado%20Warning", UA, { fresh: true })).features || []; }
+    catch (e) { run.fail("NWS tornado warnings", e); const bk = await backupWarnings(run); torWarns = (bk || []).filter(f => f.properties.event === "Tornado Warning"); }
     // storm cells only when someone needs them (couplet/TVS or supercell alerts, or approach alerts with countdowns off)
     if (list.some(s => s.prefs?.couplets || s.prefs?.supercells || (s.prefs?.timers === false && s.prefs?.approach !== false))) try { cells = await loadCells(run); } catch { }
-    if (list.some(s => s.prefs?.reports !== false)) try { lsrs = (await run.json("https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=1", {})).features.map(f => f.properties); }
-      catch { try { lsrs = await spcTornadoReports(run, now); } catch { } } // IEM down: tornado reports from SPC's list
+    if (list.some(s => s.prefs?.reports !== false)) try { lsrs = (await run.json("https://mesonet.agron.iastate.edu/geojson/lsr.py?hours=1", {}, { fresh: true })).features.map(f => f.properties); }
+      catch (e) { run.fail("storm reports (Iowa State)", e); try { lsrs = await spcTornadoReports(run, now); } catch (e2) { run.fail("storm reports (SPC)", e2); } } // IEM down: tornado reports from SPC's list
     if (list.some(s => s.prefs?.couplets)) try { couplets = await run.json(DATA + "couplets.json?t=" + Math.floor(now / 60e3), {}); } catch { }
   } else {
     for (const day of [1, 2, 3]) try { const cat = await run.json(`${OUT}day${day}otlk_cat.nolyr.geojson`, {}); outlooks.push({ day, cat, valid: cat.features[0]?.properties?.VALID_ISO || String(day) }); } catch { }
   }
-  const alerts = kind === "fast" ? await alertsFor(run, list) : new Map();
   const queue = []; let changed = false;
   for (const s of list) {
     if (kind === "fast") { // if this phone's alert lookup failed, a tornado warning polygon that contains the spot still counts as its own warning
@@ -503,8 +600,9 @@ async function check(env, kind) {
   const r = await sendAll(run, queue, sent, vapid, now);
   await dropSubs(env, r.gone);
   if (r.changed || changed) await saveSent(env, kind, sent, now);
-  await beat(env, kind, now);
-  return { subs: list.length, pushed: r.pushed, deferred: r.deferred, removed: r.gone.length, fetches: run.n };
+  const health = kind === "fast" ? { src: alerts.src, missing: alerts.missing, errs: run.errs } : null;
+  await beat(env, kind, now, null, health);
+  return { subs: list.length, pushed: r.pushed, deferred: r.deferred, failed: r.failed, removed: r.gone.length, fetches: run.n, warnings: health ? `${alerts.src}${alerts.missing ? `, ${alerts.missing} phones unread` : ""}` : undefined, errors: run.errs.length ? run.errs : undefined };
 }
 // Every 15 min: put back any phone whose own record exists but fell out of the shared list (a lost write), and fill in
 // NWS zones for older sign-ups (a few per run).
@@ -513,8 +611,40 @@ async function repairSubs(env, run, subs) {
   try { const ls = await env.ALERTS.list({ prefix: "sub:" });
     for (const k of ls.keys) { const id = k.name.slice(4); if (!subs[id]) { const rec = await env.ALERTS.get(k.name, "json"); if (rec) { subs[id] = rec; dirty = true; } } } } catch { }
   for (const s of Object.values(subs).filter(s => !s.zones).slice(0, 3)) { const z = await zonesOf(run.json, s.spot); if (z.zones) { Object.assign(s, z); dirty = true; await env.ALERTS.put("sub:" + s.id, JSON.stringify(s)); } }
+  if (Object.values(subs).some(r => r.v && !r.seen)) { // made-up sign-ups: see unproven()
+    const { drop, prove } = unproven(subs, await Promise.all(Object.values(SENT).map(k => env.ALERTS.get(k, "json"))));
+    for (const id of prove) { subs[id].seen = Date.now(); dirty = true; await env.ALERTS.put("sub:" + id, JSON.stringify(subs[id])); }
+    if (drop.length) { if (dirty) await env.ALERTS.put("subs", JSON.stringify(subs)); dirty = false; await dropSubs(env, drop); for (const id of drop) delete subs[id]; console.log("removed unproven sign-ups", drop.length); }
+  }
   if (dirty) await env.ALERTS.put("subs", JSON.stringify(subs));
   return Object.values(subs);
+}
+
+// Sign-up limits. A phone holds at most PER_PHONE records (home, current location, 5 watched places), and one network (IP
+// address, kept only as a short hash) can add at most NEW_PER_IP new records a day.
+const PER_PHONE = 7, NEW_PER_IP = 20;
+async function newSubAllowed(env, req, now = Date.now()) {
+  const ip = req.headers.get("CF-Connecting-IP") || ""; if (!ip) return true;
+  const key = `rl:${(await idOf("ip|" + ip)).slice(0, 12)}:${new Date(now).toISOString().slice(0, 10)}`, n = +((await env.ALERTS.get(key)) || 0);
+  if (n >= NEW_PER_IP) return false;
+  await env.ALERTS.put(key, String(n + 1), { expirationTtl: 2 * 86400 }).catch(() => {}); return true;
+}
+// A record is proven real once its push service accepts a push for it (the test push the app sends at sign-up, or any alert).
+async function markSeen(env, endpoint) {
+  const subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now(); let dirty = false;
+  for (const r of Object.values(subs)) if (r.sub?.endpoint === endpoint && r.v && !r.seen) { r.seen = now; dirty = true; await env.ALERTS.put("sub:" + r.id, JSON.stringify(r)); }
+  if (dirty) await env.ALERTS.put("subs", JSON.stringify(subs));
+}
+// Records made since Dec 2026 (v: 2) that no push service has ever accepted a push for, 3 days after sign-up, are made-up
+// sign-ups and are removed. Records from before then are left alone. Returns the ids to remove and the records newly proven.
+export const UNPROVEN_MAX = 3 * 86400e3;
+export function unproven(subs, sentAll, now = Date.now()) {
+  const okIds = new Set(); for (const st of sentAll) for (const [k, v] of Object.entries(st || {})) if (v.ok && !v.skip) okIds.add(k.slice(k.lastIndexOf(":") + 1));
+  const okEp = new Set(Object.values(subs).filter(r => r.seen || !r.v || okIds.has(r.id)).map(r => r.sub?.endpoint));
+  const drop = [], prove = [];
+  for (const r of Object.values(subs)) { if (!r.v || r.seen) continue;
+    if (okEp.has(r.sub?.endpoint)) prove.push(r.id); else if (now - (r.created || 0) > UNPROVEN_MAX) drop.push(r.id); }
+  return { drop, prove };
 }
 
 // ---------- web endpoints (called by the app) ----------
@@ -603,7 +733,9 @@ async function handle(req, env, ctx) {
     return resp;
   }
   if (url.pathname === "/" && req.method === "GET") { const subs = (await env.ALERTS.get("subs", "json")) || {}, hb = (await env.ALERTS.get("hb", "json")) || {};
-    return json({ ok: true, phones: Object.keys(subs).length, lastChecks: { warningsMin: ageMin(hb.fast), countdownsMin: ageMin(hb.timer), outlooksMin: ageMin(hb.slow) }, lastError: hb.err ? { kind: hb.err.kind, min: ageMin(hb.err.at) } : null }, 200, origin); }
+    // warningsMin: how long since every phone's warnings were last read (not just since the check ran); warnings: "ok", "backup" or "failing".
+    return json({ ok: true, phones: Object.keys(subs).length, lastChecks: { warningsMin: ageMin(hb.warnOk ?? hb.fast), checkRanMin: ageMin(hb.fast), countdownsMin: ageMin(hb.timer), outlooksMin: ageMin(hb.slow) },
+      warnings: hb.warn || null, lastProblem: hb.probs ? { min: ageMin(hb.probs.at), what: hb.probs.msg } : null, lastError: hb.err ? { kind: hb.err.kind, min: ageMin(hb.err.at) } : null }, 200, origin); }
   // What people told us: "it just started here" and "it missed me" taps, for the grading job to learn from. No names, no
   // phone IDs; the place is kept only to the nearest tenth of a degree (about 7 miles).
   if (url.pathname === "/arrivals" && req.method === "GET") { const ar = (await env.ALERTS.get("arr", "json")) || { items: [] }; return json({ ok: true, items: ar.items }, 200, origin); }
@@ -641,7 +773,8 @@ async function handle(req, env, ctx) {
   const id = await idOf(endpoint + (slot ? "|" + slot : ""));
   if (url.pathname === "/status") { // does the server still have this phone, and for which spot/settings?
     const s = await env.ALERTS.get("sub:" + id, "json"), hb = (await env.ALERTS.get("hb", "json")) || {};
-    return json(s ? { on: true, spot: s.spot, prefs: s.prefs, warningsCheckedMin: ageMin(hb.fast) } : { on: false, warningsCheckedMin: ageMin(hb.fast) }, 200, origin);
+    const w = { warningsCheckedMin: ageMin(hb.warnOk ?? hb.fast), warnings: hb.warn || null }; // the app warns when warningsCheckedMin passes 15
+    return json(s ? { on: true, spot: s.spot, prefs: s.prefs, ...w } : { on: false, ...w }, 200, origin);
   }
   const subs = (await env.ALERTS.get("subs", "json")) || {};
   if (url.pathname === "/subscribe") {
@@ -649,19 +782,26 @@ async function handle(req, env, ctx) {
     if (!spot || !sub?.keys?.p256dh || !sub?.keys?.auth) return json({ error: "need subscription keys and a spot" }, 400, origin);
     const old = subs[id] || (await env.ALERTS.get("sub:" + id, "json"));
     if (!old && Object.keys(subs).length >= MAX_SUBS) return json({ error: "full" }, 503, origin);
-    const prefs = {}, bp = b.prefs || {}; for (const k of ["warnings", "watches", "approach", "upgrades", "couplets", "supercells"]) prefs[k] = !!bp[k];
-    for (const k of ["timers", "hazards", "reports"]) prefs[k] = bp[k] !== false;
+    const same = Object.values(subs).filter(r => r.sub?.endpoint === endpoint);
+    if (!old) { // limits on new records (until Dec 2026 anyone could fill all 1,000 slots in a minute)
+      if (same.length >= PER_PHONE) return json({ error: "too many places for one phone" }, 429, origin);
+      const lim = await newSubAllowed(env, req); if (!lim) return json({ error: "too many sign-ups from this network today, try again tomorrow" }, 429, origin); }
+    // Warnings for the spot are on unless the app says off (until Dec 2026 a missing value meant off).
+    const prefs = {}, bp = b.prefs || {}; for (const k of ["watches", "approach", "upgrades", "couplets", "supercells"]) prefs[k] = !!bp[k];
+    for (const k of ["warnings", "timers", "hazards", "reports"]) prefs[k] = bp[k] !== false;
     prefs.quiet = Array.isArray(bp.quiet) && bp.quiet.length === 2 && bp.quiet.every(h => Number.isInteger(h) && h >= 0 && h < 24) ? bp.quiet : null;
     const z = old?.zones && km(old.spot, spot) < 1 ? { zones: old.zones, state: old.state } : await zonesOf(getJSON, spot);
-    const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), tag: String(b.tag || "").replace(/[^A-Za-z ]/g, "").slice(0, 24), updated: Date.now(), created: old?.created || Date.now() };
+    const rec = { id, sub: { endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, spot, prefs, ...z, tz: String(b.tz || "America/Chicago").slice(0, 40), place: String(b.place || "").slice(0, 80), tag: String(b.tag || "").replace(/[^A-Za-z ]/g, "").slice(0, 24), updated: Date.now(), created: old?.created || Date.now(),
+      ...(old ? { ...(old.v ? { v: old.v } : {}), ...(old.seen ? { seen: old.seen } : {}) } : { v: 2, ...(same.find(r => r.seen || !r.v) ? { seen: Date.now() } : {}) }) };
     await env.ALERTS.put("sub:" + id, JSON.stringify(rec));
     const fresh = (await env.ALERTS.get("subs", "json")) || {}; fresh[id] = rec; await env.ALERTS.put("subs", JSON.stringify(fresh));
     return json({ ok: true, id, zones: !!z.zones }, 200, origin);
   }
   if (url.pathname === "/unsubscribe") { const fresh = (await env.ALERTS.get("subs", "json")) || {}; if (fresh[id]) { delete fresh[id]; await env.ALERTS.put("subs", JSON.stringify(fresh)); } await env.ALERTS.delete("sub:" + id); return json({ ok: true }, 200, origin); }
   if (url.pathname === "/test") {
-    const s = subs[id] || (await env.ALERTS.get("sub:" + id, "json")); if (!s) return json({ error: "not signed up" }, 404, origin);
+    const s = subs[id] || (await env.ALERTS.get("sub:" + id, "json")) || Object.values(subs).find(r => r.sub?.endpoint === endpoint); if (!s) return json({ error: "not signed up" }, 404, origin);
     const st = await sendPush(s.sub, { title: "Alerts are on", body: `You'll get storm alerts for ${s.tag ? s.tag.toLowerCase() + ": " : ""}${s.place || "your spot"}. This is a test.`, tag: "test" }, await vapidKeys(env), SITE, { ttl: 600 }).catch(() => 0);
+    if (okStatus(st)) await markSeen(env, endpoint); // the push service took it: this is a real phone
     return json({ ok: st >= 200 && st < 300, status: st }, 200, origin);
   }
   return json({ error: "not found" }, 404, origin);
