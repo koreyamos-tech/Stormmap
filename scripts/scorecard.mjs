@@ -8,7 +8,7 @@
 // 3) Baseline: the same check on every grid point in the risk area the board scanned, so a hit rate can be
 //    compared with "a random spot in the same SPC risk area".
 import { readFileSync, writeFileSync } from "node:fs";
-import { truth, timerScore } from "./truth.mjs";
+import { truth, CONF_WT, tallyOf } from "./truth.mjs";
 
 const FILE = "data/scorecard.json";
 const RADIUS_KM = 40.2; // 25 miles
@@ -196,10 +196,9 @@ function dayReport(sc, cp, RankCore) {
     const rv = reviews.find(v => RankCore.kmBetween([v.lat, v.lon], [r.lat, r.lon]) <= 3 && (!v.t || Math.abs(Date.parse(v.t) - r.t) <= 15 * 60e3));
     const why = rv ? rv.kind : ahead ? "ahead" : caught ? "touchdown" : (cp?.tracks || []).some(tr => near(tr, r, -10 * 60e3, 60 * 60e3)) ? "weak" : !cp?.watched ? "none" : watchedNear(r) ? "none" : "unwatched";
     return { ...r, caught, why, ...(rv?.how ? { how: rv.how } : {}) }; });
-  const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => inDay(p.made)), ta = td.filter(p => p.actArrive && !p.gapArrive);
-  const TT = truth(tm?.done); // real arrival times (scripts/truth.mjs)
-  const timers = { graded: td.filter(p => !p.gapArrive && (p.actArrive || p.status === "noshow")).length, within10: ta.filter(p => Math.abs(TT.at(p) - p.predArrive) <= 10 * 60e3).length, noshow: td.filter(p => p.status === "noshow").length };
-  const whyN = k => td.filter(p => p.status === "noshow" && p.why === k).length, whyTxt = ["close", "passed", "faded"].some(whyN) ? `: ${[[whyN("close"), "slid past within 5 mi"], [whyN("passed"), "passed within 15 mi"], [whyN("faded"), "faded or turned well away"]].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(", ")}` : "";
+  const { d: TD } = dayTimers(read("data/timers.json"), Date.parse(key + "T12:00:00Z"), Date.parse(key + "T12:00:00Z") + 24 * 3600e3); // every timer of the day (real arrival times)
+  const timers = { graded: TD.n, within10: TD.in10, noshow: TD.noshow };
+  const whyN = k => TD[k] || 0, whyTxt = ["close", "passed", "faded"].some(whyN) ? `: ${[[whyN("close"), "slid past within 5 mi"], [whyN("passed"), "passed within 15 mi"], [whyN("faded"), "faded or turned well away"]].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(", ")}` : "";
   if (whyTxt) timers.why = { close: whyN("close"), passed: whyN("passed"), faded: whyN("faded") };
   const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
   const S = [];
@@ -235,7 +234,12 @@ const destWord = mi => mi == null ? "quiet" : mi <= ON_TARGET_MI ? "on target" :
 // Credit only: a tornado that forms hours early or late is nature, not a bad call (no one can say exactly when one will form),
 // so timing adds points when the peak hour was close and never takes any away.
 const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0.2 : 0;
-const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
+// A day's storm timers: the running totals saved as each one was graded (timers.json days, scripts/truth.mjs addTally), or the
+// ones still in the list, whichever covers more. The list keeps only the newest 400, so on a busy day most were trimmed by grading time.
+function dayTimers(tm, start, end) {
+  const T = truth(tm?.done), fromList = tallyOf((tm?.done || []).filter(p => p.made >= start && p.made < end), T), D = tm?.days?.[new Date(start).toISOString().slice(0, 10)];
+  return { d: D && D.n >= fromList.n ? D : fromList, T };
+}
 // Timer scores (timerScore) and real arrival times (truth) live in scripts/truth.mjs, shared with the learning code.
 function reportCard(key, day, cp, RankCore) {
   const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * 3600e3, parts = [], lines = [];
@@ -267,20 +271,17 @@ function reportCard(key, day, cp, RankCore) {
     } else lines.push("Targets: a quiet day everywhere, so destination and timing aren't graded.");
   }
   // Storm timers made that day: arrival time accuracy. A storm that never arrived is a full miss.
-  const tm = read("data/timers.json"), td = (tm?.done || []).filter(p => p.made >= start && p.made < end && !p.gapArrive && (p.actArrive || p.status === "noshow"));
   // Graded against the real arrival (scripts/truth.mjs): the radar's own scans where read, else the mosaic time less its usual delay.
   // A call shown as a window (medium or low confidence) is graded on the window people saw; a high-confidence call on its single time.
-  const T = truth(tm?.done);
-  if (td.length) { const sc = td.map(p => timerScore(p, T.at(p))), on = sc.filter(x => x >= 0.85).length, miss = sc.filter(x => x < 0).length, nw = td.filter(p => p.win).length;
-    // Stakes follow the confidence the app stated when it made the call: a high-confidence call counts 1.5 times (right or wrong),
-    // a medium one once, a low one half. Saying "high" and missing costs the most; a hedged call moves the grade the least.
-    const wt = td.map(p => CONF_WT[p.conf] || 1), nc = lv => td.filter(p => p.conf === lv).length;
-    part("Storm timers", sc.reduce((a, b, i) => a + b * wt[i], 0) / wt.reduce((a, b) => a + b, 0), 20);
-    const hi = td.filter(p => p.conf === "high"), hiOk = hi.filter(p => p.actArrive && Math.abs(T.at(p) - p.predArrive) <= 10 * 60e3).length;
-    lines.push(`Storm timers (${pp()}): ${td.length} graded against when storms really arrived (${T.lag.active ? `the radars' own scans, or the mosaic time less its usual ${T.lag.min} min delay` : "the radar mosaic"}); ${on} spot on, ${miss} missed (more than 10 min off, outside the window shown, or the storm never arrived). A single time: within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. ${nw ? `${nw} were shown as a window: inside it scores +1 for a window of 6 min or less, down to +0.25 for one over 30 min wide; within 3 min of an edge 0, within 10 min −0.5, farther −1. ` : ""}A storm that fell apart or turned before arriving −0.5. High-confidence calls count 1.5 times, low-confidence calls half (${nc("high")} high, ${nc("medium")} medium, ${nc("low")} low today).${hi.length ? ` High-confidence calls landed within 10 minutes ${hiOk} of ${hi.length} times.` : ""}`); }
-  // Older days: the timer details get trimmed from timers.json after a while, so keep the grade that was already given.
-  else { const prev = day.report?.parts?.find(q => q.name === "Storm timers"), pl = (day.report?.lines || []).find(l => l.startsWith("Storm timers"));
-    if (prev) { parts.push(prev); if (pl) lines.push(pl); } }
+  // Every timer of the day counts (dayTimers). A grade never drops to fewer timers than it was already given: once a day's timers
+  // have left the list (older days, or grades from before the running totals), the grade already given is kept.
+  const tm = read("data/timers.json"), { d: TD, T } = dayTimers(tm, start, end);
+  const prev = day.report?.parts?.find(q => q.name === "Storm timers"), pl = (day.report?.lines || []).find(l => l.startsWith("Storm timers"));
+  const prevN = prev ? (prev.n ?? +(pl?.match(/\): (\d+) graded/)?.[1] || 0)) : 0;
+  if (TD.n && TD.n >= prevN) {
+    part("Storm timers", TD.sw / TD.w, 20); parts[parts.length - 1].n = TD.n;
+    lines.push(`Storm timers (${pp()}): ${TD.n} graded against when storms really arrived (${T.lag.active ? `the radars' own scans, or the mosaic time less its usual ${T.lag.min} min delay` : "the radar mosaic"}); ${TD.on} spot on, ${TD.miss} missed (more than 10 min off, outside the window shown, or the storm never arrived). A single time: within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. ${TD.nw ? `${TD.nw} were shown as a window: inside it scores +1 for a window of 6 min or less, down to +0.25 for one over 30 min wide; within 3 min of an edge 0, within 10 min −0.5, farther −1. ` : ""}A storm that fell apart or turned before arriving −0.5. High-confidence calls count 1.5 times, low-confidence calls half (${TD.high} high, ${TD.medium} medium, ${TD.low} low today).${TD.high ? ` High-confidence calls landed within 10 minutes ${TD.hiIn10} of ${TD.high} times.` : ""}`); }
+  else if (prev) { parts.push(prev); if (pl) lines.push(pl); }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
   // Rotation flags are flags, not graded. A tornado the radar never showed rotation for (Dec 4, 2026: the Georgia tornadoes
   // had no couplet in the velocity data, and Clinton MS had none before its warning) would sink the grade whatever the app

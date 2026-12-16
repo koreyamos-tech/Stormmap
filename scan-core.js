@@ -114,12 +114,13 @@
     const { ve, vn, kmh } = mv; if (kmh < 10) return { slow: true, kmh };
     const k = Math.cos(lat * Math.PI / 180), ue = ve / kmh, un = vn / kmh, MAX = Math.min(200, Math.round(kmh * 3));
     const pt = (s, x = 0) => [lat + (-un * s - ue * x) / 111.2, lon + (-ue * s + un * x) / (111.2 * k)];
-    const prof = [];
+    const prof = [], lanes = []; // lanes: the dBZ in each of the strip's 5 lanes (left edge to right edge, facing the way the storm moves)
     const GAP = Math.max(3, Math.min(8, Math.round(kmh / 10))); // a storm has passed only after about 6 minutes' worth of quiet radar behind it (3 to 8 km)
     for (let s = 0; s <= MAX + GAP + 1; s++) { let m = 0;
       const half = 4 + 0.08 * s; // the strip widens with distance: a small error in storm direction adds up far out
-      for (const f of [-1, -0.5, 0, 0.5, 1]) { const v = await dbzAt(...pt(s, f * half)); if (v == null) return { error: "radar" }; if (v > m) m = v; }
-      prof.push(m); }
+      const row = [];
+      for (const f of [-1, -0.5, 0, 0.5, 1]) { const v = await dbzAt(...pt(s, f * half)); if (v == null) return { error: "radar" }; if (v > m) m = v; row.push(v); }
+      prof.push(m); lanes.push(row); }
     const ms = km => km / kmh * 3600e3;
     const gapFrom = i => { for (let j = i; j <= MAX; j++) { let q = true; for (let g = 0; g < GAP; g++) if (!(prof[j + g] < END)) { q = false; break; } if (q) return j; } return null; };
     const seg = (a, b) => { let mx = 0, at = a; for (let j = a; j < Math.max(b, a + 1); j++) if (prof[j] > mx) { mx = prof[j]; at = j; } return { maxDbz: mx, core: pt(at), coreAt: now + ms(at) }; }; // coreAt: when the heaviest part reaches the spot
@@ -129,6 +130,11 @@
     if (Math.max(prof[0], prof[1]) >= STORM) { const e = gapFrom(0), end = e == null ? MAX : e; res.over = { leave: now + ms(end), open: e == null, ...seg(0, end) }; i = end; last = { end, open: e == null }; }
     const st = startFrom(i);
     if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
+      // Where across the strip the storm's front 8 km is (saved with graded timers to study storms that slide past; changes no
+      // times): ctr = the middle lane, straight at the spot, has a core; lanes = which of the 5 lanes do ("01100" = left of
+      // centre); off = the average sideways distance of those lanes in km (+ = to the right of the storm's motion).
+      { const L = [-1, -0.5, 0, 0.5, 1], hit = L.map((_, j) => { for (let r = st; r < Math.min(end, st + 8) + 1 && r < lanes.length; r++) if (lanes[r][j] >= STORM) return 1; return 0; }), hw = 4 + 0.08 * st, nh = hit.reduce((a, b) => a + b, 0);
+        res.next.path = { ctr: hit[2], lanes: hit.join(""), off: nh ? +(L.reduce((a, f, j) => a + (hit[j] ? f * hw : 0), 0) / nh).toFixed(1) : null, half: +hw.toFixed(1) }; }
       while (!last.open) { const s2 = startFrom(i); if (s2 < 0) break; const e2 = gapFrom(s2); last = { end: e2 == null ? MAX : e2, open: e2 == null }; i = last.end; } }
     if (last) res.clear = { at: now + ms(last.end), open: last.open };
     // Just passed: the spot is clear, and a storm sits just downstream (its back edge went by a few minutes ago).

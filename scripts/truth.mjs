@@ -43,3 +43,23 @@ export function timerScore(p, at) {
   const m = Math.abs(at - p.predArrive) / MIN;
   return m <= 3 ? 1 : m <= 5 ? 0.7 : m <= 10 ? 0.3 : m <= 20 ? -0.5 : -1;
 }
+
+// A day's storm timers, added up as each one is graded (scripts/timers.mjs, saved as timers.json days[...]).
+// timers.json keeps only the newest 400 graded timers, and a busy storm day makes 300 to 500, so by the time a day is graded
+// (and re-checked for 30 hours) most of its timers were already trimmed and the grade rested on a few leftovers. These running
+// totals keep every timer of the day. Days run 12:00 UTC to 12:00 UTC, by when the timer was made, like the report card.
+// Stakes follow the stated confidence: a high-confidence call counts 1.5 times, medium once, low half.
+export const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
+export const timerDay = ms => new Date(ms - 12 * 3600e3).toISOString().slice(0, 10);
+export const graded = p => !p.gapArrive && !!(p.actArrive || p.status === "noshow"); // a radar outage around the arrival: left out
+export const emptyTally = () => ({ n: 0, sw: 0, w: 0, on: 0, miss: 0, nw: 0, high: 0, medium: 0, low: 0, in10: 0, hiIn10: 0, noshow: 0, close: 0, passed: 0, faded: 0 });
+export function addTally(d, p, T) {
+  if (!graded(p)) return d;
+  const at = T.at(p), s = timerScore(p, at), w = CONF_WT[p.conf] || 1, in10 = at != null && Math.abs(at - p.predArrive) <= 10 * 60e3;
+  d.n++; d.sw = +(d.sw + s * w).toFixed(3); d.w = +(d.w + w).toFixed(2);
+  if (s >= 0.85) d.on++; if (s < 0) d.miss++; if (p.win) d.nw++; if (p.conf in CONF_WT) d[p.conf]++;
+  if (in10) { d.in10++; if (p.conf === "high") d.hiIn10++; }
+  if (p.status === "noshow") { d.noshow++; if (p.why in d) d[p.why]++; }
+  return d;
+}
+export const tallyOf = (list, T) => list.reduce((d, p) => addTally(d, p, T), emptyTally());
