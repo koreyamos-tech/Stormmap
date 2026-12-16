@@ -196,8 +196,8 @@ function dayReport(sc, cp, RankCore) {
     const rv = reviews.find(v => RankCore.kmBetween([v.lat, v.lon], [r.lat, r.lon]) <= 3 && (!v.t || Math.abs(Date.parse(v.t) - r.t) <= 15 * 60e3));
     const why = rv ? rv.kind : ahead ? "ahead" : caught ? "touchdown" : (cp?.tracks || []).some(tr => near(tr, r, -10 * 60e3, 60 * 60e3)) ? "weak" : !cp?.watched ? "none" : watchedNear(r) ? "none" : "unwatched";
     return { ...r, caught, why, ...(rv?.how ? { how: rv.how } : {}) }; });
-  const { d: TD } = dayTimers(read("data/timers.json"), Date.parse(key + "T12:00:00Z"), Date.parse(key + "T12:00:00Z") + 24 * 3600e3); // every timer of the day (real arrival times)
-  const timers = { graded: TD.n, within10: TD.in10, noshow: TD.noshow };
+  const { d: TD, w: TW } = dayTimers(read("data/timers.json"), Date.parse(key + "T12:00:00Z"), Date.parse(key + "T12:00:00Z") + 24 * 3600e3); // every timer of the day (real arrival times)
+  const timers = { graded: TD.n, within10: TD.in10, noshow: TD.noshow, ...(TW?.came ? { came: TW.came, warned: TW.warned } : {}) };
   const whyN = k => TD[k] || 0, whyTxt = ["close", "passed", "faded"].some(whyN) ? `: ${[[whyN("close"), "slid past within 5 mi"], [whyN("passed"), "passed within 15 mi"], [whyN("faded"), "faded or turned well away"]].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(", ")}` : "";
   if (whyTxt) timers.why = { close: whyN("close"), passed: whyN("passed"), faded: whyN("faded") };
   const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
@@ -215,14 +215,15 @@ function dayReport(sc, cp, RankCore) {
     if (n("none")) P.push(`${n("none")} showed no rotation on radar beforehand`);
     if (n("unwatched")) P.push(`${n("unwatched")} ${n("unwatched") === 1 ? "was" : "were"} on a radar the app wasn't watching`);
     S.push(`Of ${pl(T, "reported tornado", "reported tornadoes")}, ${P.length > 1 ? P.slice(0, -1).join(", ") + " and " + P[P.length - 1] : P[0]}.`); }
-  if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived${whyTxt})` : ""}.`);
+  if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived${whyTxt})` : ""}.${timers.came ? ` Of the ${timers.came} that came, ${timers.warned} waited for the countdown (arrived after it ended, or within 2 minutes of its end).` : ""}`);
   writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
     targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, severe: day.sevInfo || [], timers }));
 }
 
 // Grade one storm day (12Z to 12Z) out of 100, from up to three parts (a part with nothing to judge is left out):
 //  - Targets (40): credit when a tornado (or at least severe weather) happened near the morning #1 / top 5; a quiet target costs nothing.
-//  - Storm timers (20): arrival times. Rotation flags and tornadoes flagged are listed for the record, not graded.
+//  - Storm timers (20): arrival times. Warned in time (20): did storms wait for the countdown. Together: the Safety grade.
+//    Rotation flags and tornadoes flagged are listed for the record, not graded.
 // A 85+, B 70+, C 55+, D 40+, F below.
 // How close is close. Each graded item scores from -1 (a clear miss) to +1 (spot on); a miss takes points away.
 // A target is a chance, not a promise: a pick with no tornado nearby scores 0 (it costs nothing), and one that verifies earns credit,
@@ -238,7 +239,9 @@ const timeScore = h => h <= 1 ? 1 : h <= 2 ? 0.5 : h <= 3 ? 0.2 : 0;
 // ones still in the list, whichever covers more. The list keeps only the newest 400, so on a busy day most were trimmed by grading time.
 function dayTimers(tm, start, end) {
   const T = truth(tm?.done), fromList = tallyOf((tm?.done || []).filter(p => p.made >= start && p.made < end), T), D = tm?.days?.[new Date(start).toISOString().slice(0, 10)];
-  return { d: D && D.n >= fromList.n ? D : fromList, T };
+  // Warned in time needs came/warned, which the running totals only have from Dec 16 2026 on: take whichever source has more arrivals.
+  const W = [D, fromList].filter(x => x && x.came != null).sort((a, b) => b.came - a.came)[0];
+  return { d: D && D.n >= fromList.n ? D : fromList, w: W, T };
 }
 // Timer scores (timerScore) and real arrival times (truth) live in scripts/truth.mjs, shared with the learning code.
 function reportCard(key, day, cp, RankCore) {
@@ -275,13 +278,24 @@ function reportCard(key, day, cp, RankCore) {
   // A call shown as a window (medium or low confidence) is graded on the window people saw; a high-confidence call on its single time.
   // Every timer of the day counts (dayTimers). A grade never drops to fewer timers than it was already given: once a day's timers
   // have left the list (older days, or grades from before the running totals), the grade already given is kept.
-  const tm = read("data/timers.json"), { d: TD, T } = dayTimers(tm, start, end);
+  const tm = read("data/timers.json"), { d: TD, w: TW, T } = dayTimers(tm, start, end);
   const prev = day.report?.parts?.find(q => q.name === "Storm timers"), pl = (day.report?.lines || []).find(l => l.startsWith("Storm timers"));
   const prevN = prev ? (prev.n ?? +(pl?.match(/\): (\d+) graded/)?.[1] || 0)) : 0;
-  if (TD.n && TD.n >= prevN) {
+  const fresh = !!(TD.n && TD.n >= prevN);
+  if (fresh) {
     part("Storm timers", TD.sw / TD.w, 20); parts[parts.length - 1].n = TD.n;
     lines.push(`Storm timers (${pp()}): ${TD.n} graded against when storms really arrived (${T.lag.active ? `the radars' own scans, or the mosaic time less its usual ${T.lag.min} min delay` : "the radar mosaic"}); ${TD.on} spot on, ${TD.miss} missed (more than 10 min off, outside the window shown, or the storm never arrived). A single time: within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. ${TD.nw ? `${TD.nw} were shown as a window: inside it scores +1 for a window of 6 min or less, down to +0.25 for one over 30 min wide; within 3 min of an edge 0, within 10 min −0.5, farther −1. ` : ""}A storm that fell apart or turned before arriving −0.5. High-confidence calls count 1.5 times, low-confidence calls half (${TD.high} high, ${TD.medium} medium, ${TD.low} low today).${TD.high ? ` High-confidence calls landed within 10 minutes ${TD.hiIn10} of ${TD.high} times.` : ""}`); }
   else if (prev) { parts.push(prev); if (pl) lines.push(pl); }
+  // Warned in time (the other half of the Safety grade): of the storms that came, the share that got there no sooner than 2 minutes
+  // before the countdown ended, so people had their warning. Precision is graded above; this is whether the warning came first.
+  // Storms that never came are left out here (they cost points above). Same rule: never re-graded on fewer storms than before,
+  // and only given when the timers above were graded from the day's full set (fresh), so an older day whose timers were trimmed
+  // isn't half-graded on a few leftovers.
+  const prevW = day.report?.parts?.find(q => q.name === "Warned in time"), plW = (day.report?.lines || []).find(l => l.startsWith("Warned in time"));
+  if (fresh && TW?.came && TW.came >= (prevW?.n || 0)) {
+    part("Warned in time", TW.warned / TW.came, 20); parts[parts.length - 1].n = TW.came;
+    lines.push(`Warned in time (${pp()}): of ${TW.came} storm${TW.came === 1 ? "" : "s"} that came, ${TW.warned} got there after the countdown ended or within 2 minutes of its end, so people had their warning first; ${TW.came - TW.warned} beat it by more. Points are the share warned in time. This grades the warning, not how precise the time was (that's the part above).`); }
+  else if (prevW) { parts.push(prevW); if (plW) lines.push(plW); }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
   // Rotation flags are flags, not graded. A tornado the radar never showed rotation for (Dec 4, 2026: the Georgia tornadoes
   // had no couplet in the velocity data, and Clinton MS had none before its warning) would sink the grade whatever the app
@@ -301,10 +315,10 @@ function reportCard(key, day, cp, RankCore) {
   const gradeOf = ps => { if (!ps.length) return { grade: "–", score: null, parts: ps };
     const score = Math.max(0, Math.round(100 * ps.reduce((s2, p) => s2 + p.pts, 0) / ps.reduce((s2, p) => s2 + p.max, 0)));
     return { grade: score >= 85 ? "A" : score >= 70 ? "B" : score >= 55 ? "C" : score >= 40 ? "D" : "F", score, parts: ps }; };
-  const chase = gradeOf(parts.filter(p => p.name === "Destination" || p.name === "Timing")), safety = gradeOf(parts.filter(p => p.name === "Storm timers"));
+  const chase = gradeOf(parts.filter(p => p.name === "Destination" || p.name === "Timing")), safety = gradeOf(parts.filter(p => p.name === "Storm timers" || p.name === "Warned in time"));
   if (chase.score != null) lines.push(`Chase grade: ${chase.grade} (${chase.score} of 100), from where and when the morning targets verified.`);
   else lines.push("Chase grade: not graded (no tornado or severe report came near the morning targets, or no board was frozen).");
-  if (safety.score != null) lines.push(`Safety grade: ${safety.grade} (${safety.score} of 100), from how close the storm timers were.`);
+  if (safety.score != null) lines.push(`Safety grade: ${safety.grade} (${safety.score} of 100), from how close the storm timers were${parts.some(p => p.name === "Warned in time") ? " and whether storms waited for the countdown" : ""}.`);
   // grade/score stay the Chase grade, so anything that shows a single grade shows the one about targets.
   return { grade: chase.grade, score: chase.score, chase, safety, parts, lines, top: top ? top.place : null };
 }
