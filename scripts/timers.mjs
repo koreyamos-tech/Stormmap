@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const L3Core = require("../l3-core.js");
 const ScanCore = require("../scan-core.js");
 import { listL3, getL3, bundledSites } from "./l3scan.mjs";
-import { truth } from "./truth.mjs";
+import { truth, timerDay, emptyTally, addTally } from "./truth.mjs";
 
 const L3_PER_RUN = 10; // radar-scan arrival reads per run (each up to 15 s); grading and learning now lean on these (scripts/truth.mjs)
 const FILE = "data/timers.json", DAYS = 30, MAX_OPEN = 24, NEW_PER_RUN = 6, GAP = 12 * 60e3, MIN = 60e3;
@@ -97,6 +97,8 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
   const L3_ON = (() => { try { require("seek-bzip"); return true; } catch { return false; } })(); let l3Tries = 0; // N0B files are bzip2-compressed          // watching a spot: is the storm over it?
   const predict = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, dbzAtPrev, now: at }).catch(() => null); // a new prediction, the way the app makes it
   let checked = 0, made = 0;
+  // Each day's grade is added up here as its timers close (scripts/truth.mjs addTally), so trimming the list below can't erase it.
+  db.days ||= {}; const T0 = truth(db.done);
 
   // 1) Watch the open predictions
   const still = [];
@@ -122,7 +124,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     }
     const status = p.actLeave ? "ok" : !p.actArrive && at > p.predArrive + 60 * MIN ? "noshow" : at - p.made > 4 * 60 * MIN ? "timeout" : null;
     if (status === "noshow") { const w = noshowWhy(p); if (w) p.why = w; }
-    if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); }
+    if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); addTally(db.days[timerDay(p.made)] ||= emptyTally(), p, T0); }
     else still.push(p);
   }
   db.open = still;
@@ -144,12 +146,13 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place, cf = ScanCore.confidence(r, at), win = ScanCore.roundWindow(cf?.window, at); // the window the app would show, if any
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), ...(r.next.path ? { path: r.next.path } : {}), obs: [[at, 0]] });
     made++;
   }
 
   // 3) Scores for the last 30 days
   db.done = db.done.filter(p => now - p.closed < DAYS * 24 * 60 * MIN).slice(-400);
+  for (const k of Object.keys(db.days)) if (Date.parse(k + "T12:00:00Z") < now - (DAYS + 1) * 24 * 60 * MIN) delete db.days[k];
   const T = truth(db.done); // real arrival: the radar's own scans, or the mosaic time less its usual delay
   const arr = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (T.at(p) - p.predArrive) / MIN), arrMosaic = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (p.actArrive - p.predArrive) / MIN);
   const pas = db.done.filter(p => p.actLeave && p.predLeave && !p.gapLeave).map(p => (p.actLeave - p.predLeave) / MIN);
@@ -165,7 +168,11 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     gapSec: l3.length ? Math.round(l3.map(p => p.l3Gap).sort((a, b) => a - b)[Math.floor(l3.length / 2)]) : null, arrive: stats(l3.map(p => (p.l3Arrive - p.predArrive) / MIN)), sameMosaic: stats(l3.map(p => (p.actArrive - p.predArrive) / MIN)) };
   // windowed calls: how often the storm arrived inside the window that was shown
   const wd = db.done.filter(p => p.win && p.actArrive && !p.gapArrive), inWin = wd.filter(p => T.at(p) >= p.win[0] && T.at(p) <= p.win[1]).length;
-  db.summary = { arrive: stats(arr), arriveMosaic: stats(arrMosaic), lag: T.lag, windows: { n: wd.length, inside: inWin }, pass: stats(pas), noshow: ns.length, noshowWhy: why, graded: graded.length, byConf, l3: l3sum };
+  // Shadow study (changes nothing people see): do storms that only reach the side of the strip slide past more often than storms
+  // headed straight at the spot? path.ctr = the strip's middle lane had the storm core (scan-core.js scanLine, next.path).
+  const pg = graded.filter(p => p.path && !p.gapArrive && (p.actArrive || p.status === "noshow")), side = f => { const g = pg.filter(f); return { n: g.length, noshow: g.filter(p => p.status === "noshow").length, in10: g.filter(p => p.actArrive && Math.abs(T.at(p) - p.predArrive) <= 10 * MIN).length }; };
+  const pathSum = { center: side(p => p.path.ctr), edge: side(p => !p.path.ctr) };
+  db.summary = { path: pathSum, arrive: stats(arr), arriveMosaic: stats(arrMosaic), lag: T.lag, windows: { n: wd.length, inside: inWin }, pass: stats(pas), noshow: ns.length, noshowWhy: why, graded: graded.length, byConf, l3: l3sum };
   db.recent = db.done.slice(-12).reverse().map(p => ({ place: p.place, made: p.made, predArrive: p.predArrive, actArrive: p.actArrive || null,
     predLeave: p.predLeave || null, actLeave: p.actLeave || null, status: p.status, why: p.why || null, mph: p.mph, conf: p.conf || null }));
   db.updated = new Date(now).toISOString(); db.radarAt = new Date(at).toISOString();

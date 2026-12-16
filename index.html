@@ -762,6 +762,7 @@ body.v2 .racc{gap:14px;align-items:center} body.v2 .racc b{flex:none}
 body.v2 .sc-row .r{border-radius:999px;padding:2px 9px} .r.ok{background:#5fd3c926;color:#5fd3c9}
 .vd{display:inline-block;flex:none;padding:1px 9px;border-radius:999px;font:700 11.5px/1.6 Barlow,sans-serif;margin-right:7px;white-space:nowrap}
 .vd.good{background:#5fd3c926;color:#5fd3c9}.vd.fair{background:#ffffff1a;color:#eef3ff}.vd.bad{color:#eef3ff;box-shadow:inset 0 0 0 1.5px #8e9cbc}
+body.v2 .racc2{margin-top:-4px} body.v2 .racc2 b{color:#8e9cbc;font-size:40px}
 .vdrow{display:flex;flex-wrap:wrap;gap:6px 0;margin:2px 0 12px}
 body.v2 .rcpt .q em.fair{color:var(--ink)} body.v2 .rcpt .q em.bad{color:#9aa8c7}
 .truth p{margin:0 0 10px;font-size:14px;line-height:1.4}.truth .trow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
@@ -3203,7 +3204,7 @@ async function loadTimers(){
   if(allT.length > 8) html += `<details class="hm-sx"><summary>Show all ${allT.length} graded timers</summary><div>${allT.slice(8).map(rowT).join("")}</div></details>`;
   el.className = ""; el.innerHTML = html;
   const TH = timerHead(tj);
-  setSum("tscore", TH.n ? `${pc(TH.in10, TH.n)} of timers within 10 min` : `${(tj.open || []).length} storms being watched`);
+  setSum("tscore", TH.n ? `${TH.came ? `${pc(TH.on, TH.came)} on time, ` : ""}${pc(TH.never, TH.n)} never came` : `${(tj.open || []).length} storms being watched`);
 }
 // Receipts: "We said 12:57 AM. It arrived 12:59 AM." from the timer grading, with the running accuracy and a shareable image.
 // The app's best recent call next to its worst miss (a storm that never showed counts as a miss).
@@ -3218,9 +3219,16 @@ function bestWorst(){
 // How one timer did, in the same bands the daily report card scores (scripts/scorecard.mjs → timerScore).
 function tVerdict(r){ if(!r.actArrive) return {k: "Miss", pts: -1, cls: "bad"}; const m = Math.abs(r.actArrive - r.predArrive) / 60e3;
   return m <= 3 ? {k: "Spot on", pts: 1, cls: "good"} : m <= 5 ? {k: "Close", pts: 0.7, cls: "good"} : m <= 10 ? {k: "Fair", pts: 0.3, cls: "fair"} : m <= 20 ? {k: "Off", pts: -0.5, cls: "bad"} : {k: "Miss", pts: -1, cls: "bad"}; }
-// The one headline number: timers within 10 minutes (spot on, close or fair) out of every graded timer, no-shows included (radar-outage results left out).
-function timerHead(tj){ const base = (tj?.done || []).filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow")), vs = base.map(tVerdict), cnt = k => vs.filter(v => v.k === k).length;
-  return {n: base.length, in10: cnt("Spot on") + cnt("Close") + cnt("Fair"), cnt}; }
+// When a storm really arrived, the same way the grading does (scripts/truth.mjs): the radar's own scans when they were read,
+// otherwise the radar mosaic's time less its usual delay (the mosaic runs a few minutes behind the radars).
+function realArrive(p, lag){ return p.l3Arrive && p.actArrive && Math.abs(p.actArrive - p.l3Arrive) < 15 * 60e3 ? p.l3Arrive : p.actArrive ? p.actArrive - (lag?.active ? lag.min : 0) * 60e3 : null; }
+// On time: inside the window the app showed (medium and low confidence), or within 10 minutes of a single time (high confidence).
+function onTime(p, lag){ const a = realArrive(p, lag); if(a == null) return false; return p.win && p.win[1] > p.win[0] ? a >= p.win[0] && a <= p.win[1] : Math.abs(a - p.predArrive) <= 10 * 60e3; }
+// The headline, as two honest numbers (radar-outage results left out): of the storms that came, how many arrived on time; and how
+// many never reached the spot at all (slid past or fell apart). One number hid which of the two was going wrong.
+function timerHead(tj){ const base = (tj?.done || []).filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow")), lag = tj?.summary?.lag,
+    came = base.filter(p => p.actArrive), on = came.filter(p => onTime(p, lag)).length;
+  return {n: base.length, came: came.length, on, off: came.length - on, never: base.length - came.length}; }
 // Stakes follow the stated confidence (same weights as scripts/scorecard.mjs): high counts 1.5 times, medium once, low half.
 const CONF_WT = {high: 1.5, medium: 1, low: 0.5};
 function vChip(v, n, conf){ const p = +(v.pts * (CONF_WT[conf] || 1)).toFixed(2); return `<span class="vd ${v.cls}">${v.k}${n != null ? ` ${n}` : ` ${p > 0 ? "+" : "−"}${Math.abs(p)}`}</span>`; }
@@ -3233,10 +3241,11 @@ function renderReceipts(){
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   const off = r => { const m = Math.round((r.actArrive - r.predArrive) / 60e3); return m === 0 ? "right on time" : `${Math.abs(m)} min ${m > 0 ? "later" : "earlier"}`; };
   const rc = r => { const v = tVerdict(r); return `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em class="${v.cls}">${r.actArrive ? `It arrived ${esc(t(r.actArrive))}.` : "It never arrived."}</em></div><small>${vChip(v, null, r.conf)}${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`; };
-  // Headline: every graded timer counts, including storms that never arrived (only results with a radar outage are left out).
-  const {n: baseN, in10, cnt} = timerHead(tj);
-  $("hmDoneStat").innerHTML = `${baseN ? `<div class="racc"><b>${Math.round(in10 / baseN * 100)}%</b><span>of storm timers landed within 10 minutes<br>(${in10} of ${baseN} graded, last 30 days)</span></div>
-    <div class="vdrow">${[["Spot on", "good"], ["Close", "good"], ["Fair", "fair"], ["Off", "bad"], ["Miss", "bad"]].map(([k, cls]) => vChip({k, cls}, cnt(k))).join("")}</div>` : ""}${bw}`;
+  // Headline: of the storms that came, how many were on time; and, just as plainly, how many never came.
+  const H = timerHead(tj), pct = (a, n) => n ? Math.round(a / n * 100) + "%" : "–";
+  $("hmDoneStat").innerHTML = `${H.n ? `${H.came ? `<div class="racc"><b>${pct(H.on, H.came)}</b><span>of storms that came were on time<br>(in the window shown; ${H.on} of ${H.came}, last 30 days)</span></div>` : ""}
+    <div class="racc racc2"><b>${pct(H.never, H.n)}</b><span>never reached the spot<br>(slid past or fell apart; ${H.never} of ${H.n})</span></div>
+    <div class="vdrow">${vChip({k: "On time", cls: "good"}, H.on)}${vChip({k: "Early or late", cls: "fair"}, H.off)}${vChip({k: "Never came", cls: "bad"}, H.never)}</div>` : ""}${bw}`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
     ${rows.slice(0, 3).map(rc).join("")}
     ${rows.length > 3 ? `<details class="hm-sx"><summary>Show all ${rows.length} receipts</summary><div>${rows.slice(3).map(rc).join("")}</div></details>` : ""}
@@ -3247,7 +3256,7 @@ function renderReceipts(){
       <li><b>The scale:</b> Spot on is within 3 minutes (+1). Close is within 5 (+0.7). Fair is within 10 (+0.3). Off is within 20 (−0.5). Miss is more than 20 minutes off, or the storm never reached the point within an hour after the predicted time (−1).</li>
       <li><b>Wind versus rain:</b> the countdown you see ends when the wind should hit, a few minutes ahead of the heavy rain. These receipts grade the heavy rain's arrival, because that is what radar can measure. The wind timing is checked against people's "Wind hit" taps.</li>
       <li><b>Confidence sets the stakes:</b> the points above are multiplied by 1.5 when the app said it had high confidence, and halved when it said low. So a confident call that lands earns the most, a confident call that misses costs the most, and a hedged call moves the score the least either way.</li>
-      <li><b>The headline number</b> counts spot on, close and fair (within 10 minutes), out of every graded timer. A storm that never arrived counts as a miss.</li>
+      <li><b>The headline numbers</b> are two: of the storms that came, the share that arrived on time (inside the window the app showed, or within 10 minutes of a single time, using when the storm really arrived: the radar's own scans, or the radar picture less its usual few-minute delay); and the share of all graded timers where the storm never reached the spot. Both are shown so neither can hide the other.</li>
       <li><b>Confidence levels</b> are learned from these receipts: high means calls like it have landed within 10 minutes 85% of the time or better, medium 65 to 85%, low under 65%.</li>
       <li><b>Left out:</b> a result is thrown away if the radar was unreadable for 12+ minutes around the arrival, since the true time is unknown.</li>
       <li><b>How many:</b> up to 6 new storms per check and 24 at a time, strongest first, anywhere in the lower 48. Scores cover the last 30 days.</li></ul></div></details>
@@ -3264,8 +3273,8 @@ async function shareReceipt(r, A){
   g.fillStyle = "#5fd3c9"; g.fillText(`It arrived ${t(r.actArrive)}.`, 120, 510);
   const m = Math.round((r.actArrive - r.predArrive) / 60e3);
   g.fillStyle = "#94a3c4"; g.font = "500 44px Barlow, sans-serif"; g.fillText(`${m === 0 ? "Right on time" : Math.abs(m) + " min " + (m > 0 ? "later" : "earlier")} · near ${r.place}`, 120, 610);
-  const H = timerHead(timerData); if(H.n){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(H.in10 / H.n * 100)}%`, 120, 820);
-    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of storm timers within 10 minutes`, 400, 790); g.fillText(`(${H.in10} of ${H.n} graded, last 30 days)`, 400, 840); }
+  const H = timerHead(timerData); if(H.came){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(H.on / H.came * 100)}%`, 120, 820);
+    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of storms that came were on time`, 400, 790); g.fillText(`(${H.on} of ${H.came}; ${H.never} more never came)`, 400, 840); }
   g.fillStyle = "#7aa2ff"; g.font = "600 34px Barlow, sans-serif"; g.fillText("koreyamos-tech.github.io/Stormmap", 120, 960);
   const blob = await new Promise(res => c.toBlob(res, "image/png")), file = new File([blob], "storm-receipt.png", {type: "image/png"});
   if(navigator.canShare?.({files: [file]})) return navigator.share({files: [file], text: `We said ${t(r.predArrive)}. It arrived ${t(r.actArrive)}.`});
