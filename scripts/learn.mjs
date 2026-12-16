@@ -159,7 +159,35 @@ export function fitTimer(tm, was = null) {
   out.conf = fitConf(done, !!was?.conf?.active, at);
   out.conf2 = fitConf2(done, !!was?.conf2?.active, undefined, at);
   out.window = fitWindow(done, out.conf, at);
+  out.edge = fitEdge(read("data/timer-study.json")?.rows || [], !!was?.edge?.active);
   return out;
+}
+// Storms that slide past. Since Dec 16, 2026 every graded timer adds a row to data/timer-study.json with where across the spot's strip the storm's front was when the call was
+// made (scan-core.js next.path; ctr = the middle lane, straight at the spot). If storms that only reach the edge never arrive more
+// often than storms headed straight in, a timer's stated chance is scaled by how often each kind really arrived (scan-core.js
+// confidence): lower for edge-only storms (a lower level, so a wider window). Never raised, since "high" has to be earned.
+// Tested on whole storm days held back from the fit (4 folds): it switches on only if the scaled chances predict "landed within
+// 10 minutes" better (Brier score) than the unscaled ones, with a margin so it doesn't flicker, and only once there are enough:
+// 150 timers with the path saved, 40 of each kind, from at least 3 storm days.
+// study: rows of data/timer-study.json, [made, ctr, arrived, landed within 10 min, stated chance before the path scaling].
+export function fitEdge(study, wasOn = false) {
+  const day = ms => new Date(ms - 12 * 3600e3).toISOString().slice(0, 10);
+  const rows = study.filter(r => r[4] != null).map(([m, ctr, arr, y, q]) => ({ d: day(m), ctr, ns: arr ? 0 : 1, y, q }));
+  const rate = (g, k) => { const x = g.filter(r => r.ctr === k); return { n: x.length, ns: x.reduce((t, r) => t + r.ns, 0) }; };
+  const fitR = g => { const c = rate(g, 1), e = rate(g, 0), all = (c.ns + e.ns + 1) / (g.length + 2); // a little pull toward the overall rate when a group is small
+    return { center: (c.ns + 10 * all) / (c.n + 10), edge: (e.ns + 10 * all) / (e.n + 10), all }; };
+  const scale = (R, r) => Math.max(0.05, Math.min(r.q, r.q * (1 - (r.ctr ? R.center : R.edge)) / (1 - R.all))); // only ever lowered, as in scan-core
+  const days = [...new Set(rows.map(r => r.d))].sort(), counts = { center: rate(rows, 1), edge: rate(rows, 0) };
+  // center / edge / all: never-arrived rates that scan-core reads (numbers); counts: how many of each kind, and how many never came
+  const res = { n: rows.length, need: 150, days: days.length, counts, active: false };
+  if (rows.length < res.need || counts.center.n < 40 || counts.edge.n < 40 || days.length < 3) return res;
+  const R = fitR(rows); Object.assign(res, { center: +R.center.toFixed(3), edge: +R.edge.toFixed(3), all: +R.all.toFixed(3) });
+  let raw = 0, adj = 0, m = 0; const fold = Object.fromEntries(days.map((d, i) => [d, i % 4]));
+  for (let k = 0; k < 4; k++) { const tr = rows.filter(r => fold[r.d] !== k), te = rows.filter(r => fold[r.d] === k); if (!tr.length || !te.length) continue; const Rk = fitR(tr);
+    for (const r of te) { raw += (r.q - r.y) ** 2; adj += (scale(Rk, r) - r.y) ** 2; m++; } }
+  res.cv = { raw: +(raw / m).toFixed(4), scaled: +(adj / m).toFixed(4), n: m };
+  res.active = res.cv.scaled <= res.cv.raw - (wasOn ? 0 : 0.002) && R.edge > R.center;
+  return res;
 }
 // Learned confidence: the measured chance that a timer lands within 10 minutes, from the three things that have separated good
 // calls from bad ones: how far out the storm is, whether its core is weak, and whether it is moving fast. A small logistic
@@ -280,6 +308,11 @@ export function updateLearn({ now = Date.now() } = {}) {
   const wn = out.timer.window; // medium- and low-confidence calls are shown as a window; only high-confidence calls get a single time
   if (wn) for (const L of ["medium", "low"]) N.push(wn[L].active ? `Arrival windows (${L} confidence): shown as a window, not a single minute. From ${wn[L].n} graded ${L}-confidence timers, those storms have come anywhere from ${Math.round(wn[L].r[0] * 100)}% to ${Math.round(wn[L].r[1] * 100)}% of the countdown, so that is the window shown.`
     : `Arrival windows (${L} confidence): shown as a window. Its width is a starting guess until 12 of those timers are graded (${wn[L].n} so far).`);
+  const ed = out.timer.edge; // storms that slide past: does it matter whether the storm is headed straight at the spot?
+  if (ed) { const C = ed.counts || { center: { n: 0, ns: 0 }, edge: { n: 0, ns: 0 } }, pc2 = (a, n) => n ? Math.round(a / n * 100) + "%" : "–";
+    N.push(ed.active ? `Storms that slide past: of storms only reaching the edge of a spot when the timer was made, ${pc2(C.edge.ns, C.edge.n)} never arrived, against ${pc2(C.center.ns, C.center.n)} of storms headed straight at it (${ed.n} graded timers, ${ed.days} storm days). Timers now take this into account: lower confidence (a wider window) when the storm is only headed for the edge, and it scored better on storm days held back for testing.`
+      : ed.cv ? `Storms that slide past: storms only reaching the edge of a spot never arrived ${pc2(C.edge.ns, C.edge.n)} of the time, against ${pc2(C.center.ns, C.center.n)} for storms headed straight at it (${ed.n} graded timers). Taking this into account didn't score better on held-back storm days, so timers don't use it yet.`
+      : `Storms that slide past: collecting where each storm was headed across the spot (${ed.n} of ${ed.need} graded timers, ${ed.days} of 3 storm days${ed.n ? `; so far ${pc2(C.edge.ns, C.edge.n)} of edge-only storms never arrived, against ${pc2(C.center.ns, C.center.n)} headed straight in` : ""}).`); }
   const ar = read("data/arrivals.json");
   // How far ahead of the rain the wind arrives: from people's "Wind hit" taps once there are 8 that can be compared, else a starting guess.
   { const w = ar?.by?.wind, ok = w && w.compared >= 8 && w.medianMin != null; out.timer.windLead = { min: ok ? +clamp(-w.medianMin, 0, 15).toFixed(1) : 4, n: w?.compared || 0, need: 8, active: !!ok };
