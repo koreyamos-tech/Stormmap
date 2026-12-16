@@ -44,8 +44,13 @@ behavior on held-back data (cross-validation), with a margin so it doesn't flick
 Advanced. It only tunes existing dials; new kinds of patterns need a human-led analysis.
 
 ## Storm timers and the safety grade (important context)
-- The report card has a **Chase** grade (targets) and a **Safety** grade, which is 100% storm timers
-  (`scripts/scorecard.mjs`).
+- The report card has a **Chase** grade (targets) and a **Safety** grade (`scripts/scorecard.mjs`), split evenly between
+  **Storm timers** (how precise the arrival was, 20 pts) and **Warned in time** (of storms that came, the share that arrived no
+  sooner than 2 min before the countdown ended, 20 pts; added Dec 16, 2026). Warned in time measures what the app already does
+  well; it doesn't make timers better. Say so if Korey asks why the grade rose.
+- Each day's timer grade is added up as timers close (`timers.json` → `days`, `truth.mjs` addTally), because `done` keeps only
+  the newest 400 and busy days make 300–500. A day is never re-graded on fewer timers than it had. Grades for Dec 5, 6, 11, 12
+  and 13 were given before this fix and rest on a few leftover timers.
 - **Real arrival time** (`scripts/truth.mjs`): the radar's own scans (`l3Arrive`) when read, otherwise the mosaic arrival
   minus the learned mosaic delay (about 2.4 min). The 5-minute national mosaic runs behind the radars. Until Dec 8, 2026,
   timers were tuned to it, so storms beat the countdown in 45 of 52 checked cases (median 3.8 min). Learning, grading and
@@ -56,11 +61,13 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - Replaying Dec 6, the windows meant no storm arrived before the countdown ended (56 of 184 before the change), but honest
   windows are about 19 minutes wide, so the precision-based grade stays low.
 - Open follow-ups:
-  - Proposed, not built: add a **"warned in time"** part to the Safety grade (share of storms that arrived after the
-    countdown ended).
-  - A one-time scheduled review on **Dec 15, 2026** analyzes no-show storms (`why` = close / passed / faded) and reports
-    to Korey.
-  - On Dec 6, no simple filter removed more no-shows than good calls.
+  - No-shows (storms that never came) are about 22% of timers since Dec 8 and the biggest fixable loss. The Dec 15 review
+    found no rule that flags them ahead of time (best: lead 19+ min caught 52 but dropped about 125 storms that came). Two-thirds
+    slid past within 5 mi.
+  - Shadow study since Dec 16, 2026: each timer saves `path` (where across the 5-lane strip the storm's front is; `ctr` =
+    middle lane). `timers.json` `summary.path` compares no-shows for center vs edge-only. If edge-only storms are the no-shows,
+    those timers could say "may pass just north of you" instead of counting down.
+  - Narrower windows don't help the grade: tested Dec 16, best widths (medium 15, low 20 min) gave 24 vs 22.
 
 ## Basic page design
 - Order: search → current conditions strip (`nowStripHTML`: radar over the spot first, then the model) → status card and timers → map → your spot (Home / Current location, home and watched places) →

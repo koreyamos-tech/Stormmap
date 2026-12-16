@@ -52,7 +52,12 @@ export function timerScore(p, at) {
 export const CONF_WT = { high: 1.5, medium: 1, low: 0.5 };
 export const timerDay = ms => new Date(ms - 12 * 3600e3).toISOString().slice(0, 10);
 export const graded = p => !p.gapArrive && !!(p.actArrive || p.status === "noshow"); // a radar outage around the arrival: left out
-export const emptyTally = () => ({ n: 0, sw: 0, w: 0, on: 0, miss: 0, nw: 0, high: 0, medium: 0, low: 0, in10: 0, hiIn10: 0, noshow: 0, close: 0, passed: 0, faded: 0 });
+// Warned in time: the storm got there no sooner than 2 minutes before the countdown ended. The countdown ends at the wind, about
+// 4 minutes ahead of the rain the radar sees: before a single time, or before the early edge of a window. This is the safety side of a
+// timer (did people get their warning before it hit?), graded beside how precise the time was.
+export const WARN_LEAD = 4, WARN_TOL = 2;
+export const countdownEnd = p => (p.win && p.win[1] > p.win[0] ? p.win[0] : p.predArrive) - WARN_LEAD * 60e3;
+export const emptyTally = () => ({ came: 0, warned: 0, n: 0, sw: 0, w: 0, on: 0, miss: 0, nw: 0, high: 0, medium: 0, low: 0, in10: 0, hiIn10: 0, noshow: 0, close: 0, passed: 0, faded: 0 });
 export function addTally(d, p, T) {
   if (!graded(p)) return d;
   const at = T.at(p), s = timerScore(p, at), w = CONF_WT[p.conf] || 1, in10 = at != null && Math.abs(at - p.predArrive) <= 10 * 60e3;
@@ -60,6 +65,7 @@ export function addTally(d, p, T) {
   if (s >= 0.85) d.on++; if (s < 0) d.miss++; if (p.win) d.nw++; if (p.conf in CONF_WT) d[p.conf]++;
   if (in10) { d.in10++; if (p.conf === "high") d.hiIn10++; }
   if (p.status === "noshow") { d.noshow++; if (p.why in d) d[p.why]++; }
+  if (at != null) { d.came++; if (at >= countdownEnd(p) - WARN_TOL * 60e3) d.warned++; }
   return d;
 }
 export const tallyOf = (list, T) => list.reduce((d, p) => addTally(d, p, T), emptyTally());
