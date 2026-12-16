@@ -34,12 +34,14 @@ wants, reviews screenshots, and says "merge it".
 ## The `data` branch
 `report.json` (yesterday's storm report and report card), `scorecard.json`, `timers.json` (graded storm timers, last 30
 days, newest 400), `learn.json` (everything the app has learned, plus plain-language notes), `targets*.json`,
-`couplets*.json`, `arrivals.json` (people's "rain started" and "wind hit" taps), `photos.json`, `alerts.json` and more.
+`couplets*.json`, `arrivals.json` (people's "rain started" and "wind hit" taps), `photos.json`, `alerts.json`,
+`timer-study.json` (one row per graded timer with its storm path, 30 days, for `fitEdge`) and more.
 
 ## Self-learning (`scripts/learn.mjs`)
 Every run re-fits small corrections from graded data: ranking weights, tornado odds, couplet chances, timer arrival and
 pass factors (with a split by measured closing speed), timer confidence (a logistic model, `conf2`), arrival windows, the
-wind lead from people's taps, target peak timing, and chaser crowds. Each one switches on only if it beats the current
+wind lead from people's taps, target peak timing, chaser crowds, and storms that slide past (`fitEdge`: lowers confidence
+for storms only headed for the edge of a spot, never raises it; needs 150 timers with a path, 40 of each kind, 3 storm days). Each one switches on only if it beats the current
 behavior on held-back data (cross-validation), with a margin so it doesn't flicker. The notes in `learn.json` are shown on
 Advanced. It only tunes existing dials; new kinds of patterns need a human-led analysis.
 
@@ -66,7 +68,9 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
     slid past within 5 mi.
   - Shadow study since Dec 16, 2026: each timer saves `path` (where across the 5-lane strip the storm's front is; `ctr` =
     middle lane). `timers.json` `summary.path` compares no-shows for center vs edge-only. If edge-only storms are the no-shows,
-    those timers could say "may pass just north of you" instead of counting down.
+    those timers could say "may pass just north of you" instead of counting down. `learn.mjs fitEdge` tests this on every run
+    and switches on by itself (lower confidence, wider window, "could slide just past") once it wins on held-back storm days.
+    New wording or a different countdown for those storms is a design change: mock it up for Korey first.
   - Narrower windows don't help the grade: tested Dec 16, best widths (medium 15, low 20 min) gave 24 vs 22.
 
 ## Basic page design

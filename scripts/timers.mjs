@@ -99,6 +99,12 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
   let checked = 0, made = 0;
   // Each day's grade is added up here as its timers close (scripts/truth.mjs addTally), so trimming the list below can't erase it.
   db.days ||= {}; const T0 = truth(db.done);
+  // Storm-path study (scripts/learn.mjs fitEdge): one small row per graded timer that saved its path, kept 30 days in its own file
+  // (data/timer-study.json), because the list above keeps only the newest 400 and learning needs several storm days.
+  // Row: [made, middle lane had the core (1/0), arrived (1/0), landed within 10 min (1/0), stated chance before the path scaling].
+  const STUDY = "data/timer-study.json", study = (() => { try { return JSON.parse(readFileSync(STUDY, "utf8")); } catch { return { v: 1, rows: [] }; } })(); let studyN = 0;
+  const toStudy = p => { if (!p.path || p.gapArrive || !(p.actArrive || p.status === "noshow")) return; const a = T0.at(p);
+    study.rows.push([p.made, p.path.ctr ? 1 : 0, p.actArrive ? 1 : 0, a != null && Math.abs(a - p.predArrive) <= 10 * MIN ? 1 : 0, p.confPre ?? p.confP ?? null]); studyN++; };
 
   // 1) Watch the open predictions
   const still = [];
@@ -124,7 +130,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     }
     const status = p.actLeave ? "ok" : !p.actArrive && at > p.predArrive + 60 * MIN ? "noshow" : at - p.made > 4 * 60 * MIN ? "timeout" : null;
     if (status === "noshow") { const w = noshowWhy(p); if (w) p.why = w; }
-    if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); addTally(db.days[timerDay(p.made)] ||= emptyTally(), p, T0); }
+    if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); addTally(db.days[timerDay(p.made)] ||= emptyTally(), p, T0); toStudy(p); }
     else still.push(p);
   }
   db.open = still;
@@ -146,12 +152,13 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place, cf = ScanCore.confidence(r, at), win = ScanCore.roundWindow(cf?.window, at); // the window the app would show, if any
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), ...(r.next.path ? { path: r.next.path } : {}), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, ...(cf?.pre != null && cf.pre !== cf.p ? { confPre: cf.pre } : {}), confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), ...(r.next.path ? { path: r.next.path } : {}), obs: [[at, 0]] });
     made++;
   }
 
   // 3) Scores for the last 30 days
   db.done = db.done.filter(p => now - p.closed < DAYS * 24 * 60 * MIN).slice(-400);
+  if (studyN || !existsSync(STUDY)) { study.rows = study.rows.filter(r => now - r[0] < (DAYS + 1) * 24 * 60 * MIN).slice(-6000); writeFileSync(STUDY, JSON.stringify(study)); }
   for (const k of Object.keys(db.days)) if (Date.parse(k + "T12:00:00Z") < now - (DAYS + 1) * 24 * 60 * MIN) delete db.days[k];
   const T = truth(db.done); // real arrival: the radar's own scans, or the mosaic time less its usual delay
   const arr = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (T.at(p) - p.predArrive) / MIN), arrMosaic = db.done.filter(p => p.actArrive && !p.gapArrive).map(p => (p.actArrive - p.predArrive) / MIN);

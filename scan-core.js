@@ -212,6 +212,12 @@
     } else if (C && C.active && C.map && C.map.length) { const m = C.map; let q = m[m.length - 1][1]; // older fallback: the stated chance re-fit to what graded timers did
       if (p <= m[0][0]) q = m[0][1]; else for (let i = 1; i < m.length; i++) if (p <= m[i][0]) { const a = m[i - 1], b = m[i]; q = b[0] > a[0] ? a[1] + (b[1] - a[1]) * (p - a[0]) / (b[0] - a[0]) : b[1]; break; }
       if (q < p - 0.08) why.push("calls like this have missed more than expected"); p = q; }
+    // Learned from where storms sit across their path (scripts/learn.mjs fitEdge, on only once it proves itself on held-back storm
+    // days): a storm whose front only reaches the edge of the spot's strip slides past more often than one headed straight at it,
+    // so its chance is scaled down by how often edge-only storms really arrived (never up). pre = the chance before this, saved so learning isn't circular.
+    const pre = p, E = T && T.edge && T.edge.active ? T.edge : null;
+    if (E && n.path && E.all < 0.95) { const ns = n.path.ctr ? E.center : E.edge; p = Math.max(0.05, Math.min(p, p * (1 - ns) / (1 - E.all))); // only ever lowered: "high" has to be earned (scripts/learn.mjs fitConf2)
+      if (!n.path.ctr) why.push("headed for the edge of this spot, could slide just past"); }
     const level = p >= cut[1] ? "high" : p >= cut[0] ? "medium" : "low";
     // Anything short of high confidence gets a window, earliest to latest likely arrival, learned from how far off calls at that
     // level have really been (scripts/learn.mjs fitWindow). Only a high-confidence call is shown as a single time.
@@ -219,7 +225,7 @@
     if (level !== "high" && !n.stalled && n.arrive > now) { const W = T && T.window, DEF = { medium: [0.6, 1.3], low: [0.4, 1.4] }, fr = W && W[level] && W[level].active && W[level].r ? W[level].r : DEF[level], left = n.arrive - now;
       let a = now + left * fr[0], b = now + left * fr[1]; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
       window = [Math.round(Math.max(now, a)), Math.round(b)]; }
-    return { p: +p.toFixed(2), raw, level, why, window, model };
+    return { p: +p.toFixed(2), raw, level, why, window, model, pre: +pre.toFixed(2) };
   }
   // A window as people see it: rounded out to 5-minute marks (so it reads "4:15 to 4:40"), starting no sooner than a minute from
   // now. The app shows this, and the timer grader saves and grades exactly this, so the grade is about what people were told.
