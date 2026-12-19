@@ -129,7 +129,7 @@
     let i = 0, last = null;
     if (Math.max(prof[0], prof[1]) >= STORM) { const e = gapFrom(0), end = e == null ? MAX : e; res.over = { leave: now + ms(end), open: e == null, ...seg(0, end) }; i = end; last = { end, open: e == null }; }
     const st = startFrom(i);
-    if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
+    if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), track: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
       // Where across the strip the storm's front 8 km is (saved with graded timers to study storms that slide past; changes no
       // times): ctr = the middle lane, straight at the spot, has a core; lanes = which of the 5 lanes do ("01100" = left of
       // centre); off = the average sideways distance of those lanes in km (+ = to the right of the storm's motion).
@@ -223,7 +223,10 @@
     // level have really been (scripts/learn.mjs fitWindow). Only a high-confidence call is shown as a single time.
     let window = null;
     if (level !== "high" && !n.stalled && n.arrive > now) { const W = T && T.window, DEF = { medium: [0.6, 1.3], low: [0.4, 1.4] }, fr = W && W[level] && W[level].active && W[level].r ? W[level].r : DEF[level], left = n.arrive - now;
-      let a = now + left * fr[0], b = now + left * fr[1]; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
+      let a = now + left * fr[0], b = now + left * fr[1];
+      // A call 30+ minutes out is the least reliable about how soon: storms there have come as early as 0.4 of the countdown (Dec 19,
+      // 2026 review). Its window starts now, so the countdown never promises time that may not be there.
+      if (left >= 30 * 60e3) a = now; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
       window = [Math.round(Math.max(now, a)), Math.round(b)]; }
     return { p: +p.toFixed(2), raw, level, why, window, model, pre: +pre.toFixed(2) };
   }

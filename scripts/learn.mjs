@@ -135,15 +135,27 @@ export function fitCrowdTargets(sc, wasActive = false, min = 5) {
 export function fitCouplet(cp) {
   const tr = (cp?.tracks || []).filter(t => t.v === 2 && t.final && typeof t.hit === "boolean"), M = 25; // only couplets scored with the current (tempered) formula
   const EDG = [0.03, 0.08, 0.15, 0.25, 0.33, 0.5, 0.7, 1.01];
-  let bins = []; for (let i = 0; i + 1 < EDG.length; i++) { const g = tr.filter(t => { const r = t.rawMax ?? t.pmax; return r >= EDG[i] && r < EDG[i + 1]; }); if (!g.length) continue;
-    const avg = g.reduce((s, t) => s + (t.rawMax ?? t.pmax), 0) / g.length, hits = g.filter(t => t.hit).length;
-    bins.push({ lo: EDG[i], hi: Math.min(1, EDG[i + 1]), n: g.length, hits, avg, cal: clamp((hits + M * avg) / (g.length + M), avg * 0.5, Math.min(0.9, avg * 1.5)), wt: g.length + M }); }
-  // a higher raw chance must never map to a lower corrected chance: pool neighbours that disagree
-  pav(bins);
-  const map = [[0, 0], ...bins.map(b => [+b.avg.toFixed(3), +b.cal.toFixed(3)])];
-  const last = map[map.length - 1]; if (last[0] < 0.9) map.push([0.9, +clamp(0.9 * (last[0] ? last[1] / last[0] : 1), last[1], 0.9).toFixed(3)]);
-  return { n: tr.length, hits: tr.filter(t => t.hit).length, need: 40, map, bins: bins.map(b => ({ label: `${Math.round(b.lo * 100)}–${Math.round(b.hi * 100)}%`, n: b.n, hits: b.hits, said: +b.avg.toFixed(3), now: +b.cal.toFixed(3) })),
-    active: tr.length >= 40 && bins.some(b => Math.abs(b.cal - b.avg) >= 0.02) };
+  // How far a bin may be pulled down: half at most while it has few couplets, down to a tenth once it has hundreds. Until Dec 19,
+  // 2026 it was half at most, so the 3–8% bin (5 tornadoes from 2,502 couplets, 0.2%) still showed about 2.3%.
+  const lowF = n => n >= 300 ? 0.1 : n >= 100 ? 0.25 : 0.5;
+  const build = list => { const bins = []; for (let i = 0; i + 1 < EDG.length; i++) { const g = list.filter(t => { const r = t.rawMax ?? t.pmax; return r >= EDG[i] && r < EDG[i + 1]; }); if (!g.length) continue;
+      const avg = g.reduce((s, t) => s + (t.rawMax ?? t.pmax), 0) / g.length, hits = g.filter(t => t.hit).length;
+      bins.push({ lo: EDG[i], hi: Math.min(1, EDG[i + 1]), n: g.length, hits, avg, cal: clamp((hits + M * avg) / (g.length + M), avg * lowF(g.length), Math.min(0.9, avg * 1.5)), wt: g.length + M }); }
+    pav(bins); // a higher raw chance must never map to a lower corrected chance: pool neighbours that disagree
+    const map = [[0, 0], ...bins.map(b => [+b.avg.toFixed(3), +b.cal.toFixed(3)])];
+    const last = map[map.length - 1]; if (last[0] < 0.9) map.push([0.9, +clamp(0.9 * (last[0] ? last[1] / last[0] : 1), last[1], 0.9).toFixed(3)]);
+    return { bins, map }; };
+  const { bins, map } = build(tr);
+  // Tested on whole storm days held back from the fit (4 folds, by the day the couplet was first seen): the map only switches on if
+  // its chances predict "a tornado followed" better (Brier score) than the raw chances do.
+  const ip = (m, x) => { if (x <= m[0][0]) return m[0][1]; for (let i = 1; i < m.length; i++) if (x <= m[i][0]) { const [x0, y0] = m[i - 1], [x1, y1] = m[i]; return x1 > x0 ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1; } return m[m.length - 1][1]; };
+  const dayOf = t => new Date(Date.parse(t.first) - 12 * 3600e3).toISOString().slice(0, 10), days = [...new Set(tr.filter(t => t.first).map(dayOf))].sort(), fold = Object.fromEntries(days.map((d, i) => [d, i % 4]));
+  let raw = 0, cal = 0, m = 0;
+  if (days.length >= 4) for (let k = 0; k < 4; k++) { const fit = build(tr.filter(t => t.first && fold[dayOf(t)] !== k)).map;
+    for (const t of tr.filter(t => t.first && fold[dayOf(t)] === k)) { const r = t.rawMax ?? t.pmax, y = t.hit ? 1 : 0; raw += (r - y) ** 2; cal += (ip(fit, r) - y) ** 2; m++; } }
+  const cv = m ? { raw: +(raw / m).toFixed(5), cal: +(cal / m).toFixed(5), n: m, days: days.length } : null;
+  return { n: tr.length, hits: tr.filter(t => t.hit).length, need: 40, map, cv, bins: bins.map(b => ({ label: `${Math.round(b.lo * 100)}–${Math.round(b.hi * 100)}%`, n: b.n, hits: b.hits, said: +b.avg.toFixed(3), now: +b.cal.toFixed(3) })),
+    active: tr.length >= 40 && bins.some(b => Math.abs(b.cal - b.avg) >= 0.02) && (!cv || cv.cal <= cv.raw) };
 }
 // was: the timer section of the last saved learn.json, so a correction that is already on only switches off when it stops
 // winning outright, and one that is off needs a clear margin to switch on. Otherwise a result near the line would flicker.
@@ -154,7 +166,14 @@ export function fitTimer(tm, was = null) {
   const arrOf = m => done.filter(p => (p.m || 1) === m && p.actArrive && !p.gapArrive).map(p => { const raw = p.rawArrive ?? p.predArrive, lead = raw - p.made; return lead > 5 * 60e3 ? (at(p) - p.made) / lead : NaN; }); // against the real arrival (scripts/truth.mjs)
   const pas = done.filter(p => p.actLeave && p.actArrive && (p.rawLeave ?? p.predLeave) && !p.gapLeave).map(p => { const d = (p.rawLeave ?? p.predLeave) - p.actArrive; return d > 3 * 60e3 ? (p.actLeave - p.actArrive) / d : NaN; });
   // arrive: for predictions made from storm-tracking motion alone (the alerts server); arrive2: for predictions that measured the closing speed (the app)
-  const out = { arrive: one(arrOf(1), 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6), lag: T.lag };
+  // arrive (the alerts server's correction): the alerts server times storms from radar storm-tracking motion alone, but the timers
+  // graded here measure the closing speed, so arrOf(1) almost never filled (1 of 8 by Dec 19, 2026) and push alerts ran uncorrected:
+  // storms came at about 0.6 of the stated time. Now it is fit on every graded timer, against the time tracking motion alone would
+  // have said (trackArrive, saved since Dec 19; older timers worked back from the measured speed the way scan-core applies it).
+  const trackOf = p => { if (p.trackArrive) return p.trackArrive; const raw = p.rawArrive ?? p.predArrive; if ((p.m || 1) === 1) return raw;
+    if (p.obsKmh == null || !p.mph) return null; const k = p.mph * 1.609, v = Math.max(0.6 * k, Math.min(2.2 * k, 0.65 * p.obsKmh + 0.35 * k)); return p.made + (raw - p.made) * v / k; };
+  const arrTrack = done.filter(p => p.actArrive && !p.gapArrive).map(p => { const t = trackOf(p), lead = t - p.made; return t && lead > 5 * 60e3 ? (at(p) - p.made) / lead : NaN; });
+  const out = { arrive: one(arrTrack, 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6), lag: T.lag };
   out.arrive2.bySpeed = fitBySpeed(done, 0.9, !!was?.arrive2?.bySpeed?.active, at);
   out.conf = fitConf(done, !!was?.conf?.active, at);
   out.conf2 = fitConf2(done, !!was?.conf2?.active, undefined, at);
@@ -221,7 +240,7 @@ export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85], at = p => p
   return res;
 }
 // Arrival windows for calls that aren't high confidence. For each level, how early and how late storms really came compared
-// with the countdown, as a share of the time that was left (the middle 70% of graded timers). The app shows that span as a
+// with the countdown, as a share of the time that was left (from the earliest 10% to the latest 15% of graded timers). The app shows that span as a
 // window, such as "4:15 to 4:40", in place of a single minute. Few graded timers at a level pull the window toward a default.
 export function fitWindow(done, conf, at = p => p.actArrive) {
   const DEF = { medium: [0.6, 1.3], low: [0.4, 1.4] }, m = conf && conf.active ? conf.map : null;
@@ -231,7 +250,9 @@ export function fitWindow(done, conf, at = p => p.actArrive) {
     // grouped by the level the timer was given when it was made (older timers without one: from their stated chance)
     const r = done.filter(p => p.actArrive && !p.gapArrive && p.predArrive - p.made > 4 * 60e3 && (p.conf ? p.conf === L : (p.confRaw ?? p.confP) != null && lvl(cal(p.confRaw ?? p.confP)) === L))
       .map(p => (at(p) - p.made) / (p.predArrive - p.made)).sort((a, b) => a - b), n = r.length, w = n / (n + 10), q = f => r[Math.min(n - 1, Math.floor(f * n))];
-    const lo = n ? DEF[L][0] + (q(0.15) - DEF[L][0]) * w : DEF[L][0], hi = n ? DEF[L][1] + (q(0.85) - DEF[L][1]) * w : DEF[L][1];
+    // early edge from the earliest 10% (15% until Dec 19, 2026: on held-back storm days 10% halved storms coming 2+ min before it,
+    // 2.8% to 1.3%, and storms beating the countdown went 5 to 2 of 1,319, with the timer grade unchanged)
+    const lo = n ? DEF[L][0] + (q(0.10) - DEF[L][0]) * w : DEF[L][0], hi = n ? DEF[L][1] + (q(0.85) - DEF[L][1]) * w : DEF[L][1];
     out[L] = { n, r: [+clamp(lo, 0.2, 0.95).toFixed(2), +clamp(hi, 1.05, 2).toFixed(2)], active: n >= 12 };
   }
   return out;
@@ -293,6 +314,9 @@ export function updateLearn({ now = Date.now() } = {}) {
     : `Real arrival times: collecting (${lg.n} of ${lg.need} timers checked against the radars' own scans). Until then timers are graded against the radar mosaic.`);
   N.push(a.active ? `Storm arrival timers: storms have been arriving ${a.f > 1 ? "later" : "sooner"} than first predicted, so countdowns now run ${pct(a.f)} ${a.f > 1 ? "longer" : "shorter"} (${a.n} graded storms).`
     : `Storm arrival timers: ${a.n < a.need ? `collecting (${a.n} of ${a.need} graded storms)` : "on target, no change"}.`);
+  const a1 = out.timer.arrive; // push alerts (the alerts server times storms from storm-tracking motion alone)
+  N.push(a1.active ? `Push alert countdowns: storms have been arriving at about ${Math.round(a1.f * 100)}% of the time storm-tracking motion alone gives, so "storm reaches you" alerts now count down ${pct(a1.f)} ${a1.f > 1 ? "longer" : "shorter"} (${a1.n} graded storms).`
+    : `Push alert countdowns: ${a1.n < a1.need ? `collecting (${a1.n} of ${a1.need} graded storms)` : "on target, no change"}.`);
   const bs = out.timer.arrive2.bySpeed;
   if (bs && a === out.timer.arrive2) N.push(bs.active ? `Storm arrival timers, second correction: when a storm's leading edge is measured closing slower than its tracked speed, countdowns now run ${pct(bs.slow)} ${bs.slow > 1 ? "longer" : "shorter"}; when the two agree, ${pct(bs.fast)} ${bs.fast > 1 ? "longer" : "shorter"}. On timers held back for testing (storms that did arrive) this put ${Math.round(bs.cv.split * 100)}% within 5 minutes, against ${Math.round(bs.cv.flat * 100)}% with one correction (${bs.n[0] + bs.n[1]} graded storms).`
     : bs.cv ? `Storm arrival timers, second correction: a split by measured closing speed was tested but didn't beat the single correction on held-back timers (${Math.round(bs.cv.split * 100)}% against ${Math.round(bs.cv.flat * 100)}% within 5 minutes), so it stays off.`
@@ -312,7 +336,7 @@ export function updateLearn({ now = Date.now() } = {}) {
   if (ed) { const C = ed.counts || { center: { n: 0, ns: 0 }, edge: { n: 0, ns: 0 } }, pc2 = (a, n) => n ? Math.round(a / n * 100) + "%" : "–";
     N.push(ed.active ? `Storms that slide past: of storms only reaching the edge of a spot when the timer was made, ${pc2(C.edge.ns, C.edge.n)} never arrived, against ${pc2(C.center.ns, C.center.n)} of storms headed straight at it (${ed.n} graded timers, ${ed.days} storm days). Timers now take this into account: lower confidence (a wider window) when the storm is only headed for the edge, and it scored better on storm days held back for testing.`
       : ed.cv ? `Storms that slide past: storms only reaching the edge of a spot never arrived ${pc2(C.edge.ns, C.edge.n)} of the time, against ${pc2(C.center.ns, C.center.n)} for storms headed straight at it (${ed.n} graded timers). Taking this into account didn't score better on held-back storm days, so timers don't use it yet.`
-      : `Storms that slide past: collecting where each storm was headed across the spot (${ed.n} of ${ed.need} graded timers, ${ed.days} of 3 storm days${ed.n ? `; so far ${pc2(C.edge.ns, C.edge.n)} of edge-only storms never arrived, against ${pc2(C.center.ns, C.center.n)} headed straight in` : ""}).`); }
+      : `Storms that slide past: collecting where each storm was headed across the spot (${ed.n} of ${ed.need} graded timers, ${ed.days} storm day${ed.days === 1 ? "" : "s"}${ed.days < 3 ? " of 3" : ""}${ed.n ? `; so far ${pc2(C.edge.ns, C.edge.n)} of edge-only storms never arrived, against ${pc2(C.center.ns, C.center.n)} headed straight in` : ""}).`); }
   const ar = read("data/arrivals.json");
   // How far ahead of the rain the wind arrives: from people's "Wind hit" taps once there are 8 that can be compared, else a starting guess.
   { const w = ar?.by?.wind, ok = w && w.compared >= 8 && w.medianMin != null; out.timer.windLead = { min: ok ? +clamp(-w.medianMin, 0, 15).toFixed(1) : 4, n: w?.compared || 0, need: 8, active: !!ok };
