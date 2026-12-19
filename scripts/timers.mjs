@@ -14,7 +14,7 @@ const ScanCore = require("../scan-core.js");
 import { listL3, getL3, bundledSites } from "./l3scan.mjs";
 import { truth, timerDay, emptyTally, addTally } from "./truth.mjs";
 
-const L3_PER_RUN = 10, NS_PER_RUN = 4; // NS: no-show double-checks per run (below), on their own budget so arrival reads aren't crowded out // radar-scan arrival reads per run (each up to 15 s); grading and learning now lean on these (scripts/truth.mjs)
+const L3_PER_RUN = 10, NS_PER_RUN = 4; // NS_PER_RUN: no-show double-checks per run (below), on their own budget so arrival reads aren't crowded out // radar-scan arrival reads per run (each up to 15 s); grading and learning now lean on these (scripts/truth.mjs)
 const FILE = "data/timers.json", DAYS = 30, MAX_OPEN = 24, NEW_PER_RUN = 6, GAP = 12 * 60e3, MIN = 60e3;
 const VALID = "https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json";
 
@@ -49,14 +49,18 @@ const noshowWhy = p => p.near == null ? (p.nearSeen ? "faded" : null) : p.near <
 // l3Arrive beside the mosaic time. Grading and learning use it as the real arrival (scripts/truth.mjs); timers without it use the
 // mosaic time less the mosaic's usual delay, measured on the timers that have both.
 let SITES = null;
-export async function radarArrival(p, from, to) {
+// max: how many scans to read (the last ones in the range); foot: also read points this many km N, S, E and W of the spot and take
+// the strongest, to match the 8 km wide strip the mosaic check uses (the no-show double-check below), instead of the spot alone.
+export async function radarArrival(p, from, to, max = 12, foot = 0) {
   SITES ||= (() => { try { return [...bundledSites().values()]; } catch { return []; } })();
   const k = Math.cos(p.lat * Math.PI / 180), dist = s => Math.hypot((s.lon - p.lon) * 111.2 * k, (s.lat - p.lat) * 111.2);
   const site = SITES.map(s => ({ s, d: dist(s) })).filter(x => x.d >= 15 && x.d <= 200).sort((a, b) => a.d - b.d)[0]; // inside 15 km the low beam overshoots little but the cone of silence is near
   if (!site) return null;
   const files = await listL3(site.s.id, "N0B", from, to); if (files.length < 2) return { site: site.s.id, n: files.length };
-  const prods = await Promise.all(files.slice(-12).map(f => getL3(f.key).then(prod => ({ f, prod })).catch(() => null)));
-  const vals = prods.filter(x => x && x.prod.code === 153).map(({ f, prod }) => [prod.time || f.t, spotDbz(prod, p.lat, p.lon)]).filter(v => v[1] != null).sort((a, b) => a[0] - b[0]);
+  const prods = await Promise.all(files.slice(-max).map(f => getL3(f.key).then(prod => ({ f, prod })).catch(() => null)));
+  const pts = foot ? [[0, 0], [foot, 0], [-foot, 0], [0, foot], [0, -foot]].map(([n, e]) => [p.lat + n / 111.2, p.lon + e / (111.2 * k)]) : [[p.lat, p.lon]];
+  const at = prod => { let m = null; for (const [la, lo] of pts) { const v = spotDbz(prod, la, lo); if (v != null && (m == null || v > m)) m = v; } return m; };
+  const vals = prods.filter(x => x && x.prod.code === 153).map(({ f, prod }) => [prod.time || f.t, at(prod)]).filter(v => v[1] != null).sort((a, b) => a[0] - b[0]);
   return { site: site.s.id, ...arrivalFrom(vals) };
 }
 // dBZ at a spot from one N0B file: the strongest gate within about 0.5 km (close to a mosaic pixel); null = beyond its range.
@@ -136,7 +140,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     // the predicted time. l3Check.t = when a core reached the spot on those scans (it did arrive); none = "never" (a real no-show),
     // "already" (a core was already there at the first scan read) or "few" (too few scans). Summed as summary.noshowL3.
     if (status === "noshow" && p.why === "close" && L3_ON && nsTries < NS_PER_RUN) { nsTries++;
-      try { const q = await Promise.race([radarArrival(p, p.predArrive - 15 * MIN, p.predArrive + 30 * MIN), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 15e3))]);
+      try { const q = await Promise.race([radarArrival(p, p.predArrive - 15 * MIN, p.predArrive + 30 * MIN, 24, 4), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 15e3))]);
         if (q) p.l3Check = q.t ? { site: q.site, t: q.t } : { site: q.site, none: q.none || "few" }; } catch (e) { p.l3Check = { err: String(e.message).slice(0, 40) }; } }
     if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); addTally(db.days[timerDay(p.made)] ||= emptyTally(), p, T0); toStudy(p); }
     else still.push(p);

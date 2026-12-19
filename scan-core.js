@@ -223,10 +223,7 @@
     // level have really been (scripts/learn.mjs fitWindow). Only a high-confidence call is shown as a single time.
     let window = null;
     if (level !== "high" && !n.stalled && n.arrive > now) { const W = T && T.window, DEF = { medium: [0.6, 1.3], low: [0.4, 1.4] }, fr = W && W[level] && W[level].active && W[level].r ? W[level].r : DEF[level], left = n.arrive - now;
-      let a = now + left * fr[0], b = now + left * fr[1];
-      // A call 30+ minutes out is the least reliable about how soon: storms there have come as early as 0.4 of the countdown (Dec 19,
-      // 2026 review). Its window starts now, so the countdown never promises time that may not be there.
-      if (left >= 30 * 60e3) a = now; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
+      let a = now + left * fr[0], b = now + left * fr[1]; if (b - a < 6 * 60e3) { a = Math.min(a, n.arrive - 3 * 60e3); b = Math.max(b, n.arrive + 3 * 60e3); }
       window = [Math.round(Math.max(now, a)), Math.round(b)]; }
     return { p: +p.toFixed(2), raw, level, why, window, model, pre: +pre.toFixed(2) };
   }

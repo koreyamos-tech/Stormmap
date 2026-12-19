@@ -170,7 +170,7 @@ export function fitTimer(tm, was = null) {
   // graded here measure the closing speed, so arrOf(1) almost never filled (1 of 8 by Dec 19, 2026) and push alerts ran uncorrected:
   // storms came at about 0.6 of the stated time. Now it is fit on every graded timer, against the time tracking motion alone would
   // have said (trackArrive, saved since Dec 19; older timers worked back from the measured speed the way scan-core applies it).
-  const trackOf = p => { if (p.trackArrive) return p.trackArrive; const raw = p.rawArrive ?? p.predArrive; if ((p.m || 1) === 1) return raw;
+  const trackOf = p => { if (p.trackArrive) return p.trackArrive; const raw = p.rawArrive ?? p.predArrive; if ((p.m || 1) === 1 || p.stalled || p.fresh) return raw; // stalled or fresh: scan-core left the tracked time as it was
     if (p.obsKmh == null || !p.mph) return null; const k = p.mph * 1.609, v = Math.max(0.6 * k, Math.min(2.2 * k, 0.65 * p.obsKmh + 0.35 * k)); return p.made + (raw - p.made) * v / k; };
   const arrTrack = done.filter(p => p.actArrive && !p.gapArrive).map(p => { const t = trackOf(p), lead = t - p.made; return t && lead > 5 * 60e3 ? (at(p) - p.made) / lead : NaN; });
   const out = { arrive: one(arrTrack, 8), arrive2: one(arrOf(2), 8), pass: one(pas, 6), lag: T.lag };

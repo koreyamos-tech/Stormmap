@@ -53,13 +53,15 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   sooner than 2 min before the countdown ended, 20 pts; added Dec 16, 2026). Warned in time measures what the app already does
   well; it doesn't make timers better. Say so if Korey asks why the grade rose. It is close to automatic: for about 3 in 4
   timers the window starts within a minute, so the countdown is already at zero (Dec 19 review). A day needs 10+ graded timers
-  for a Safety grade, and days with timers get a report card even with no target board.
+  for a Safety grade (old days graded on fewer show "not graded"), and days with timers get a report card even with no
+  target board.
 - **Push alerts** (alerts server) time storms from storm-tracking motion only (no earlier radar picture), corrected by
   `learn.json timer.arrive`. Until Dec 19, 2026 that correction never filled (it was fit on method-1 timers only, which the
   grader doesn't make), so storms came at about 0.6 of the alert's time. It is now fit on every graded timer against
   `trackArrive` (saved since Dec 19; worked back from the measured speed for older ones).
-- Windows: early edge from the earliest 10% of past arrivals (15% before Dec 19), and a call 30+ min out starts its window
-  now. No-shows that slid past within 5 mi get a shadow check against the radar's own scans (`l3Check`, `summary.noshowL3`).
+- Windows: early edge from the earliest 10% of past arrivals (15% before Dec 19). Don't start a window at "now" for far-off
+  calls: the countdown runs to the window's early edge, so Basic would say "Head inside now" for a storm hours away (caught in
+  the Dec 19 bug check). Calls 30+ min out do come early more often; fixing that needs a countdown/wording mock-up first. No-shows that slid past within 5 mi get a shadow check against the radar's own scans (`l3Check`, `summary.noshowL3`).
 - Each day's timer grade is added up as timers close (`timers.json` → `days`, `truth.mjs` addTally), because `done` keeps only
   the newest 400 and busy days make 300–500. A day is never re-graded on fewer timers than it had. Grades for Dec 5, 6, 11, 12
   and 13 were given before this fix and rest on a few leftover timers.
