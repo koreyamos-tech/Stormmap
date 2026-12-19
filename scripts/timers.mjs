@@ -14,7 +14,7 @@ const ScanCore = require("../scan-core.js");
 import { listL3, getL3, bundledSites } from "./l3scan.mjs";
 import { truth, timerDay, emptyTally, addTally } from "./truth.mjs";
 
-const L3_PER_RUN = 10; // radar-scan arrival reads per run (each up to 15 s); grading and learning now lean on these (scripts/truth.mjs)
+const L3_PER_RUN = 10, NS_PER_RUN = 4; // NS_PER_RUN: no-show double-checks per run (below), on their own budget so arrival reads aren't crowded out // radar-scan arrival reads per run (each up to 15 s); grading and learning now lean on these (scripts/truth.mjs)
 const FILE = "data/timers.json", DAYS = 30, MAX_OPEN = 24, NEW_PER_RUN = 6, GAP = 12 * 60e3, MIN = 60e3;
 const VALID = "https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json";
 
@@ -49,14 +49,18 @@ const noshowWhy = p => p.near == null ? (p.nearSeen ? "faded" : null) : p.near <
 // l3Arrive beside the mosaic time. Grading and learning use it as the real arrival (scripts/truth.mjs); timers without it use the
 // mosaic time less the mosaic's usual delay, measured on the timers that have both.
 let SITES = null;
-export async function radarArrival(p, from, to) {
+// max: how many scans to read (the last ones in the range); foot: also read points this many km N, S, E and W of the spot and take
+// the strongest, to match the 8 km wide strip the mosaic check uses (the no-show double-check below), instead of the spot alone.
+export async function radarArrival(p, from, to, max = 12, foot = 0) {
   SITES ||= (() => { try { return [...bundledSites().values()]; } catch { return []; } })();
   const k = Math.cos(p.lat * Math.PI / 180), dist = s => Math.hypot((s.lon - p.lon) * 111.2 * k, (s.lat - p.lat) * 111.2);
   const site = SITES.map(s => ({ s, d: dist(s) })).filter(x => x.d >= 15 && x.d <= 200).sort((a, b) => a.d - b.d)[0]; // inside 15 km the low beam overshoots little but the cone of silence is near
   if (!site) return null;
   const files = await listL3(site.s.id, "N0B", from, to); if (files.length < 2) return { site: site.s.id, n: files.length };
-  const prods = await Promise.all(files.slice(-12).map(f => getL3(f.key).then(prod => ({ f, prod })).catch(() => null)));
-  const vals = prods.filter(x => x && x.prod.code === 153).map(({ f, prod }) => [prod.time || f.t, spotDbz(prod, p.lat, p.lon)]).filter(v => v[1] != null).sort((a, b) => a[0] - b[0]);
+  const prods = await Promise.all(files.slice(-max).map(f => getL3(f.key).then(prod => ({ f, prod })).catch(() => null)));
+  const pts = foot ? [[0, 0], [foot, 0], [-foot, 0], [0, foot], [0, -foot]].map(([n, e]) => [p.lat + n / 111.2, p.lon + e / (111.2 * k)]) : [[p.lat, p.lon]];
+  const at = prod => { let m = null; for (const [la, lo] of pts) { const v = spotDbz(prod, la, lo); if (v != null && (m == null || v > m)) m = v; } return m; };
+  const vals = prods.filter(x => x && x.prod.code === 153).map(({ f, prod }) => [prod.time || f.t, at(prod)]).filter(v => v[1] != null).sort((a, b) => a[0] - b[0]);
   return { site: site.s.id, ...arrivalFrom(vals) };
 }
 // dBZ at a spot from one N0B file: the strongest gate within about 0.5 km (close to a mosaic pixel); null = beyond its range.
@@ -94,17 +98,18 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
   const dbzAt = ScanCore.radarReader({ fetchBytes: u => fetchBytes(u), inflate, lut, z: 8, stamp: Math.floor(at / 60e3) });
   const dbzAtPrev = ScanCore.radarReader({ fetchBytes: u => fetchBytes(u), inflate, lut, z: 8, stamp: Math.floor(at / 60e3), layer: "-m10m" }); // 10 minutes earlier
   const scan = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, now: at }).catch(() => null); scan.dbzAt = dbzAt;
-  const L3_ON = (() => { try { require("seek-bzip"); return true; } catch { return false; } })(); let l3Tries = 0; // N0B files are bzip2-compressed          // watching a spot: is the storm over it?
+  const L3_ON = (() => { try { require("seek-bzip"); return true; } catch { return false; } })(); let l3Tries = 0, nsTries = 0; // N0B files are bzip2-compressed          // watching a spot: is the storm over it?
   const predict = p => ScanCore.scanLine({ lat: p.lat, lon: p.lon, cells, dbzAt, dbzAtPrev, now: at }).catch(() => null); // a new prediction, the way the app makes it
   let checked = 0, made = 0;
   // Each day's grade is added up here as its timers close (scripts/truth.mjs addTally), so trimming the list below can't erase it.
   db.days ||= {}; const T0 = truth(db.done);
   // Storm-path study (scripts/learn.mjs fitEdge): one small row per graded timer that saved its path, kept 30 days in its own file
   // (data/timer-study.json), because the list above keeps only the newest 400 and learning needs several storm days.
-  // Row: [made, middle lane had the core (1/0), arrived (1/0), landed within 10 min (1/0), stated chance before the path scaling].
+  // Row: [made, middle lane had the core (1/0), arrived (1/0), landed within 10 min (1/0), stated chance before the path scaling,
+  //       how many of the 5 lanes had the core (since Dec 19, 2026; a single-lane front looked likeliest to slide past)].
   const STUDY = "data/timer-study.json", study = (() => { try { return JSON.parse(readFileSync(STUDY, "utf8")); } catch { return { v: 1, rows: [] }; } })(); let studyN = 0;
   const toStudy = p => { if (!p.path || p.gapArrive || !(p.actArrive || p.status === "noshow")) return; const a = T0.at(p);
-    study.rows.push([p.made, p.path.ctr ? 1 : 0, p.actArrive ? 1 : 0, a != null && Math.abs(a - p.predArrive) <= 10 * MIN ? 1 : 0, p.confPre ?? p.confP ?? null]); studyN++; };
+    study.rows.push([p.made, p.path.ctr ? 1 : 0, p.actArrive ? 1 : 0, a != null && Math.abs(a - p.predArrive) <= 10 * MIN ? 1 : 0, p.confPre ?? p.confP ?? null, (String(p.path.lanes || "").match(/1/g) || []).length]); studyN++; };
 
   // 1) Watch the open predictions
   const still = [];
@@ -130,6 +135,13 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     }
     const status = p.actLeave ? "ok" : !p.actArrive && at > p.predArrive + 60 * MIN ? "noshow" : at - p.made > 4 * 60 * MIN ? "timeout" : null;
     if (status === "noshow") { const w = noshowWhy(p); if (w) p.why = w; }
+    // Shadow (changes no grade): a storm core came within about 5 mi but the 5-minute mosaic never showed it over the spot. A small
+    // storm can cross between two mosaic pictures, so the nearest radar's own scans (every 1.5 to 5 min) are read at the spot around
+    // the predicted time. l3Check.t = when a core reached the spot on those scans (it did arrive); none = "never" (a real no-show),
+    // "already" (a core was already there at the first scan read) or "few" (too few scans). Summed as summary.noshowL3.
+    if (status === "noshow" && p.why === "close" && L3_ON && nsTries < NS_PER_RUN) { nsTries++;
+      try { const q = await Promise.race([radarArrival(p, p.predArrive - 15 * MIN, p.predArrive + 30 * MIN, 24, 4), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 15e3))]);
+        if (q) p.l3Check = q.t ? { site: q.site, t: q.t } : { site: q.site, none: q.none || "few" }; } catch (e) { p.l3Check = { err: String(e.message).slice(0, 40) }; } }
     if (status) { p.status = status; p.closed = at; delete p.obs; delete p.pendLeave; delete p.pendGap; db.done.push(p); addTally(db.days[timerDay(p.made)] ||= emptyTally(), p, T0); toStudy(p); }
     else still.push(p);
   }
@@ -152,7 +164,7 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
     const lead = (r.next.arrive - at) / MIN; if (lead < 8 || lead > 60) continue;
     const place = RankCore.describePlace(towns, lat, lon).place, cf = ScanCore.confidence(r, at), win = ScanCore.roundWindow(cf?.window, at); // the window the app would show, if any
     db.open.push({ id: `${c.nexrad}${c.storm_id}-${Math.round(at / MIN)}`, lat: +lat.toFixed(3), lon: +lon.toFixed(3), place, made: at,
-      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, ...(cf?.pre != null && cf.pre !== cf.p ? { confPre: cf.pre } : {}), confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), ...(r.next.path ? { path: r.next.path } : {}), obs: [[at, 0]] });
+      predArrive: Math.round(r.next.arrive), rawArrive: Math.round(r.raw?.arrive ?? r.next.arrive), ...(r.next.track ? { trackArrive: Math.round(r.next.track) } : {}), predDur: Math.round(r.next.dur), m: r.method || 1, obsKmh: r.next.obsKmh ?? null, stalled: !!r.next.stalled, fresh: !!r.next.fresh, maxDbz: r.next.maxDbz, conf: cf?.level || null, confP: cf?.p ?? null, ...(cf?.pre != null && cf.pre !== cf.p ? { confPre: cf.pre } : {}), confRaw: cf?.raw ?? null, ...(win ? { win } : {}), mph: Math.round(r.kmh * 0.621), ty: stormType(c, cells), ...(r.next.path ? { path: r.next.path } : {}), obs: [[at, 0]] });
     made++;
   }
 
@@ -179,7 +191,8 @@ export async function updateTimers({ RankCore, getJSON, fetchBytes, inflate, tow
   // headed straight at the spot? path.ctr = the strip's middle lane had the storm core (scan-core.js scanLine, next.path).
   const pg = graded.filter(p => p.path && !p.gapArrive && (p.actArrive || p.status === "noshow")), side = f => { const g = pg.filter(f); return { n: g.length, noshow: g.filter(p => p.status === "noshow").length, in10: g.filter(p => p.actArrive && Math.abs(T.at(p) - p.predArrive) <= 10 * MIN).length }; };
   const pathSum = { center: side(p => p.path.ctr), edge: side(p => !p.path.ctr) };
-  db.summary = { path: pathSum, arrive: stats(arr), arriveMosaic: stats(arrMosaic), lag: T.lag, windows: { n: wd.length, inside: inWin }, pass: stats(pas), noshow: ns.length, noshowWhy: why, graded: graded.length, byConf, l3: l3sum };
+  const nsc = graded.filter(p => p.l3Check && !p.l3Check.err), noshowL3 = { checked: nsc.length, reached: nsc.filter(p => p.l3Check.t || p.l3Check.none === "already").length, never: nsc.filter(p => p.l3Check.none === "never").length };
+  db.summary = { path: pathSum, noshowL3, arrive: stats(arr), arriveMosaic: stats(arrMosaic), lag: T.lag, windows: { n: wd.length, inside: inWin }, pass: stats(pas), noshow: ns.length, noshowWhy: why, graded: graded.length, byConf, l3: l3sum };
   db.recent = db.done.slice(-12).reverse().map(p => ({ place: p.place, made: p.made, predArrive: p.predArrive, actArrive: p.actArrive || null,
     predLeave: p.predLeave || null, actLeave: p.actLeave || null, status: p.status, why: p.why || null, mph: p.mph, conf: p.conf || null }));
   db.updated = new Date(now).toISOString(); db.radarAt = new Date(at).toISOString();

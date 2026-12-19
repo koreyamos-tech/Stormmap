@@ -129,7 +129,7 @@
     let i = 0, last = null;
     if (Math.max(prof[0], prof[1]) >= STORM) { const e = gapFrom(0), end = e == null ? MAX : e; res.over = { leave: now + ms(end), open: e == null, ...seg(0, end) }; i = end; last = { end, open: e == null }; }
     const st = startFrom(i);
-    if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
+    if (st >= 0) { const e = gapFrom(st), end = e == null ? MAX : e; res.next = { arrive: now + ms(st), track: now + ms(st), dur: ms(end - st), open: e == null, ...seg(st, end) }; last = { end, open: e == null }; i = end;
       // Where across the strip the storm's front 8 km is (saved with graded timers to study storms that slide past; changes no
       // times): ctr = the middle lane, straight at the spot, has a core; lanes = which of the 5 lanes do ("01100" = left of
       // centre); off = the average sideways distance of those lanes in km (+ = to the right of the storm's motion).

@@ -27,7 +27,9 @@ wants, reviews screenshots, and says "merge it".
   load after an update can pair a new `index.html` with an old `scan-core.js`. Guard any new `ScanCore.*` call the page
   makes with a fallback.
 - `worker/`: Cloudflare alerts server (push alerts, lock-screen countdowns). It reads `data/learn.json` every 30 minutes.
-- `scripts/build-targets.mjs`: the main job, run by `.github/workflows/rank-targets.yml` every 15 minutes. It runs
+- `scripts/build-targets.mjs`: the main job, run by `.github/workflows/rank-targets.yml` every 15 minutes. Since Dec 18, 2026
+  GitHub starts scheduled runs only every 4–6 hours, so each run's last step starts the next one (stop it by setting the
+  repository variable `RANK_CHAIN` to `off`). It runs
   rankings, scorecard, couplets, timers, arrivals, learn and the rest, then commits results to the `data` branch.
 - `data/` on `main`: static files only (`towns.json`, `nexrad.json`, `reviews.json`).
 
@@ -49,12 +51,22 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - The report card has a **Chase** grade (targets) and a **Safety** grade (`scripts/scorecard.mjs`), split evenly between
   **Storm timers** (how precise the arrival was, 20 pts) and **Warned in time** (of storms that came, the share that arrived no
   sooner than 2 min before the countdown ended, 20 pts; added Dec 16, 2026). Warned in time measures what the app already does
-  well; it doesn't make timers better. Say so if Korey asks why the grade rose.
+  well; it doesn't make timers better. Say so if Korey asks why the grade rose. It is close to automatic: for about 3 in 4
+  timers the window starts within a minute, so the countdown is already at zero (Dec 19 review). A day needs 10+ graded timers
+  for a Safety grade (old days graded on fewer show "not graded"), and days with timers get a report card even with no
+  target board.
+- **Push alerts** (alerts server) time storms from storm-tracking motion only (no earlier radar picture), corrected by
+  `learn.json timer.arrive`. Until Dec 19, 2026 that correction never filled (it was fit on method-1 timers only, which the
+  grader doesn't make), so storms came at about 0.6 of the alert's time. It is now fit on every graded timer against
+  `trackArrive` (saved since Dec 19; worked back from the measured speed for older ones).
+- Windows: early edge from the earliest 10% of past arrivals (15% before Dec 19). Don't start a window at "now" for far-off
+  calls: the countdown runs to the window's early edge, so Basic would say "Head inside now" for a storm hours away (caught in
+  the Dec 19 bug check). Calls 30+ min out do come early more often; fixing that needs a countdown/wording mock-up first. No-shows that slid past within 5 mi get a shadow check against the radar's own scans (`l3Check`, `summary.noshowL3`).
 - Each day's timer grade is added up as timers close (`timers.json` → `days`, `truth.mjs` addTally), because `done` keeps only
   the newest 400 and busy days make 300–500. A day is never re-graded on fewer timers than it had. Grades for Dec 5, 6, 11, 12
   and 13 were given before this fix and rest on a few leftover timers.
 - **Real arrival time** (`scripts/truth.mjs`): the radar's own scans (`l3Arrive`) when read, otherwise the mosaic arrival
-  minus the learned mosaic delay (about 2.4 min). The 5-minute national mosaic runs behind the radars. Until Dec 8, 2026,
+  minus the learned mosaic delay (about 3.4 min by Dec 19; 0–7 min storm to storm). The 5-minute national mosaic runs behind the radars. Until Dec 8, 2026,
   timers were tuned to it, so storms beat the countdown in 45 of 52 checked cases (median 3.8 min). Learning, grading and
   timer stats all use `truth()`.
 - **Confidence**: "high" must land within 10 minutes at least 85% of the time on held-back timers (checked on 10 or more),

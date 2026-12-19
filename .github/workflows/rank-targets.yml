@@ -1,6 +1,7 @@
 name: Rank targets
 
-# Every 15 minutes, but GitHub often starts these about once an hour. Each run stays up ~55 minutes, scanning radar velocity
+# Every 15 minutes, but GitHub often starts these about once an hour (and only every 4 to 6 hours since Dec 18, 2026), so each run
+# also starts the next one when it finishes (last step of the rank job). Each run stays up ~55 minutes, scanning radar velocity
 # for couplets every 4 minutes, and the next run waits in line behind it, so coverage doesn't depend on the schedule being on time. Results are saved to the `data` branch,
 # not main, so frequent saves don't rebuild the website.
 on:
@@ -76,6 +77,9 @@ jobs:
     concurrency:
       group: rank-targets
       cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write # to start the next run (last step)
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
@@ -101,3 +105,16 @@ jobs:
           git -C store config user.name "stormmap-bot"
           git -C store config user.email "stormmap-bot@users.noreply.github.com"
           node scripts/build-targets.mjs
+      # Keep the job going: since Dec 18, 2026 GitHub has started scheduled runs only every 4 to 6 hours, leaving rotation scans,
+      # timers and learning off about 80% of the time. So each run starts the next one as it finishes (it waits in line behind
+      # this one, and the schedule above stays as a backup). Runs even if this one failed, but not if it was cancelled. A run that
+      # failed fast waits until 15 minutes after it started, so a broken setup can't loop once a minute. To stop the chain, set the
+      # repository variable RANK_CHAIN to "off" (Settings → Secrets and variables → Actions → Variables), or cancel a run.
+      - name: Start the next run
+        if: ${{ !cancelled() && vars.RANK_CHAIN != 'off' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          started=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" --jq .run_started_at || true)
+          if [ -n "$started" ]; then wait=$(( $(date -d "$started" +%s) + 900 - $(date +%s) )); if [ "$wait" -gt 0 ]; then echo "waiting ${wait}s before starting the next run"; sleep "$wait"; fi; fi
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/rank-targets.yml/dispatches" -f ref=main || echo "couldn't start the next run; the schedule will"

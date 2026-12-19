@@ -18,6 +18,7 @@ const GRADE_MIN = 0.5;  // couplets are graded only when the app gave them more 
 const isFlag = tr => tr.pmax > FLAG_MIN || !!tr.warn;
 const FLAG_MIN = 0.15;  // ...but anything over 15% is shown in Advanced as a flag (for its potential), so it still counts as "we had it flagged"
 const H = 3600e3;
+const MIN_TIMERS = 10; // a day's Safety grade needs at least this many graded timers (Dec 18, 2026 had 1, when the job barely ran)
 
 const read = f => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const dateOf = iso => iso.slice(0, 10); // convective day = UTC date of its 12Z start
@@ -71,8 +72,12 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
       day.crowdT.push({ h: hr, t: now, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2), n: p.crowd, chase: +(p.chase ?? 0).toFixed(2) });
     day.crowdT = day.crowdT.slice(-400);
   }
+  // Days with graded storm timers get a report card too (the Safety grade), even with no target board: before Dec 19, 2026 a quiet
+  // or winter storm day with timers but no board was never graded, and "yesterday's report" went stale.
+  const tmDays = read("data/timers.json")?.days || {};
+  for (const k of Object.keys(tmDays)) if (tmDays[k]?.n >= MIN_TIMERS && now >= Date.parse(k + "T12:00:00Z") + 24 * H) sc.days[k] ||= {};
   for (const [key, day] of Object.entries(sc.days)) {
-    if (!day.d1 && !day.d2 && !day.crowdT?.length) continue;
+    if (!day.d1 && !day.d2 && !day.crowdT?.length && !(tmDays[key]?.n >= MIN_TIMERS)) continue;
     if (day.final) continue;
     const start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H;
     // The day ends at 12Z (6 AM CST / 7 AM CDT). The first check runs at 7:00 AM Central so the morning report is ready then;
@@ -281,11 +286,12 @@ function reportCard(key, day, cp, RankCore) {
   const tm = read("data/timers.json"), { d: TD, w: TW, T } = dayTimers(tm, start, end);
   const prev = day.report?.parts?.find(q => q.name === "Storm timers"), pl = (day.report?.lines || []).find(l => l.startsWith("Storm timers"));
   const prevN = prev ? (prev.n ?? +(pl?.match(/\): (\d+) graded/)?.[1] || 0)) : 0;
-  const fresh = !!(TD.n && TD.n >= prevN);
+  const fresh = !!(TD.n >= MIN_TIMERS && TD.n >= prevN);
   if (fresh) {
     part("Storm timers", TD.sw / TD.w, 20); parts[parts.length - 1].n = TD.n;
     lines.push(`Storm timers (${pp()}): ${TD.n} graded against when storms really arrived (${T.lag.active ? `the radars' own scans, or the mosaic time less its usual ${T.lag.min} min delay` : "the radar mosaic"}); ${TD.on} spot on, ${TD.miss} missed (more than 10 min off, outside the window shown, or the storm never arrived). A single time: within 3 min scores +1, 5 min +0.7, 10 min +0.3, 20 min −0.5, worse −1. ${TD.nw ? `${TD.nw} were shown as a window: inside it scores +1 for a window of 6 min or less, down to +0.25 for one over 30 min wide; within 3 min of an edge 0, within 10 min −0.5, farther −1. ` : ""}A storm that fell apart or turned before arriving −0.5. High-confidence calls count 1.5 times, low-confidence calls half (${TD.high} high, ${TD.medium} medium, ${TD.low} low today).${TD.high ? ` High-confidence calls landed within 10 minutes ${TD.hiIn10} of ${TD.high} times.` : ""}`); }
-  else if (prev) { parts.push(prev); if (pl) lines.push(pl); }
+  else if (prev && prevN >= MIN_TIMERS) { parts.push(prev); if (pl) lines.push(pl); }
+  else if (TD.n || prev) lines.push(`Storm timers (not graded): only ${Math.max(TD.n, prevN)} timer${Math.max(TD.n, prevN) === 1 ? " was" : "s were"} graded this day${prev ? " by the time its grade was set (the rest had been trimmed before Dec 16, 2026)" : ""}, too few to grade (${MIN_TIMERS} needed).`);
   // Warned in time (the other half of the Safety grade): of the storms that came, the share that got there no sooner than 2 minutes
   // before the countdown ended, so people had their warning. Precision is graded above; this is whether the warning came first.
   // Storms that never came are left out here (they cost points above). Same rule: never re-graded on fewer storms than before,
@@ -295,7 +301,7 @@ function reportCard(key, day, cp, RankCore) {
   if (fresh && TW?.came && TW.came >= (prevW?.n || 0)) {
     part("Warned in time", TW.warned / TW.came, 20); parts[parts.length - 1].n = TW.came;
     lines.push(`Warned in time (${pp()}): of ${TW.came} storm${TW.came === 1 ? "" : "s"} that came, ${TW.warned} got there after the countdown ended or within 2 minutes of its end, so people had their warning first; ${TW.came - TW.warned} beat it by more. Points are the share warned in time. This grades the warning, not how precise the time was (that's the part above).`); }
-  else if (prevW) { parts.push(prevW); if (plW) lines.push(plW); }
+  else if (prevW && (prevW.n || 0) >= MIN_TIMERS) { parts.push(prevW); if (plW) lines.push(plW); }
   const tracks = (cp?.tracks || []).filter(tr => tr.checked && tr.pmax > GRADE_MIN && Date.parse(tr.first) >= start && Date.parse(tr.first) < end); // graded couplets only (over 50%)
   // Rotation flags are flags, not graded. A tornado the radar never showed rotation for (Dec 4, 2026: the Georgia tornadoes
   // had no couplet in the velocity data, and Clinton MS had none before its warning) would sink the grade whatever the app
