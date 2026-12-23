@@ -517,10 +517,10 @@ export async function backupPicture(run, spot, now) {
 // spot could wait several runs, and an arrival alert only goes out 3 to 13 minutes ahead. Workers Paid allows 30 s of computing a run
 // (100 spots take about 0.2 s), so up to SCAN_MAX spots are checked, those nearest a real storm first. When there are more, the
 // nearest SCAN_NEAR always go and the rest take turns. Each spot's distance to its nearest 40+ dBZ storm is given (null = unknown).
-export const SCAN_MAX = 120, SCAN_NEAR = 80, SCAN_BATCH = 40, SCAN_MS = 80e3;
+export const SCAN_MAX = 120, SCAN_NEAR = 80, SCAN_BATCH = 40, SCAN_MS = 70e3;
 export function pickSpots(list, distOf, now, max = SCAN_MAX, first = SCAN_NEAR) {
   const all = list.map(s => [s, distOf(s)]).sort((a, b) => (a[1] ?? 0) - (b[1] ?? 0)).map(x => x[0]), known = list.some(s => distOf(s) != null);
-  if (!known) { const st = Math.floor(now / 120e3) * SCAN_BATCH % (all.length || 1); return [...all.slice(st), ...all.slice(0, st)].slice(0, max); } // backup radar is slower and may run out of time: start further along each run
+  if (!known) { const st = Math.floor(now / 120e3) * 13 % (all.length || 1); return [...all.slice(st), ...all.slice(0, st)].slice(0, max); } // backup radar is slower and may run out of time: start further along each run
   if (all.length <= max) return all;
   const keep = first, rest = all.slice(keep), take = max - keep, st = Math.floor(now / 120e3) * take % rest.length;
   return [...all.slice(0, keep), ...rest.slice(st), ...rest.slice(0, st)].slice(0, max);

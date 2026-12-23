@@ -1509,17 +1509,18 @@ function n0sTiles(prod){
     return out; };
 }
 // Is a rotation find worth showing up front? Yes if an NWS tornado (or "tornado possible") warning covers it, or it was seen on 2 or
-// more scans with at least a 3% tornado chance, or it lasted 4 or more scans. Tested on 4,762 finds over 20 storm days (Dec 4-23, 2026):
+// more scans with a raw chance of 12%+ (about 3% after the learned correction; the raw number is used so the rule doesn't move when the
+// correction is re-fit), or it lasted 4 or more scans. Tested on 4,762 finds over 20 storm days (Dec 4-23, 2026):
 // this lists 19% of them and still catches all 49 tornado reports the full list caught (within 10 miles). How strong one looked on a
 // single scan didn't help: 189 one-scan finds outside a warning had a chance over 15%, and none was followed by a tornado. (The 4-scan
 // part rests on one tornado, Oktaha OK on Dec 5.) The rest stay one tap away.
-const cplSolid = f => !!f.warn || (f.n || 0) >= 4 || ((f.n || 0) >= 2 && Math.max(f.p || 0, f.pmax || 0) >= 0.03);
+const cplSolid = f => !!f.warn || (f.n || 0) >= 4 || ((f.n || 0) >= 2 && (f.raw != null ? f.raw >= 0.12 : Math.max(f.p || 0, f.pmax || 0) >= 0.03));
 // Velocity finds from EVERY radar: the background job scans the radars with warnings and strong storms every few minutes
 // (data/couplets.json "live"); they're listed by radar under this radar's own scan. Tap one to jump both maps to it.
 function renderAllFinds(){
   const el = $("aoiAll"); if(!el) return;
-  const src = lastCouplets?.live || (lastCouplets?.recent || []).filter(tr => tr.now?.site).map(tr => ({site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, p: tr.now.p ?? tr.pmax, pmax: tr.pmax, vrot: tr.now.vrot || tr.vrotMax, t: tr.last, place: tr.place, warn: tr.warn, n: tr.sightings}));
-  const every = src.filter(f => Date.now() - Date.parse(f.t) < 20*60e3 && f.site).sort((a, b) => b.p - a.p), live = every.filter(cplSolid), once = every.filter(f => !cplSolid(f));
+  const src = lastCouplets?.live || (lastCouplets?.recent || []).filter(tr => tr.now?.site).map(tr => ({site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, p: tr.now.p ?? tr.pmax, pmax: tr.pmax, rawMax: tr.rawMax, vrot: tr.now.vrot || tr.vrotMax, t: tr.last, place: tr.place, warn: tr.warn, n: tr.sightings}));
+  const every = src.map(f => ({...f, raw: f.rawMax ?? null})).filter(f => Date.now() - Date.parse(f.t) < 20*60e3 && f.site).sort((a, b) => b.p - a.p), live = every.filter(cplSolid), once = every.filter(f => !cplSolid(f));
   if(!lastCouplets){ el.innerHTML = ""; return; }
   const by = new Map(); for(const f of live){ if(!by.has(f.site)) by.set(f.site, []); by.get(f.site).push(f); }
   const upd = lastCouplets.summary?.updated ? fmtTime(new Date(lastCouplets.summary.updated)) : "";
@@ -1531,7 +1532,7 @@ function renderAllFinds(){
     + (once.length ? `<details class="hm-sx"${onceOpen ? " open" : ""}><summary>${once.length} weaker or brief (usually nothing)</summary><div>${once.slice(0, 20).map(vBtn).join("")}</div></details>` : "")
     + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">From the app's background scan of the radars with warnings and strong storms, every few minutes${upd ? ` (last update ${esc(upd)})` : ""}. The list above this is a live scan of the one radar on the velocity map.</p>`;
   el.querySelectorAll(".vfind").forEach(b => b.addEventListener("click", () => { const ll = b.dataset.ll.split(",").map(Number); goTo(ll, "K" + b.dataset.s); $("vpanel").classList.remove("calm"); setTimeout(() => vmap.invalidateSize(), 60); }));
-  if(!aoiItems.length && live.length && !/scanning/.test($("aoiSum").textContent)) $("aoiSum").textContent = `${live.length} on ${by.size} radar${by.size === 1 ? "" : "s"} · top ${pc(live[0].p)} near ${live[0].place || "K" + live[0].site}`;
+  if(!aoiSolid && live.length && !/scanning/.test($("aoiSum").textContent)) $("aoiSum").textContent = `${live.length} on ${by.size} radar${by.size === 1 ? "" : "s"} · top ${pc(live[0].p)} near ${live[0].place || "K" + live[0].site}`;
 }
 async function scanVelocity(site, ts, tiles = null){
   const key = site.id + ts; if(key === aoiKey) return; aoiKey = key;
@@ -1546,7 +1547,7 @@ async function scanVelocity(site, ts, tiles = null){
   // remember which circle's description is open, so the refresh can put it back
   const wasOpen = []; for(const [m, g] of [[map, aoiMain], [vmap, aoiV]]) g.eachLayer(l => { if(l.isPopupOpen && l.isPopupOpen()) wasOpen.push([m, l.getLatLng()]); });
   aoiMain.clearLayers(); aoiV.clearLayers();
-  if(!keep.length){ liveFlags = liveFlags.filter(f => f.site !== site.id && Date.now() - f.seen < 12*60e3); renderFlags(); aoiItems = []; $("aoiSum").textContent = "nothing notable"; setTimeout(renderAllFinds, 0); $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.`;
+  if(!keep.length){ liveFlags = liveFlags.filter(f => f.site !== site.id && Date.now() - f.seen < 12*60e3); renderFlags(); aoiItems = []; aoiSolid = 0; $("aoiSum").textContent = "nothing notable"; setTimeout(renderAllFinds, 0); $("aoiList").className = "empty"; $("aoiList").innerHTML = `Nothing notable on K${esc(site.id)} right now: no couplets with 25+ kt rotation and no 50+ kt wind areas.`;
     $("vpanel").classList.add("calm"); /* the velocity map stays up even when nothing is notable */ return; }
   if($("vpanel").classList.contains("calm")){ $("vpanel").classList.remove("calm"); setTimeout(() => vmap.invalidateSize(), 60); }
   const kmLL = (x, y) => [site.lat + y / 111.2, site.lon + x / (111.2 * Math.cos(site.lat * Math.PI / 180))];
@@ -1554,11 +1555,11 @@ async function scanVelocity(site, ts, tiles = null){
   // This radar's own finds: counted across the background scan and this phone's own earlier scans (the same one if within 15 km), then the same rule (cplSolid).
   const tNow = Date.parse(ts), own = velSeen.filter(v => v[3] === site.id && v[2] < tNow - 60e3 && tNow - v[2] < 25*60e3);
   for(const f of keep){ const near = p => kmBetween([f.lat, f.lon], p) < 15, bg = (lastCouplets?.live || []).filter(g => Math.abs(tNow - Date.parse(g.t)) < 40*60e3 && near([g.lat, g.lon])).sort((a, b) => (b.n || 0) - (a.n || 0))[0];
-    const n = Math.max(1 + new Set(own.filter(near).map(v => v[2])).size, bg ? bg.n + (Date.parse(bg.t) < tNow - 60e3 ? 1 : 0) : 0);
-    f.solid = f.kind !== "cyclonic" || cplSolid({warn: f.warn, n, p: f.p, pmax: bg?.pmax}); }
+    const n = Math.max(1 + new Set(own.filter(near).map(v => v[2])).size, bg ? (bg.n || 0) + (Date.parse(bg.t) < tNow - 60e3 ? 1 : 0) : 0);
+    f.solid = f.kind !== "cyclonic" || cplSolid({warn: f.warn, n, raw: Math.max(f.raw || 0, bg?.rawMax || 0), p: f.p}); }
   velSeen = [...velSeen.filter(v => tNow - v[2] < 40*60e3 && !(v[2] === tNow && v[3] === site.id)), ...keep.filter(f => f.kind === "cyclonic").map(f => [f.lat, f.lon, tNow, site.id])];
   keep.sort((a, b) => b.solid - a.solid); // the solid ones first; the rest go in a fold and get no circle
-  const nSolid = keep.filter(f => f.solid).length;
+  const nSolid = keep.filter(f => f.solid).length, foldOpen = !!$("aoiList").dataset.open;
   const items = keep.map((f, n) => {
     const ll = [f.lat, f.lon], pl = RankCore.describePlace(towns, ll[0], ll[1]), ft = f.ft, mi = Math.round(f.r * 0.621);
     const cell = (typeof cells !== "undefined" ? cells : []).map(c => ({c, d: kmBetween(ll, [c.lat, c.lon])})).filter(o => o.d < 12).sort((a, b) => a.d - b.d)[0]?.c;
@@ -1600,10 +1601,11 @@ async function scanVelocity(site, ts, tiles = null){
     return {ll, snap, html: `<div class="aoiItem" data-n="${n}"><span class="aoiNum" style="background:${COL[f.kind]}">${n + 1}</span>${f.pill ? `<span class="pt">${f.pill} tornado</span>` : ""}<b>${esc(title)}</b> · ${esc(pl.place)}${snap ? `<div class="snapw"></div>` : ""}<div class="why">${esc(why)}</div></div>`};
   });
   $("aoiList").className = ""; $("aoiList").innerHTML = (nSolid ? items.slice(0, nSolid).map(x => x.html).join("") : `<p class="why" style="font-size:13px;color:var(--mute);margin:0 0 4px">No rotation here has held up or is inside a warning.</p>`)
-    + (nSolid < items.length ? `<details class="hm-sx"><summary>${items.length - nSolid} weaker or brief (usually nothing)</summary><div>${items.slice(nSolid).map(x => x.html).join("")}</div></details>` : "") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings.${coupletStats && coupletStats.checked >= 5 ? ` This app's own record so far: a tornado followed ${coupletStats.hits} of ${coupletStats.checked} couplets it flagged (see Couplet track record).` : ""} Confirm on the loop.</p>`;
+    + (nSolid < items.length ? `<details class="hm-sx"${foldOpen ? " open" : ""}><summary>${items.length - nSolid} weaker or brief (usually nothing)</summary><div>${items.slice(nSolid).map(x => x.html).join("")}</div></details>` : "") + `<p class="why" style="font-size:12px;color:var(--mute);margin:8px 0 0">Tap an item for the why. Automatic scan of K${site.id} storm-relative velocity (${fmtTime(new Date(ts))}), in 10-kt steps. Tornado chances come from SPC research on 0.5° rotational velocity, circulation width and beam height (Thompson et al. 2017; Smith et al. 2015), so they're rough guides, not warnings.${coupletStats && coupletStats.checked >= 5 ? ` This app's own record so far: a tornado followed ${coupletStats.hits} of ${coupletStats.checked} couplets it flagged (see Couplet track record).` : ""} Confirm on the loop.</p>`;
+  { const d = $("aoiList").querySelector("details"); d?.addEventListener("toggle", () => { if(d.open) $("aoiList").dataset.open = "1"; else delete $("aoiList").dataset.open; }); } // stays open across the 2-minute refresh
   const nearAny = (arr, ll) => arr.some(p => kmBetween(p, ll) < 8), mark = (arr, ll) => [...arr.filter(p => kmBetween(p, ll) >= 8), ll].slice(-12);
   const openIt = (el, it) => { el.classList.add("open"); if(it.snap && V2 && $("aoiFold").open) fillSnap(el.querySelector(".snapw"), it.snap); };
-  aoiItems = items; const t0 = nSolid ? items[0].snap : null; $("aoiSum").textContent = !nSolid ? "nothing solid" : `${nSolid} · top: ${t0 && t0.pct ? `~${t0.pct}% tornado, ` : ""}${t0 ? t0.title.toLowerCase() : ""} near ${t0 ? t0.place : ""}`;
+  aoiItems = items; aoiSolid = nSolid; const t0 = nSolid ? items[0].snap : null; $("aoiSum").textContent = !nSolid ? "nothing solid" : `${nSolid} · top: ${t0 && t0.pct ? `~${t0.pct}% tornado, ` : ""}${t0 ? t0.title.toLowerCase() : ""} near ${t0 ? t0.place : ""}`;
   $("aoiList").querySelectorAll(".aoiItem").forEach(el => el.addEventListener("click", e => { if(e.target.closest("button")) return; const it = items[+el.dataset.n];
     vStick = Date.now(); map.setView(it.ll, Math.max(map.getZoom(), 9));
     if(el.classList.contains("open") && e.target.closest(".why, .snapw")) return; // reading the description or snapshot doesn't close it
@@ -1613,6 +1615,7 @@ async function scanVelocity(site, ts, tiles = null){
   // keep what you opened open after the 2-minute refresh; open the strongest couplet unless you closed it
   let first = V2 ? items.findIndex(x => x.snap && x.snap.flag) : -1; if(V2 && first < 0 && nSolid) first = 0; // always show the top item's snapshot
   items.forEach((it, n) => { if(nearAny(aoiOpen, it.ll) || (n === first && !nearAny(aoiShut, it.ll))) openIt($("aoiList").querySelector(`.aoiItem[data-n="${n}"]`), it); });
+  if(!nSolid) renderAllFinds(); // nothing solid here: the header then names the top find on another radar
   renderFlags();
 }
 setInterval(() => updateVel(true), 2*60*1000);
@@ -1678,13 +1681,13 @@ function fillSnap(box, o){
   coupletSnap(o).then(url => { box.innerHTML = `<img src="${url}" alt="Radar snapshot: reflectivity and velocity around the ${o.kind === "sc" ? "supercell" : o.kind === "aoi" ? "area of interest" : "couplet"} near ${esc(o.place)}">`; })
     .catch(() => { box.innerHTML = `<div class="snapload">Radar snapshot isn't available right now.</div>`; delete box.dataset.done; });
 }
-// Flagged couplets at the top of Advanced, kept for their potential: over 15% after the app's cuts, or 50%+ on the research figure
+// Flagged couplets at the top of Advanced, kept for their potential: over 15% after the app's cuts (and held up on 2+ scans), or in a warning. Not on the research figure
 // alone. Only those the app itself puts over 50% are graded.
 // (from this radar's live scan and the background job's log): from this radar's live scan and the background job's log.
-let liveFlags = [], velSeen = []; // velSeen: rotation this phone's own scans saw lately, [lat, lon, scan time, radar]
+let aoiSolid = 0, liveFlags = [], velSeen = []; // velSeen: rotation this phone's own scans saw lately, [lat, lon, scan time, radar]
 function renderFlags(){
   const el = $("cpFlag"); if(!el || !V2) return;
-  const recent = (lastCouplets?.recent || []).filter(tr => (tr.pmax > 0.15 || tr.warn) && cplSolid({warn: tr.warn, n: tr.sightings, p: tr.pmax}) && tr.now?.site && Date.now() - Date.parse(tr.last) < 15*60e3).map(tr => {
+  const recent = (lastCouplets?.recent || []).filter(tr => (tr.pmax > 0.15 || tr.warn) && cplSolid({warn: tr.warn, n: tr.sightings, raw: tr.rawMax, p: tr.pmax}) && tr.now?.site && Date.now() - Date.parse(tr.last) < 15*60e3).map(tr => {
     const pct = Math.round((tr.now.p || tr.pmax) * 100);
     return {site: tr.now.site, lat: tr.now.lat, lon: tr.now.lon, pct, vrot: tr.now.vrot || tr.vrotMax, ft: tr.now.ft, km: tr.now.km, place: tr.place,
       graded: tr.pmax > 0.5, title: pct >= 50 ? "High tornado chance" : pct >= 30 ? "Tornado possible" : tr.warn && tr.pmax <= 0.15 ? (tr.warn === "tor" ? "Rotation inside a tornado warning" : "Rotation in a storm the NWS says could produce a tornado") : "Rotation with potential", warn: warnAt([tr.now.lat, tr.now.lon]), when: fmtTime(new Date(tr.last)),

@@ -98,7 +98,7 @@ await t("arrival timers: every spot near a storm is checked, nearest storm first
   for (let r = 0; r < 12; r++) { const p = W.pickSpots(many, D, now + r * 120e3); assert.equal(p.length, W.SCAN_MAX); assert.equal(new Set(p).size, W.SCAN_MAX);
     for (let i = 0; i < W.SCAN_NEAR; i++) assert.equal(p[i].id, "s" + i); p.forEach(x => seen.add(x.id)); }
   assert.equal(seen.size, 400); // nobody is left out for long
-  const all = new Set(); for (let r = 0; r < 8; r++) W.pickSpots(many, () => null, now + r * 120e3).forEach(x => all.add(x.id)); // backup radar: distances unknown
+  const all = new Set(); for (let r = 0; r < 31; r++) W.pickSpots(many, () => null, now + r * 120e3).forEach(x => all.add(x.id)); // backup radar: distances unknown
   assert.equal(all.size, 400);
 });
 console.log(`\n${pass} checks passed`);

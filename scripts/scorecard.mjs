@@ -15,7 +15,7 @@ const RADIUS_KM = 40.2; // 25 miles
 const GRADE_MIN = 0.5;  // couplets are graded only when the app gave them more than a 50% tornado chance
 // A storm also counts as flagged when the scan found rotation inside an NWS tornado warning or a severe thunderstorm warning
 // tagged "tornado possible" (tr.warn): the app shows it as a flag, with its own low chance and the warning beside it.
-const isFlag = tr => tr.pmax > FLAG_MIN || !!tr.warn;
+const isFlag = tr => !!tr.warn || (tr.pmax > FLAG_MIN && (tr.path?.length || 0) >= 2); // what the app shows up front (index.html cplSolid): one-scan finds outside a warning aren't
 const FLAG_MIN = 0.15;  // ...but anything over 15% is shown in Advanced as a flag (for its potential), so it still counts as "we had it flagged"
 const H = 3600e3;
 const MIN_TIMERS = 10; // a day's Safety grade needs at least this many graded timers (Dec 18, 2026 had 1, when the job barely ran)
@@ -64,16 +64,19 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   }
 
   // Wind profile, cloud base and upper-air ingredients for every saved spot, once a day: the ranking formula doesn't use them yet, but
-  // the learning can only test what was saved (scripts/learn.mjs). Tried again on later runs if the model server doesn't answer.
+  // the learning can only test what was saved (scripts/learn.mjs). If the model server doesn't answer: up to 6 tries, 30+ minutes apart (each asks for a lot).
   { const key = new Date(now).toISOString().slice(0, 10), G = LG[key], hr = new Date(now).getUTCHours();
-    if (G && !G.x && hr >= 13 && hr < 20 && G.rows.some(r => r[13] != null)) try {
+    if (G && !G.x && hr >= 13 && hr < 20 && G.rows.some(r => r[13] != null) && (G.xTry || 0) < 6 && now - (G.xAt || 0) >= 30 * 60e3) try {
+      G.xTry = (G.xTry || 0) + 1; G.xAt = now; lgDirty = true;
       G.x = await RankCore.profileExtras(G.rows.map(r => ({ lat: r[0], lon: r[1], ms: r[13] * 3600e3 })), getJSON); G.xNames = RankCore.EXTRAS; lgDirty = true;
       console.log(`[scorecard] saved ${G.x.filter(Boolean).length} of ${G.rows.length} wind and moisture profiles for ${key}`);
     } catch (e) { console.log(`[scorecard] profiles for ${key} wait: ${e.message}`); } }
   // Mornings that were built but not saved (data/learn-backfill.json): add them for the learning once, with what was reported that day.
-  for (const [key, b] of Object.entries(read("data/learn-backfill.json") || {})) { if (!b.rows || LG[key]) continue;
+  for (const [key, b] of Object.entries(read("data/learn-backfill.json") || {})) { const kept = Object.keys(LG).sort(), want = sc.days[key]?.reports?.severe ?? 1;
+    if (!b.rows || LG[key] || (kept.length >= 150 && key < kept[0])) continue; // already in, or older than what the file keeps
     try { const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${key}T12:00Z&ets=${new Date(Date.parse(key + "T12:00:00Z") + 24 * H).toISOString().slice(0, 16)}Z`);
       const reps = gj.features.map(f => f.properties).filter(isSevere), near = (r, tor) => reps.some(p => (!tor || p.typetext === "TORNADO") && RankCore.kmBetween([r[0], r[1]], [p.lat, p.lon]) <= RADIUS_KM);
+      if (reps.length < want) throw new Error(`only ${reps.length} of ${want} reports came back`); // an empty answer must not be saved as "nothing happened"
       LG[key] = { rows: b.rows, hit: b.rows.map(r => near(r, true) ? 2 : near(r) ? 1 : 0), final: true, backfill: true }; lgDirty = true;
       console.log(`[scorecard] recovered the ${key} morning board for learning: ${b.rows.length} spots, ${reps.length} severe reports`);
     } catch (e) { console.log(`[scorecard] ${key} recovery waits: ${e.message}`); } }
@@ -185,11 +188,12 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
 
 // What has been reported since the storm day the report covers (report.json next). A storm day ends at 6 AM Central and its report
 // starts at 7 AM, so overnight the newest report is a day behind: on Dec 23, 2026 it said "0 tornadoes" (Dec 21) hours after a
-// deadly one near Evadale and Buna, TX. The page shows this at the top. Yesterday if it has no report yet, otherwise today so far.
+// deadly one near Evadale and Buna, TX. The page shows this at the top. Yesterday if its report is still coming, otherwise today so far.
 // Counts are reports, not separate tornadoes. Re-read every 10 minutes; if it can't be read, the last counts are kept with their time.
 async function sinceReport(sc, getJSON, now) {
   const dayOf = ms => new Date(ms - 12 * H).toISOString().slice(0, 10), done = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).map(([k]) => k).sort().pop(); if (!done) return null;
-  const today = dayOf(now), yest = dayOf(now - 24 * H), key = yest > done ? yest : today; if (key <= done) return null;
+  // Yesterday only while its own report is still coming; a day too quiet to get one must not hide what is being reported today.
+  const today = dayOf(now), yest = dayOf(now - 24 * H), y = sc.days[yest], due = y && !y.verifiedAt && (y.d1 || y.d2 || y.crowdT?.length || (read("data/timers.json")?.days?.[yest]?.n || 0) >= MIN_TIMERS), key = yest > done && due ? yest : today; if (key <= done) return null;
   const old = read("data/report.json")?.next, same = old && old.date === key ? old : null, start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H, ended = now >= end;
   if (same && same.ended === ended && now - Date.parse(same.asOf) < 10 * 60e3) return same;
   try {

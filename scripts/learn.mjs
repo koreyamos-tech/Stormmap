@@ -78,14 +78,14 @@ export function fitRank(LG) {
 // how often a spot that got it had a higher value than one that didn't (0.5 = no help, 1 = always; under 0.5 = lower is better),
 // averaged over the days, beside the same number for today's score. Reported only; adding one to the score needs its own test.
 const EXTRA_NAMES = { srh1: "low-level spin (0-1 km helicity)", srh3: "0-3 km helicity", shr1: "0-1 km shear", shr6: "0-6 km shear", lcl: "cloud base", lr75: "mid-level lapse rate", pwat: "moisture in the column", li: "lifted index", pbl: "mixed layer depth" };
-export function fitExtras(LG, need = 6) {
+export function fitExtras(LG, need = 10) {
   const days = Object.values(LG || {}).filter(d => d.final && d.hit && d.x && d.hit.some(h => h > 0) && d.hit.some(h => !h)), out = { days: days.length, need, feats: [] };
   const auc = (d, val) => { const a = [], b = []; d.rows.forEach((r, i) => { const v = val(r, i); if (v != null) (d.hit[i] ? a : b).push(v); }); if (!a.length || !b.length) return null;
     let s = 0; for (const x of a) for (const y of b) s += x > y ? 1 : x === y ? 0.5 : 0; return s / a.length / b.length; };
   const avg = val => { const v = days.map(d => auc(d, val)).filter(x => x != null); return v.length ? +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) : null; };
   if (!days.length) return out;
-  out.score = avg(r => r[12]); const names = days[0].xNames || []; names.forEach((k, j) => out.feats.push({ k, name: EXTRA_NAMES[k] || k, j }));
-  for (const f of out.feats) { const v = days.map(d => auc(d, (r, i) => d.x[i]?.[f.j])).filter(x => x != null); f.auc = v.length ? +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) : null; delete f.j; }
+  out.score = avg(r => r[12]); const names = [...new Set(days.flatMap(d => d.xNames || []))]; for (const k of names) out.feats.push({ k, name: EXTRA_NAMES[k] || k });
+  for (const f of out.feats) { const v = days.map(d => auc(d, (r, i) => d.x[i]?.[(d.xNames || []).indexOf(f.k)])).filter(x => x != null); f.auc = v.length ? +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) : null; }
   return out;
 }
 export function fitTor(sc) {
@@ -325,7 +325,7 @@ export function updateLearn({ now = Date.now() } = {}) {
     : `Rankings: collecting. ${r.eventDays} of ${r.need.eventDays} storm days with severe weather verified so far (${r.n} checked spots, ${r.pos} with severe weather nearby).`);
   { const x = out.extras, best = [...x.feats].filter(f => f.auc != null).sort((p, q) => Math.abs(q.auc - 0.5) - Math.abs(p.auc - 0.5)).slice(0, 3);
     N.push(x.days < x.need ? `New ingredients (low-level spin, cloud base, lapse rates, moisture): collecting (${x.days} of ${x.need} storm days with severe weather).`
-      : `New ingredients: over ${x.days} storm days the ones that best told severe spots from quiet ones were ${best.map(f => `${f.name} (${Math.round(Math.max(f.auc, 1 - f.auc) * 100)}%)`).join(", ")}, against ${Math.round((x.score ?? 0.5) * 100)}% for today's score. Not used in picks yet.`); }
+      : `New ingredients: over ${x.days} storm days spots that got severe weather most often stood out by ${best.map(f => `${f.auc >= 0.5 ? "higher" : "lower"} ${f.name} (${Math.round(Math.max(f.auc, 1 - f.auc) * 100)}% of the time)`).join(", ")}; today's score manages ${Math.round((x.score ?? 0.5) * 100)}%. Best of ${x.feats.length} tried, so partly luck. Not used in picks yet.`); }
   N.push(t.active ? `Tornado odds: ${t.hits} tornadoes were reported near ${t.n} past picks where the odds given added up to ${t.expected}, so odds are now ${t.mul > 1 ? "raised" : "lowered"} ${pct(t.mul)}.`
     : `Tornado odds: ${t.n < t.need ? `collecting (${t.n} of ${t.need} verified picks)` : "matching what happened, no change"}.`);
   N.push(c.active ? `Couplet tornado chances: corrected from ${c.n} verified couplets (${c.hits} followed by a tornado). ${c.bins.filter(b => Math.abs(b.now - b.said) >= 0.02).map(b => `~${Math.round(b.said * 100)}% now shows ~${Math.round(b.now * 100)}%`).join("; ")}.`

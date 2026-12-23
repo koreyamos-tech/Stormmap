@@ -270,7 +270,7 @@ export async function updateCouplets({ RankCore, getJSON, fetchBytes, inflate, t
   // Every rotation find still live (seen in the last 20 minutes), on every radar scanned: the app's "Velocity finds" lists these
   // by radar, so the list isn't limited to the one radar the velocity map is on.
   sc.live = sc.tracks.filter(tr => !tr.final && now - Date.parse(tr.last) < 20 * MIN && tr.path?.length).map(tr => { const L = tr.path[tr.path.length - 1];
-    return { site: L.site, lat: L.lat, lon: L.lon, p: L.p, pmax: tr.pmax, vrot: L.vrot, ft: L.ft ?? null, km: L.km, t: L.t, first: tr.first, n: tr.path.length, place: tr.place, ...(tr.warn ? { warn: tr.warn } : {}) }; })
+    return { site: L.site, lat: L.lat, lon: L.lon, p: L.p, pmax: tr.pmax, rawMax: tr.rawMax ?? null, vrot: L.vrot, ft: L.ft ?? null, km: L.km, t: L.t, first: tr.first, n: tr.path.length, place: tr.place, ...(tr.warn ? { warn: tr.warn } : {}) }; })
     .sort((a, b) => b.p - a.p).slice(0, 80);
   sc.recent = sc.tracks.slice(-15).reverse().map(({ path, ...tr }) => ({ ...tr, lat: path[0].lat, lon: path[0].lon, sightings: path.length,
     now: { lat: path[path.length - 1].lat, lon: path[path.length - 1].lon, ft: path[path.length - 1].ft ?? null, p: path[path.length - 1].p, vrot: path[path.length - 1].vrot, km: path[path.length - 1].km, site: path[path.length - 1].site, t: path[path.length - 1].t } })); // where it was last seen (for the app's snapshot)

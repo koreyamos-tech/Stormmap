@@ -55,7 +55,7 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   column moisture are saved each morning since Dec 23 (`profileExtras`, `learn-grid.json x`) and compared in `fitExtras`, not used yet.
   Proposed next: learn from past years (HRRR archive back to 2018 at Open-Meteo, plus Iowa State's old outlooks and reports).
 - **Couplets:** looks don't predict tornadoes, lasting does. Of 4,762 finds, 90% were outside warnings and 4 of those matched a
-  tornado; most were seen on one scan. `cplSolid` (index.html) decides what is shown up front: in a warning, or 2+ scans with a 3%+ chance,
+  tornado; most were seen on one scan. `cplSolid` (index.html) decides what is shown up front: in a warning, or 2+ scans with a raw chance of 12%+,
   or 4+ scans. It lists 19% and caught the same 49 tornado reports as the full list. Everything is still logged and learned from.
 
 ## Storm timers and the safety grade (important context)
