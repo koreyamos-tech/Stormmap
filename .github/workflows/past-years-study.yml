@@ -1,0 +1,25 @@
+name: Past years study
+
+# Research only: runs from its own branch, changes nothing in the app or its data.
+on:
+  push:
+    branches: [past-years-study]
+    paths: ["study/**", ".github/workflows/past-years-study.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: past-years-study
+  cancel-in-progress: true
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node study/probe.mjs
