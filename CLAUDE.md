@@ -8,8 +8,8 @@ wants, reviews screenshots, and says "merge it".
 ## How we work
 - Branch from `main`, open a PR with a plain-language description (what changed, why, how it was tested), then wait.
   Merge (squash) only when Korey says so. Pushing straight to `main` is blocked.
-- After merging, check that "pages build and deployment" succeeded (and "Deploy alerts server" if `worker/`, `scan-core.js`
-  or `l3-core.js` changed).
+- After merging, check that "pages build and deployment" succeeded (and "Deploy alerts server" if `worker/`, `scan-core.js`,
+  `l3-core.js` or `sea-next.js` changed).
 - Commit as `koreyamos-tech <koreyamos-tech@users.noreply.github.com>`.
 - Bump `VERSION` in `sw.js` with every change to the page or app files.
 - For a look or layout change, send screenshots (phone width, 390 px). For a "what would you suggest" question, mock it up
@@ -23,6 +23,7 @@ wants, reviews screenshots, and says "merge it".
 - `scan-core.js`: the storm-timer engine (radar along the storm's path, arrival and pass times, confidence, windows). Shared
   by the app, `scripts/timers.mjs` and the alerts server, so keep it UMD and dependency-free.
 - `rank-core.js` (target ranking), `l3-core.js` (single-radar Level III decoding), `bzip.js`.
+- `sea-next.js`: storm timers for spots radar can't reach, shared by the app and the alerts server.
 - `sw.js`: service worker. The page is network-first; app files are cached and refreshed in the background, so the first
   load after an update can pair a new `index.html` with an old `scan-core.js`. Guard any new `ScanCore.*` call the page
   makes with a fallback.
@@ -151,6 +152,22 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   calls it radar. Older than 40 minutes it disappears and says so. Satellite pictures come every 5 minutes; the file keeps
   one per 10-minute slot for the loop. The page downloads it only when the view or home spot is in the box.
 - Not covered: when a coastal radar is down, its area shows neither radar nor satellite (the mask uses the fixed radar list).
+
+## Offshore timers (Dec 23, 2026)
+- Until this, Basic at a deepwater spot ran the radar timers, which could say "No storms headed for your spot" where no radar can see. Past 215 km (135 mi) from every radar
+  the status card, timers, ribbon and alerts now run on the satellite (`seaOnly`, `seaStatus` in index.html). From 130 to 215 km radar's timers go first, and the satellite takes
+  over when they show nothing or can't be read.
+- **"Here" means lightning within 10 miles**, seen directly by the satellite. The all clear is 30 minutes without any. `scripts/sea.py coming()` writes `data/gulf-next.json` each pass:
+  minutes since the last flash, the chance of lightning within 10 miles by 10 to 90 minutes, the chance it's gone by then, and the chance of a strong storm (35+ dBZ within 5 miles).
+  `sea-next.js` (shared with the alerts server, UMD, no dependencies) turns that into windows and words.
+- Fitted on 90 four-hour stretches (branch `past-years-study`, `study/sea/seq.py`, `seqfl.py`, `next.py`), tested on storm days it hadn't seen: chances matched what happened; storms that
+  came landed in the window about 2 in 3 times, 12-15% earlier. **More than half of lightning arrivals came when the 1-hour chance was still under 20%**: storms build fast out there, and the page says so.
+  A live check over 100 minutes on Dec 23: of spots given 50-70%, 77% got lightning within the hour; 70%+, 96%; under 5%, almost none; 76% of arrivals inside the window. One storm system, so don't quote it as the record.
+- What was tried first: moving storms along their track like the radar timers do. Lightning timed that way came 2 in 3 times but flagged only about 10% of arrivals; strong storms from
+  the satellite picture landed within 10 minutes 17% of the time (35% even using radar's own picture). That's why it's chances and windows, not one time.
+- Changing `track`, `next_feats` or `picture` in `sea_core.py` means refitting `sea-next.npz`. Offshore timers aren't graded.
+- Alerts: `seaAlerts` in `worker/src/index.js`, one per storm (30-minute chance 50%+, or lightning already within 10 miles) and one all clear. They follow the Storm countdowns switch and quiet
+  hours, and skip the 3-per-12-hours cap.
 
 ## Testing
 - The cloud workspace usually can't reach weather APIs or CDNs. Test the page in headless Chromium (Playwright is

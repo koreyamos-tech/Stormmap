@@ -6,3 +6,4 @@ data/timers.json
 data/learn.json
 data/learn-grid.json
 data/report.json
+__pycache__/
