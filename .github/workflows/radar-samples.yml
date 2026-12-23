@@ -1,13 +1,13 @@
 name: Radar samples
 
-# Research only: saves past public radar files so the full-screen radar can be tested on a real tornado.
+# Research only: saves (to the scratch branch study-files) past public radar files so the full-screen radar can be tested on a real tornado.
 on:
   push:
     branches: [past-years-study]
     paths: [".github/workflows/radar-samples.yml"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   get:
@@ -20,8 +20,7 @@ jobs:
             curl -s "https://unidata-nexrad-level3.s3.amazonaws.com/?list-type=2&prefix=DGX_${p}_2023_03_25_${h}" | grep -o '<Key>[^<]*' | cut -c6- | while read k; do curl -s -o "$k" "https://unidata-nexrad-level3.s3.amazonaws.com/$k"; done
           done; done
           ls -la
-      - uses: actions/upload-artifact@v4
-        with:
-          name: radar-samples
-          path: s
-          retention-days: 3
+      - run: |
+          cd s && git init -q -b study-files && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          mkdir dgx && mv DGX_* dgx/ && git add -A && git commit -qm "Radar samples (scratch)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" study-files
