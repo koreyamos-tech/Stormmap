@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sea_core 
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "data/gulf.json"; UTC = dt.timezone.utc
 now = dt.datetime.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else dt.datetime.now(UTC).replace(tzinfo=None)
-G, KEEP, GAP, MODEL = "https://noaa-goes19.s3.amazonaws.com/", 75, 9, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sea-model.npz")
+G, KEEP, SLOT, MODEL = "https://noaa-goes19.s3.amazonaws.com/", 85, 10, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sea-model.npz")
 M = lambda n: dt.timedelta(minutes=n); ms = lambda t: int(t.replace(tzinfo=UTC).timestamp() * 1000)
 S = requests.Session(); S.headers["User-Agent"] = "Stormline (github.com/koreyamos-tech/Stormmap)"; S.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=12))
 def stop(why): raise SystemExit(f"[sea] {why}")
@@ -22,8 +22,8 @@ def get(u, **k):
 ls = lambda p: re.findall(r"<Key>([^<]+)", get(G, params={"list-type": "2", "prefix": p}).text)
 def T(k): s = re.search(r"_s(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)", k).groups(); return dt.datetime(int(s[0]), 1, 1) + dt.timedelta(days=int(s[1]) - 1, hours=int(s[2]), minutes=int(s[3]), seconds=int(s[4]))
 def pics(ch, a, b):  # pictures of one band that started between a and b, oldest first
-    k = sum((ls(f"ABI-L2-CMIPC/{h:%Y/%j/%H}/OR_ABI-L2-CMIPC-M6C{ch:02d}") for h in sorted({a.replace(minute=0, second=0, microsecond=0), b.replace(minute=0, second=0, microsecond=0)})), [])
-    return sorted((q for q in set(k) if a <= T(q) <= b), key=T)
+    k = sum((ls(f"ABI-L2-CMIPC/{h:%Y/%j/%H}/OR_ABI-L2-CMIPC-M") for h in sorted({a.replace(minute=0, second=0, microsecond=0), b.replace(minute=0, second=0, microsecond=0)})), [])
+    return sorted((q for q in set(k) if re.search(rf"-M\dC{ch:02d}_", q) and a <= T(q) <= b), key=T)  # any scan mode
 at = lambda d, n: float(np.ravel(d.attrs[n])[0])
 def band(key):
     f = h5py.File(io.BytesIO(get(G + key).content), "r"); y, x = sc.scan(at(f["goes_imager_projection"], "longitude_of_projection_origin"))
@@ -62,8 +62,7 @@ try:
     with cf.ThreadPoolExecutor(5) as ex: A = [ex.submit(band, q) for q in (k, before, w, v)]; F = ex.submit(flashes, t); A = [a.result() for a in A]; fl = F.result()
 except (RuntimeError, OSError, KeyError, ValueError) as e: stop(str(e)[:160])
 pic = sc.picture(dict(np.load(MODEL)), *A, fl); frames.append({"t": ms(t), "z": pack(pic)})
-thin = [frames[-1]]  # the newest, then one about every 10 minutes
-for f in reversed(frames[:-1]):
-    if thin[-1]["t"] - f["t"] >= GAP * 60e3: thin.append(f)
-json.dump({"made": ms(now), "la0": sc.LA0, "lo0": sc.LO0, "d": sc.D, "ny": sc.NY, "nx": sc.NX, "frames": thin[::-1]}, open(OUT + ".new", "w")); os.replace(OUT + ".new", OUT)
+slot = {f["t"] // (SLOT * 60000): f for f in frames}  # pictures come every 5 minutes: keep the last one in each 10-minute slot of the clock
+thin = [slot[k] for k in sorted(slot)]
+json.dump({"made": ms(now), "la0": sc.LA0, "lo0": sc.LO0, "d": sc.D, "ny": sc.NY, "nx": sc.NX, "frames": thin}, open(OUT + ".new", "w")); os.replace(OUT + ".new", OUT)
 print(f"[sea] {t:%H:%M}Z picture ({(now - t).total_seconds() / 60:.0f} min old): {int((pic >= 5).sum())} boxes of rain, {int((pic >= 10).sum())} strong, {int((pic >= 13).sum())} intense, {int(fl.sum())} flashes; {len(thin)} frames, {os.path.getsize(OUT) // 1024} KB")

@@ -23,8 +23,8 @@ def feats(T, P, W, V, fl):
     return np.stack([T, u(T, 3), m5, mn(T, 11), m7, m15, u(T, 31), T - m15, T - mn(T, 15), np.sqrt(np.maximum(u(T * T, 7) - m7 ** 2, 0)), u(T - P, 5), u(T - P, 15), T - W, u(T - W, 5), W - V, u(W, 15),
                      f, u(fl, 3), u(fl, 7), u(fl, 15), u(fl, 31), N.maximum_filter(f, 9), d], -1).astype(np.float32)
 
-def maybe(T, fl):  # everything else is clear sky or low cloud: no storm, and no need to run the model
-    return (N.minimum_filter(T, 5, mode="nearest") < 268) | (N.maximum_filter(fl, 9) > 0)
+def maybe(T, fl):  # everything else is clear sky: no storm, and no need to run the model
+    return (N.minimum_filter(T, 5, mode="nearest") < 283) | (N.maximum_filter(fl, 9) > 0)
 
 def predict(m, k, X):
     """Chance from boosted trees kept as plain arrays (k: 0 rain, 1 strong, 2 intense)."""

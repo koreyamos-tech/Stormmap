@@ -809,6 +809,7 @@ body.view-pro .fropen{display:flex}
 .fr-x{pointer-events:none}
 .fr-bot{position:absolute;z-index:1000;left:0;right:0;bottom:0;margin:auto;max-width:560px;padding:12px max(12px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#0b1020f5;border:1px solid #233150;border-width:1px 0 0;border-radius:18px 18px 0 0}
 .fr-key{display:flex;align-items:center;gap:9px;font-size:12.5px;color:#a9b6d3;margin-bottom:10px}.fr-key div{flex:1;height:9px;border-radius:5px}
+.seachip{position:absolute;left:10px;bottom:26px;z-index:999;max-width:46%;padding:5px 9px;border-radius:10px;background:#0f1729e6;border:1px solid #2f3f63;color:#c9dcff;font:600 12px/1.25 Barlow,sans-serif;pointer-events:none}.seachip[hidden]{display:none}.seachip.old{color:#ffc56b;border-color:#ffc56b88}
 .fr-hatch{margin:-4px 0 10px;font-size:12.5px;line-height:1.3;color:#b9c8e6}
 .fr-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:10px}
 #fr .fr-seg button{height:52px;border-radius:13px;border:1px solid #233150;background:#141e34;padding:0 4px;font-weight:700;font-size:15.5px;line-height:1.1}.fr-seg small{display:block;font-weight:500;font-size:12px;color:#a9b6d3;margin-top:3px}
@@ -1362,6 +1363,8 @@ async function seaLoad(force){
     const frames = (j.frames || []).map(f => { if(have.has(f.t)) return have.get(f.t); const b = atob(f.z), v = new Uint8Array(n); let k = 0; for(let i = 0; i + 1 < b.length; i += 2){ const c = b.charCodeAt(i + 1); v.fill(b.charCodeAt(i), k, k + c); k += c; } return k === n ? {t: f.t, v} : null; }).filter(Boolean);
     if(frames.length && j.d > 0){ if(seaP.g && seaP.g.nx !== j.nx) seaP.dist = null; seaP.g = {la0: j.la0, lo0: j.lo0, d: j.d, ny: j.ny, nx: j.nx, frames}; } } catch {}
   return seaP.g; }
+const SEA_BOX = [18, 31.5, -98.5, -79]; // south, north, west, east: the picture's reach (scripts/sea_core.py)
+const seaInView = (m, z = 0) => { const b = m.getBounds(); return m.getZoom() >= z && b.getSouth() < SEA_BOX[1] && b.getNorth() > SEA_BOX[0] && b.getWest() < SEA_BOX[3] && b.getEast() > SEA_BOX[2]; };
 const seaFresh = () => { const g = seaP.g, f = g && g.frames[g.frames.length - 1]; return f && Date.now() - f.t < SEA_OLD ? g : null; };
 // Distance from every box to its nearest radar (worked out once).
 function seaDist(g){ if(seaP.dist || !nexrad) return seaP.dist; const S = nexrad.filter(n => n.lat > g.la0 - 4 && n.lat < g.la0 + g.ny * g.d + 4 && n.lon > g.lo0 - 4 && n.lon < g.lo0 + g.nx * g.d + 4), D = new Float32Array(g.ny * g.nx).fill(999);
@@ -1942,7 +1945,9 @@ function frCands(){
 }
 async function frLoad(){
   const gen = ++FR.gen, k = FR.k; FR.busy = true; frPause(); FR.files = []; FR.got = new Map(); FR.i = -1; FR.refs = null; if(FR.lay){ FR.lay.remove(); FR.lay = null; } FR.under?.remove(); FR.under = null; frMsg("Loading radar…"); frUI(); frTip();
-  await Promise.all([nexradReady, seaLoad()]); if(gen !== FR.gen || !FR.on) return;
+  await nexradReady; if(seaInView(FR.map)){ const sea = seaLoad(), out = nexrad && !nexrad.some(n => frKm(n) < SEA_FAR); // out past the radars the picture is all there is, so wait for it; elsewhere it must never hold up the radar
+    if(frSat() || out) await Promise.race([sea, new Promise(r => setTimeout(r, 12000))]); else sea.then(() => { if(FR.on && gen === FR.gen && FR.files[FR.i]) frUnder(FR.files[FR.i].t), frUI(); }); }
+  if(gen !== FR.gen || !FR.on) return;
   if(!nexrad){ FR.busy = false; return frMsg("The list of radars didn't load. Check your signal and reopen this."); }
   if((FR.auto ? frCands()[0] : FR.site)?.sat){ FR.busy = false; FR.site = FR_SAT; const g = seaFresh(); frPick();
     if(k !== "ref"){ frUI(); return frMsg(`No radar reaches this far out, so there's no ${k === "vel" ? "velocity" : "debris"} view here. Rain shows the satellite's storm estimate.`); }
@@ -1977,10 +1982,10 @@ function frPause(){ clearTimeout(frT); if(!FR.play) return; FR.play = false; FR.
 // Every 30 seconds: the newest scan, how old it is, and any warning at your spot.
 async function frFresh(){
   frWarns(); frUI(); if(FR.busy) return; if(!FR.lay){ if(FR.auto || FR.site) frLoad(); return; }
-  if(frSat()){ const gen = FR.gen; await seaLoad(); if(gen !== FR.gen || !FR.on) return; const g = seaFresh(), last = FR.files[FR.files.length - 1]; if(!g) return frMsg("The satellite picture has stopped updating. Don't rely on it right now.");
+  if(frSat()){ const gen = FR.gen; await seaLoad(); if(gen !== FR.gen || !FR.on) return; const g = seaFresh(), last = FR.files[FR.files.length - 1]; if(!g){ FR.lay?.remove(); FR.lay = null; FR.tap = null; frTip(); FR.files = []; FR.got = new Map(); FR.i = -1; frUI(); return frMsg("The satellite storm picture has stopped updating, so it's hidden. A blank map doesn't mean clear skies."); }
     const nw = g.frames[g.frames.length - 1]; if(nw.t <= last.t) return; const atEnd = FR.i === FR.files.length - 1, cur = FR.files[FR.i]?.t; FR.files = g.frames.map(f => ({t: f.t})); FR.got = new Map(g.frames.map(f => [f.t, {sea: f, g}])); FR.lay.keep(new Set(FR.got.keys())); const at = FR.files.findIndex(f => f.t === cur);
     if(FR.play){ FR.i = Math.max(0, at); frUI(); } else if(atEnd || at < 0) frShow(FR.files.length - 1); else { FR.i = at; frUI(); } return; }
-  seaLoad(); const gen = FR.gen, k = FR.k; let l3; try { l3 = await l3Load(FR.site.id, FR_K[k].p, FR_MAXAGE); } catch { return; } if(gen !== FR.gen || !FR.on) return;
+  if(seaInView(FR.map)) seaLoad(); const gen = FR.gen, k = FR.k; let l3; try { l3 = await l3Load(FR.site.id, FR_K[k].p, FR_MAXAGE); } catch { return; } if(gen !== FR.gen || !FR.on) return;
   const last = FR.files[FR.files.length - 1];
   if(!l3){ const age = Math.round((Date.now() - last.t) / 60e3); if(age > FR_MAXAGE && FR.auto) return frLoad(); if(age > FR_MAXAGE) frMsg(`K${FR.site.id} has stopped sending scans. The last one is ${age} minutes old.`); return; }
   if(l3.t <= last.t){ if(k === "cc" && FR.raw === last.t && !FR.play){ FR.raw = 0; FR.refs = null; const p2 = await frGet(last, k).catch(() => null); if(p2 && gen === FR.gen && FR.on){ FR.got.set(last.t, p2); if(FR.files[FR.i]?.t === last.t) frShow(FR.i); } } return; } // the matching rain scan came late
@@ -1998,7 +2003,7 @@ function frWarns(){
 }
 // Wording matched to 510 past scenes near the coast, against radar within 5 miles: pink had a strong storm 84% of the time, orange 52%, blue 23%
 // (rain 63%), and "nothing" had rain 7%. Storms over 200 square miles were almost always shown; about half of those under 60 weren't.
-const seaSay = v => v >= 13 ? ["Strong storm likely", "Heavy rain, lightning and strong gusts are likely. It may be intense."] : v >= 10 ? ["Strong storm possible", "Rain is likely, and there may be a strong storm within 5 miles."] : v >= 5 ? ["Rain likely", "Probably rain. A strong storm is less likely, but possible."] : ["No rain showing", "Nothing showing within 5 miles."];
+const seaSay = v => v >= 13 ? ["Strong storm likely", "Heavy rain, lightning and strong gusts are likely. It may be intense."] : v >= 10 ? ["Strong storm possible", "Rain is likely, and there may be a strong storm within 5 miles."] : v >= 5 ? ["Rain likely", "Probably rain. A strong storm is less likely, but possible."] : ["No rain showing", "Nothing showing within 5 miles, but about 1 in 5 strong storms doesn't show."];
 // What a tap says: the reading, then what it means in plain words.
 const frRain = x => { const v = x == null ? null : Math.round(x); return v == null || v < 12 ? ["No rain here", "Nothing reaching the ground that this radar can see."] : [`${v} dBZ`, v >= 60 ? "Large hail is possible, with very heavy rain." : v >= 50 ? "Very heavy rain. Hail is possible." : v >= 40 ? "Heavy rain." : v >= 30 ? "Moderate rain or snow." : v >= 20 ? "Light rain or snow." : "Very light. It may dry up before it reaches the ground."]; };
 function frWind(prod, ll, v){ if(v == null) return ["No reading", "There's nothing here for the radar to measure wind with."]; if(v === -9999) return ["Can't tell", "Purple means the radar mixed up two distances here, so there's no speed."];
@@ -2017,8 +2022,8 @@ async function frTip(){
   if(!prod){ el.hidden = true; return; }
   // Past radar's reach the satellite estimate answers, in both modes.
   { const g = prod.sea ? prod.g : seaFresh(), sf = prod.sea || (FR.k === "ref" && g && seaKm(g, ll.lat, ll.lng) > SEA_FAR ? seaFrame(g, f.t) : null);
-    if(sf){ const [t1, t2, t3] = el.children, inBox = seaIn(g, ll.lat, ll.lng), near = seaKm(g, ll.lat, ll.lng) <= SEA_NEAR; [t1.textContent, t2.textContent] = !inBox ? ["No picture here", "The satellite estimate covers the Gulf and the waters around Florida."] : near ? ["Radar covers this", "A radar sees this spot well. Pick it at the top."] : (() => { const v = seaMax(g, sf, ll.lat, ll.lng, 5), [a, b] = seaSay(v), n = v < 10 ? seaNearest(g, sf, ll.lat, ll.lng, 65) : null; return [a, n ? `${b} ${n.v >= 13 ? "A strong storm is likely" : "A strong storm is possible"} about ${Math.round(n.d * 0.621)} miles to the ${dirName(n.brg)}.` : b]; })();
-      t3.textContent = inBox && !near ? "Satellite estimate, not radar. Storms can be 5 to 10 miles off, and about half of small storms don't show." : ""; el.setAttribute("aria-live", FR.play ? "off" : "polite"); el.hidden = false; return frPlace(); } }
+    if(sf){ const [t1, t2, t3] = el.children, inBox = seaIn(g, ll.lat, ll.lng), near = seaKm(g, ll.lat, ll.lng) <= SEA_NEAR; [t1.textContent, t2.textContent] = !inBox ? ["No picture here", "The satellite estimate covers the Gulf and the waters around Florida."] : near ? ["Radar covers this", "A radar sees this spot well. Pick it at the top."] : (() => { const v = seaMax(g, sf, ll.lat, ll.lng, 8), [a, b] = seaSay(v), n = v < 10 ? seaNearest(g, sf, ll.lat, ll.lng, 65) : null; return [a, n ? `${b} ${n.v >= 13 ? "A strong storm is likely" : "A strong storm is possible"} about ${Math.round(n.d * 0.621)} miles to the ${dirName(n.brg)}.` : b]; })();
+      t3.textContent = inBox && !near ? "Satellite estimate, not radar. Storms can be 5 to 10 miles off, and more than half of small storms don't show." : ""; el.setAttribute("aria-live", FR.play ? "off" : "polite"); el.hidden = false; return frPlace(); } }
   const q = frPolar(prod, ll), far = q.km > FR_K[FR.k].km, v = far ? null : frVal(prod, ll), put = ([a, b]) => { if(n !== FR.tapN || !FR.on) return;
     const [t1, t2, t3] = el.children; t1.textContent = a; t2.textContent = b; t3.textContent = far ? "" : `${Math.round(q.km * 0.621)} mi from the radar · beam about ${(Math.round(RankCore.beamFt(q.km) / 100) * 100).toLocaleString()} ft up`; el.setAttribute("aria-live", FR.play ? "off" : "polite"); el.hidden = false; frPlace(); };
   if(far) return put(["Out of range", "This spot is too far from this radar. Pick a closer one."]);
@@ -2063,10 +2068,15 @@ $("frMe").addEventListener("click", async () => { const gen = FR.map; frMsg("Fin
 // The same picture on the main map (all pages), under the radar and in step with its loop.
 map.createPane("sea"); map.getPane("sea").style.zIndex = 300; map.getPane("sea").style.pointerEvents = "none";
 let seaMap = null, seaMapT = 0;
-function seaShow(t){ if(t) seaMapT = t; const g = seaFresh(), b = map.getBounds(), on = g && map.hasLayer(radar) && b.getSouth() < g.la0 + g.ny * g.d && b.getNorth() > g.la0 && b.getWest() < g.lo0 + g.nx * g.d && b.getEast() > g.lo0, f = on ? seaFrame(g, seaMapT || Date.now(), 15 * 60e3) || (Date.now() - (seaMapT || Date.now()) < 6 * 60e3 ? g.frames[g.frames.length - 1] : null) : null;
-  if(!f){ seaMap?.remove(); seaMap = null; return; } if(!seaMap){ seaMap = seaView(f); seaMap.fast = true; seaMap.addTo(map); map.getPane("sea").appendChild(seaMap._cv); } seaMap.show(f.t, {sea: f, g}); seaMap.keep(new Set(g.frames.map(x => x.t))); }
-const seaTick = async () => { if(document.hidden || FR.on) return; const g = seaP.g, b = map.getBounds(); if((!g || b.getSouth() < g.la0 + g.ny * g.d && b.getEast() > g.lo0 && b.getWest() < g.lo0 + g.nx * g.d) || seaSpot()) await seaLoad(); await nexradReady; seaShow(); };
-setInterval(seaTick, 120e3); map.on("moveend", () => seaShow()); setTimeout(seaTick, 2500);
+// How old the offshore picture is, on the map itself, whenever open water past radar's reach is in view.
+const seaChip = L.DomUtil.create("div", "seachip", $("map")); seaChip.hidden = true;
+function seaNote(g){ const b = map.getBounds(), pts = []; for(const y of [.15, .5, .85]) for(const x of [.1, .5, .9]) pts.push([b.getSouth() + (b.getNorth() - b.getSouth()) * y, b.getWest() + (b.getEast() - b.getWest()) * x]);
+  const out = map.hasLayer(radar) && seaP.g && map.getZoom() >= 6 && pts.some(p => seaKm(seaP.g, p[0], p[1]) > SEA_FAR); seaChip.hidden = !out; if(!out) return;
+  const last = seaP.g.frames[seaP.g.frames.length - 1], a = Math.max(0, Math.round((Date.now() - last.t) / 60e3)); seaChip.className = "seachip" + (g ? "" : " old"); seaChip.textContent = g ? `Offshore: satellite estimate, ${a} min old` : `Offshore satellite picture is ${a} min old, so it's hidden`; }
+function seaShow(t){ if(t) seaMapT = t; const g = seaFresh(), on = g && map.hasLayer(radar) && seaInView(map, 5), f = on ? seaFrame(g, seaMapT || Date.now(), 15 * 60e3) || (Date.now() - (seaMapT || Date.now()) < 6 * 60e3 ? g.frames[g.frames.length - 1] : null) : null;
+  seaNote(on ? g : null); if(!f){ seaMap?.remove(); seaMap = null; return; } if(!seaMap){ seaMap = seaView(f); seaMap.fast = true; seaMap.addTo(map); map.getPane("sea").appendChild(seaMap._cv); } seaMap.show(f.t, {sea: f, g}); seaMap.keep(new Set(g.frames.map(x => x.t))); }
+const seaTick = async () => { if(document.hidden || FR.on) return; if(seaInView(map, 5) && map.hasLayer(radar) || seaSpot()) await seaLoad(); await nexradReady; seaShow(); };
+setInterval(seaTick, 120e3); map.on("moveend", () => { seaShow(); if(seaInView(map, 5) && Date.now() - seaP.at > 120e3) seaTick(); }); setTimeout(seaTick, 2500);
 const frBtn = L.DomUtil.create("button", "fropen", $("map")); frBtn.type = "button"; frBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/></svg>Full-screen radar`;
 L.DomEvent.disableClickPropagation(frBtn); frBtn.addEventListener("click", frOpen);
 
@@ -2149,7 +2159,7 @@ function keyHTML(scope){
       [on(lyr.torn), box("#ff4fa399", "1px solid #ff6fb8"), keyRiskTxt.replace(/ \(.*\)$/, ""), "From the Storm Prediction Center. Darker means higher odds."]]]);
     G.push(["Other marks", [
       [has("#map .pin"), sw(`<i class="pin" style="width:20px;height:20px;font:700 11px/16px Barlow,sans-serif;transform:none">1</i>`), "Ranked target", "Today's chase targets in rank order. Tap for the reasons."],
-      [!!seaMap, sw(`<i style="width:22px;height:16px;border-radius:4px;background:repeating-linear-gradient(135deg,#3f9be8 0 3px,#24598a 3px 5px)"></i>`), "Offshore storms (satellite)", "Hatched, past the dashed line where radar can't see: rain in blue, possible strong storms in orange, likely ones in pink. Estimated from satellite: storms can be 5 to 10 miles off, and about half of small ones don't show."],
+      [!!seaMap, sw(`<i style="width:22px;height:16px;border-radius:4px;background:repeating-linear-gradient(135deg,#3f9be8 0 3px,#24598a 3px 5px)"></i>`), "Offshore storms (satellite)", "Hatched, past the dashed line where radar can't see: rain in blue, possible strong storms in orange, likely ones in pink. Estimated from satellite: storms can be 5 to 10 miles off, and more than half of small ones don't show."],
       [has("#map .rsite"), sw(`<i class="rsite" style="position:static;transform:none">KGWX</i>`), "Radar site", "Tap one to lock the map to that radar."],
       [on(seaLyr), sw(`<i style="width:6px;height:6px;border-radius:50%;background:#fff36b"></i><i style="width:6px;height:6px;border-radius:50%;background:#e0a82e;margin-left:3px"></i>`), "Lightning", "Satellite-detected flashes in the last 10 minutes. Brighter is newer."],
       [on(homeLyr) || on(lyr.me), dot("#4fb3ff", "border:2.5px solid #fff"), "Your spot", "The place the timers and alerts are for."]]]);
@@ -3891,14 +3901,14 @@ function seaCalc(lat, lon, d, now = Date.now()){
 }
 // What the satellite storm picture shows at an offshore spot, in a sentence or two ("" when there's no fresh picture).
 function seaRain(){
-  const g = seaFresh(); if(!g || !homeLoc || !seaIn(g, homeLoc[0], homeLoc[1])) return ""; const f = g.frames[g.frames.length - 1], [la, lo] = homeLoc, here = seaMax(g, f, la, lo, 5); const best = here < 10 ? seaNearest(g, f, la, lo) : null;
-  const at = new Date(f.t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), now = here >= 13 ? `<b style="color:#ff8a1f">A strong storm is likely at your spot.</b>` : here >= 10 ? `<b style="color:#ff8a1f">A strong storm is possible at your spot.</b>` : here >= 5 ? `<b>Rain is likely at your spot.</b>` : `<b>No rain showing at your spot.</b>`;
-  return `${now}${best ? ` The nearest strong storm it shows is about ${Math.round(best.d * 0.621)} miles to your ${dirName(best.brg)}.` : here < 10 ? " No strong storms showing within 100 miles." : ""} <span style="color:var(--mute)">Satellite estimate, ${at}.</span>`;
+  const g = seaFresh(); if(!g || !homeLoc || !seaIn(g, homeLoc[0], homeLoc[1])) return ""; const f = g.frames[g.frames.length - 1], [la, lo] = homeLoc, here = seaMax(g, f, la, lo, 8); const best = here < 10 ? seaNearest(g, f, la, lo) : null;
+  const now = here >= 13 ? `<b style="color:#ff8a1f">A strong storm is likely at your spot.</b>` : here >= 10 ? `<b style="color:#ff8a1f">A strong storm is possible at your spot.</b>` : here >= 5 ? `<b>Rain is likely at your spot.</b>` : `No rain showing at your spot, but about 1 in 5 strong storms doesn't show.`;
+  return `${now}${best ? ` The nearest strong storm it shows is about ${Math.round(best.d * 0.621)} miles to your ${dirName(best.brg)}.` : here < 10 ? " No strong storms showing within 100 miles." : ""} <span style="color:var(--mute)">Satellite estimate from ${Math.max(0, Math.round((Date.now() - f.t) / 60e3))} min ago.</span>`;
 }
 function renderSea(){
   const el = $("hmSea"); seaLyr.clearLayers();
   if(!seaSpot()){ el.innerHTML = ""; return; }
-  const rain = seaRain(), foot = t => `<small style="display:block;color:var(--mute);font-size:12.5px;line-height:1.4;margin-top:10px">${t} Radar can't see well this far from shore, so ${rain ? "rain and storms here are a satellite estimate: they can be 5 to 10 miles off, and about half of small storms don't show" : "rain and wind without lightning won't show here"}. Offshore timers aren't graded.</small>`;
+  const rain = seaRain(), foot = t => `<small style="display:block;color:var(--mute);font-size:12.5px;line-height:1.4;margin-top:10px">${t} Radar can't see well this far from shore, so ${rain ? "rain and storms here are a satellite estimate: they can be 5 to 10 miles off, and more than half of small storms don't show" : "rain and wind without lightning won't show here"}. Offshore timers aren't graded.</small>`;
   const d = seaData;
   if(!d){ el.innerHTML = `<div class="hm-card"><h4>Lightning near you (satellite)</h4>Checking satellite lightning…${foot("")}</div>`; return; }
   const {near, eta, ageMin} = seaCalc(homeLoc[0], homeLoc[1], d), as = new Date(d.valid).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
