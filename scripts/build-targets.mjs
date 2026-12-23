@@ -52,7 +52,7 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "couplet-shadow.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json", "streams.json", "timer-study.json", "storms.json", "gulf.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "couplet-shadow.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json", "streams.json", "timer-study.json", "storms.json", "gulf.json", "gulf-next.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
 // What past storm days taught the app: applied to every ranking, couplet chance and timer this job makes.
 function useLearn() { try { const l = JSON.parse(readFileSync("data/learn.json", "utf8")); RankCore.setLearn(l); ScanCore.setLearn(l); } catch { } }
@@ -81,11 +81,11 @@ function storms() {
   try { return JSON.parse(readFileSync("data/storms.json", "utf8")); } catch { return null; }
 }
 
-// The offshore storm picture (data/gulf.json, scripts/sea.py), once a pass. It runs beside everything else, so a slow satellite archive never holds
+// The offshore storm picture and what comes next there (data/gulf.json, data/gulf-next.json, scripts/sea.py), once a pass. It runs beside everything else, so a slow satellite archive never holds
 // up the couplet scan or the timers; whatever is ready is saved with the pass.
 let seaRun = null;
 function sea() {
-  if (!seaRun) seaRun = new Promise(done => execFile("python3", ["scripts/sea.py"], { timeout: 90e3 }, (e, out, err) => { log("sea", String(e ? "skipped: " + (String(err || "").trim() || e.message).split("\n").pop() : out).trim().replace("[sea] ", "")); done(); })).finally(() => { seaRun = null; });
+  if (!seaRun) seaRun = new Promise(done => execFile("python3", ["scripts/sea.py"], { timeout: 90e3 }, (e, out, err) => { log("sea", String(e ? "skipped: " + (String(err || "").trim() || e.message).split("\n").pop() : out).trim().replace(/\[sea\] /g, "").replace(/\n/g, " | ")); done(); })).finally(() => { seaRun = null; });
   return seaRun;
 }
 

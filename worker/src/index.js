@@ -11,6 +11,7 @@
 // On the odd minutes, a separate check reads the live radar along the storm path through each spot (scan-core.js,
 // the same engine as the app's timers) for storm countdowns: "storm reaches you in ~10 min", "storm has passed /
 // all clear". It runs on its own so it can never slow down or break the warnings check.        [Beginner, on by default]
+// Spots past radar's reach in the Gulf (platforms, rigs, boats) get theirs from satellite lightning instead (seaAlerts).
 // Each alert goes out once per phone, and each warning once (its updates only when the danger goes up). Nearby-tornado alerts
 // are thinned so one storm doesn't set off a string of them (see calmNearby). Phones that uninstall or block notifications are
 // dropped automatically.
@@ -20,6 +21,7 @@
 import { generateVapid, sendPush } from "./webpush.js";
 import ScanCore from "../../scan-core.js";
 import L3Core from "../../l3-core.js";
+import SeaNext from "../../sea-next.js";
 
 const SITE = "https://koreyamos-tech.github.io/Stormmap/";
 const FB_KEY_HASH = "e135817c6109aae8f14bc24218ad9cac8c07d049f62d42a9454dc93dd85abeb3";
@@ -296,6 +298,32 @@ export function timerAlerts(res, sub, cells, sent, now = Date.now(), warnings = 
   }
   return out;
 }
+// Offshore, where no radar reaches. r = SeaNext.look(...) for the spot, null when the satellite data is missing or old.
+//   sea:l  lightning is likely within 10 miles soon          sea:a  it's here (once per storm)
+//   sea:c  all clear: 30 minutes seen without any            sea:x  the data stopped while a storm was here: no all clear can be called
+// "sea:s" remembers the last flash seen near the spot, so a new storm (30+ quiet minutes later) always gets its own alert, whatever happened to
+// the alerts before it. Only delivered alerts count as told: a failed or held-back one is made again on the next check.
+const seaSaid = (sent, id, k) => Object.entries(sent).filter(([q, v]) => q.startsWith(k) && q.endsWith(":" + id) && v.ok && !v.skip).map(([, v]) => v).sort((a, b) => b.at - a.at)[0] || null;
+export function seaAlerts(r, sub, sent, now = Date.now()) {
+  if ((sub.prefs || {}).timers === false) return [];
+  const M = 60e3, tz = sub.tz, slot = Math.round(now / 900e3), F = 5 * M, said = k => seaSaid(sent, sub.id, k), told = said("sea:a:"), clear = said("sea:c:"), seen = sent["sea:s:" + sub.id]?.last || 0;
+  const open = told && now - told.at < 12 * H && !(clear && clear.at > told.at) ? told : null; // told about a storm, all clear not given yet
+  const m = (k, title, body, ttl = 900) => [{ key: `sea:${k}:${slot}`, urgent: false, nocap: true, ttl, title, body }];
+  if (!r) { const x = said("sea:x:"); return open && now - Math.max(seen, open.at) < 3 * H && !(x && x.at > open.at) ? m("x", "Offshore storm data has stopped", `The last lightning check near you was a while ago, so the app can't call the all clear. Go by the weather watch where you are until it's back.`, 1800) : []; }
+  if (r.here) { if (open && r.last - Math.max(seen, open.at) < SeaNext.CLEAR * M) return []; // the same storm, still going
+    return m("a", "Lightning within 10 miles of you", `${r.end.open ? "It could go on for more than an hour." : `Most likely moving off between ${clock(Math.floor(r.end.from / F) * F, tz)} and ${clock(Math.ceil(r.end.to / F) * F, tz)}.`} Head inside, and wait for 30 minutes without lightning.`); }
+  if (open && !r.clearAt) return m("c", "All clear: 30 minutes without lightning", `${r.last || seen ? `The last lightning within 10 miles was around ${clock(r.last || seen, tz)}. ` : ""}About ${SeaNext.tenths(Math.max(0.2, r.p60))} times, more comes within the hour.`, 1800);
+  const likely = said("sea:l:");
+  if (!open && !r.clearAt && r.p30 >= 0.5 && !(likely && now - likely.at < 60 * M)) return m("l", "Storm likely reaching you soon", `About a ${SeaNext.tenths(r.p30)} chance of lightning within 10 miles in the next 30 minutes${r.start.from - now > 4 * M ? `, as early as ${clock(Math.floor(r.start.from / F) * F, tz)}` : ""}. Start wrapping up outside.`);
+  return [];
+}
+// Remember the newest flash near the spot (after the alerts are decided). Saved only when it has moved on by 5 minutes or more.
+export function seaSeen(r, sub, sent, now = Date.now()) { const k = "sea:s:" + sub.id, was = sent[k]?.last || 0; if (!r || !r.last || r.last - was < 5 * 60e3) return false; sent[k] = { at: now, ok: true, last: r.last }; return true; }
+// The satellite's storm chances (data/gulf-next.json), only when someone has a spot out there. An old file still says which spots are offshore.
+async function seaFile(run, list, now) {
+  if (!list.some(s => s.spot[0] >= 18 && s.spot[0] <= 31.5 && s.spot[1] >= -98.5 && s.spot[1] <= -79)) return null;
+  try { const g = SeaNext.decode(await run.json(DATA + "gulf-next.json?t=" + Math.floor(now / 60e3), {})); if (now - g.t > SeaNext.OLD) run.fail("offshore chances", `${Math.round((now - g.t) / 60e3)} min old`); return g; } catch (e) { run.fail("offshore chances", e); return null; }
+}
 let LUT = null;
 const fetchBytes = async (url, range) => { const r = await fetch(url, { headers: { "User-Agent": UA["User-Agent"], ...(range ? { Range: range } : {}) }, cf: { cacheTtl: 60 }, signal: AbortSignal.timeout(10000) });
   if (!r.ok && r.status !== 206) throw new Error(`radar ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
@@ -362,12 +390,12 @@ export async function sendAll(run, queue, sent, vapid, now, send = sendPush) {
     if (rec && !heldForQuiet && !canSend(rec, m, now)) continue;
     // Alert fatigue guard: non-urgent alerts are dropped during the phone's quiet hours and capped at 3 per check type per 12 hours.
     // Tornado, severe thunderstorm and flash flood warnings, tornado reports, dangerous-storm countdowns and tornado watches always go out.
-    if (!m.urgent && m.title !== "Tornado Watch") {
-      const why = inQuiet(s, now) ? "quiet" : Object.entries(sent).filter(([kk, v]) => v.nu && kk.endsWith(":" + s.id) && now - v.at < 12 * H).length + (nuRun.get(s.id) || 0) >= 3 ? "cap" : null;
+    if (!m.urgent && m.title !== "Tornado Watch") { // (offshore lightning alerts keep quiet hours but have no cap: a platform can get several storms a day)
+      const why = inQuiet(s, now) ? "quiet" : m.nocap ? null : Object.entries(sent).filter(([kk, v]) => v.nu && kk.endsWith(":" + s.id) && now - v.at < 12 * H).length + (nuRun.get(s.id) || 0) >= 3 ? "cap" : null;
       if (why) { sent[k] = { at: now, ok: true, skip: why }; changed = true; continue; }
     }
     if (run.n >= SUBREQ_LIMIT || (!m.urgent && run.pushes >= PUSH_BUDGET)) { deferred++; continue; }
-    run.n++; run.pushes++; planned.add(k); if (!m.urgent) nuRun.set(s.id, (nuRun.get(s.id) || 0) + 1);
+    run.n++; run.pushes++; planned.add(k); if (!m.urgent && !m.nocap) nuRun.set(s.id, (nuRun.get(s.id) || 0) + 1);
     jobs.push([s, m, k, rec]);
   }
   // 2) send, a few at a time, urgent first
@@ -375,7 +403,7 @@ export async function sendAll(run, queue, sent, vapid, now, send = sendPush) {
   // 3) record what happened
   jobs.forEach(([s, m, k, rec], j) => { const st = res[j]; changed = true;
     if (st === 404 || st === 410) { gone.add(s.id); return; }
-    if (okStatus(st)) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}), ...(m.near ? { d: Math.round(m.d * 10) / 10, ...(m.confirmed ? { cf: 1 } : {}) } : {}) }; }
+    if (okStatus(st)) { pushed++; sent[k] = { at: now, ok: true, ...(m.urgent || m.nocap ? {} : { nu: 1 }), ...(m.arrive ? { arrive: m.arrive, rank: m.rank } : {}), ...(m.pos ? { pos: m.pos } : {}), ...(m.near ? { d: Math.round(m.d * 10) / 10, ...(m.confirmed ? { cf: 1 } : {}) } : {}) }; }
     else { failed++; sent[k] = { at: rec?.at || now, tries: (rec?.tries || 0) + 1, st }; } });
   if (failed) run.fail("push", `${failed} of ${jobs.length} not accepted`);
   if (deferred) run.fail("push", `${deferred} held for the next run`);
@@ -527,7 +555,15 @@ export function pickSpots(list, distOf, now, max = SCAN_MAX, first = SCAN_NEAR) 
 }
 async function timerCheck(env) {
   const run = io(), subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now();
-  const list = Object.values(subs).filter(s => (s.prefs || {}).timers !== false); if (!list.length) return { timers: 0 };
+  const all = Object.values(subs).filter(s => (s.prefs || {}).timers !== false); if (!all.length) return { timers: 0 };
+  // Offshore spots first: they need one small file and no radar. Past radar's reach (2) that's all they get. On open water radar still partly sees (1) they
+  // also get radar's arrival alerts, but never its all clear, which can't see the lightning.
+  const gulf = await seaFile(run, all, now), where = s => gulf ? SeaNext.covers(gulf, s.spot[0], s.spot[1]) : 0, out = all.filter(s => where(s) > 0), list = all.filter(s => where(s) !== 2); let seaPushed = 0, seaSent = null;
+  if (out.length) { const sent = seaSent = (await env.ALERTS.get(SENT.timer, "json")) || {}, q = []; let noted = false;
+    for (const s of out) { const r = SeaNext.look(gulf, s.spot[0], s.spot[1], now); for (const m of seaAlerts(r, s, sent, now)) q.push([s, m]); noted = seaSeen(r, s, sent, now) || noted; }
+    const x = q.length ? await sendAll(run, q, sent, await vapidKeys(env), now) : { pushed: 0, changed: false, gone: [] }; seaPushed = x.pushed;
+    if (x.changed || noted) await saveSent(env, "timer", sent, now); await dropSubs(env, x.gone); }
+  if (!list.length) { await beat(env, "timer", now); return { timers: 0, offshore: out.length, pushed: seaPushed }; }
   // Normal: IEM's storm cells and radar mosaic. If either is down or behind, each spot is checked from NOAA's own radar files instead.
   let cells = null, at = null, dbzAt = null, backup = false;
   try { cells = await loadCells(run); } catch { backup = true; }
@@ -539,7 +575,7 @@ async function timerCheck(env) {
   const near = todo.length; todo = pickSpots(todo, s => dist.get(s) ?? null, now);
   if (!backup) { at = await radarTime(run, now); if (at) try { dbzAt = await radarReader(run, now); } catch { dbzAt = null; } if (!at || !dbzAt) backup = true; }
   await useLearn(run, now).catch(() => {});
-  const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env);
+  const sent = seaSent || (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env); // the same record the offshore part just used: a fresh read could be a minute old and lose what it wrote
   const queue = []; let noted = false, onBackup = 0;
   const iem = { cells, at, dbzAt }, normal = !backup; let scanned = 0;
   // Alerts go out after every batch, not at the end, so the spots nearest a storm (checked first) never wait for the rest.
@@ -567,7 +603,7 @@ async function timerCheck(env) {
     // warnings at the spot are only needed when a storm has just passed (to never say "all clear" under a warning)
     let warnings = [];
     if (res.passed && now - res.passed.at <= 10 * 60e3) warnings = (await alertsFor(run, [s])).get(s.id);
-    for (const m of timerAlerts(res, s, cells, sent, now, warnings)) queue.push([s, m]);
+    for (const m of timerAlerts(res, s, cells, sent, now, warnings)) if (where(s) !== 1 || m.key.startsWith("tm:a:")) queue.push([s, m]);
   }
   await flush();
   await dropSubs(env, r.gone);

@@ -55,3 +55,53 @@ def picture(m, T, P, W, V, fl):
     go = maybe(T, fl); X = feats(T, P, W, V, fl)[go]; out = np.zeros(T.shape)
     if len(X): out[go] = level([predict(m, k, X) for k in range(3)], m["cut"])
     return tidy(out, fl)
+
+# ---- What comes next at a spot offshore (data/gulf-next.json). Everything below is shared with the training too (study/sea/next.py). ----
+# Storm motion from the picture itself: around points 1.5 degrees apart, how the picture 20 and 40 minutes ago has to slide to match the newest one.
+KM = 111.2 * D; NLA, NLO = np.arange(18, 31.6, 1.5), np.arange(-98.5, -78.9, 1.5); R10 = 16.1  # R10: 10 miles, in km
+
+def disk(r): n = int(np.ceil(r / KM)); y, x = np.mgrid[-n:n + 1, -n - 1:n + 2]; return np.hypot(y, x * 0.88) * KM <= r
+
+def track(frames, half=37, vmax=130.0, need=25):
+    """frames: [(minutes, picture)], newest last. East and north speed (km/h) at each node, steadied by its neighbors; 0 where there's nothing to track."""
+    from scipy.signal import fftconvolve
+    prep = lambda z: N.gaussian_filter(np.minimum(z, 13).astype(np.float32), 1.5); t1, now = frames[-1][0], prep(frames[-1][1]); past = []
+    for back in (20, 40):
+        c = [f for f in frames[:-1] if abs(t1 - f[0] - back) <= 7]
+        if c: f = min(c, key=lambda f: abs(t1 - f[0] - back)); past.append(((t1 - f[0]) / 60, prep(f[1])))
+    U = np.zeros((len(NLA), len(NLO))); V, Q = U.copy(), U.copy(); sp = np.arange(-vmax, vmax + 1, 5.0); uu, vv = np.meshgrid(sp, sp)
+    for a, y0 in enumerate(NLA if past else []):
+        kx = np.cos(np.radians(y0)); ni = int(half / kx); j = int(round((y0 - LA0) / D)); j0, j1 = max(0, j - half), min(NY, j + half + 1)
+        for b, x0 in enumerate(NLO):
+            i = int(round((x0 - LO0) / D)); i0, i1 = max(0, i - ni), min(NX, i + ni + 1); A = now[j0:j1, i0:i1]
+            if (A >= 4).sum() < need: continue
+            a0, tot = A - A.mean(), 0
+            for h, P in past:
+                m = int(np.ceil(vmax * h / KM)); mx = int(np.ceil(m / kx)); B = np.pad(P, ((m, m), (mx, mx)))[j0:j1 + 2 * m, i0:i1 + 2 * mx]; one = np.ones_like(A)
+                c, s, s2 = (fftconvolve(p, q, mode="valid") for p, q in ((B, a0[::-1, ::-1]), (B, one), (B * B, one))); r = c / np.sqrt(np.maximum(s2 - s * s / A.size, 1e-3) * max((a0 ** 2).sum(), 1e-3))
+                tot = tot + N.map_coordinates(r, [m - vv * h / KM, mx - uu * h / (KM * kx)], order=1, mode="constant", cval=-1) / len(past)
+            k = np.unravel_index(np.argmax(tot), tot.shape); U[a, b], V[a, b], Q[a, b] = uu[k], vv[k], max(0, tot[k])
+    ok = Q > 0.35; a, b = np.meshgrid(np.arange(U.shape[0]), np.arange(U.shape[1]), indexing="ij"); out = np.zeros(U.shape + (2,))
+    for p in range(U.shape[0]):
+        for q in range(U.shape[1]):
+            g = np.exp(-((a - p) ** 2 + (b - q) ** 2) / 2.0) * ok * Q ** 2; s = g.sum()
+            if s > 0.02: out[p, q] = (g * U).sum() / s, (g * V).sum() / s
+    return out
+
+def motion(M, a, o): c = [(a - 18) / 1.5, (o + 98.5) / 1.5]; return np.stack([N.map_coordinates(M[..., k], c, order=1, mode="nearest") for k in (0, 1)])
+
+def groups(fl, n=3):  # lightning without stray single flashes: only flashes in touching boxes, 3 or more together
+    l, _ = N.label(N.binary_dilation(fl > 0, np.ones((3, 3))), np.ones((3, 3))); c = np.bincount(l.ravel(), fl.ravel()); c[0] = 0; return np.where(c[l] >= n, fl, 0)
+
+LEADS = (0, 10, 20, 30, 45, 60, 80)
+def next_feats(z, z2, f1, f0, M, j, i, late=5):
+    """What the chances are worked out from, at boxes (j, i). z, z2: the picture and the one 20 minutes before it. f1, f0: flashes per box in the last
+    10 minutes and the 10 before. M: track(). late: minutes from the picture to the newest lightning. Looks upstream: what sits where the wind comes from."""
+    box = lambda x, r: N.uniform_filter(x.astype(np.float32), 2 * int(round(r / KM)) + 1, mode="constant"); far = lambda m: np.minimum(N.distance_transform_edt(~m) * KM, 250) if m.any() else np.full(m.shape, 250.0)
+    a, o = LA0 + D * j, LO0 + D * i; mv = motion(M, a, o); K = 111.2 * np.cos(np.radians(a)); gg = groups(f1); F = []
+    def up(A, m, cv): return N.map_coordinates(A.astype(np.float32), [(a - mv[1] * m / 60 / 111.2 - LA0) / D, (o - mv[0] * m / 60 / K - LO0) / D], order=0, mode="constant", cval=cv)
+    dist = [(far(gg > 0), 0)] + [(far(z >= v), late) for v in (13, 10, 5)]; dens = [(box(np.log1p(gg), 12), 0), (box(z >= 10, 16), late), (box(z >= 5, 30), late)]
+    for m in LEADS: F += [up(A, m + l, 250) for A, l in dist]
+    for m in (0, 20, 40): F += [up(A, m + l, 0) for A, l in dens]
+    F += [box(np.log1p(f1), 40)[j, i], box(np.log1p(f0), 40)[j, i], box(z >= 10, 40)[j, i], box(z2 >= 10, 40)[j, i], box(z >= 13, 40)[j, i], box(z >= 5, 60)[j, i], z[j, i].astype(np.float32), np.hypot(*mv), mv[0], mv[1]]
+    return np.stack(F, -1).astype(np.float32)
