@@ -59,6 +59,13 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   `learn.json timer.arrive`. Until Dec 19, 2026 that correction never filled (it was fit on method-1 timers only, which the
   grader doesn't make), so storms came at about 0.6 of the alert's time. It is now fit on every graded timer against
   `trackArrive` (saved since Dec 19; worked back from the measured speed for older ones).
+- **"High" confidence** (a single time, no early edge) also needs 3+ storm days on held-back timers and at most 5% of storms
+  beating the countdown by 2+ min (`conf2.highOk`). On Dec 22, 2026 it switched on from that one day's timers and 21 of 99 high
+  calls were beaten, against 0 of 286 shown as windows.
+- **Learning forgets on busy days:** timer learning reads `timers.json done` (newest 400). Dec 22 alone filled it, so arrival
+  factors, windows and confidence were all fit on one day. A compact multi-day history for learning is an open follow-up.
+- `report.json` covers the newest *verified* storm day (6 AM to 6 AM Central, first report 7 AM), so overnight it is a day
+  behind. `next` holds report counts since then (`scorecard.mjs sinceReport`) and shows at the top of "Latest storm report".
 - Windows: early edge from the earliest 10% of past arrivals (15% before Dec 19). Don't start a window at "now" for far-off
   calls: the countdown runs to the window's early edge, so Basic would say "Head inside now" for a storm hours away (caught in
   the Dec 19 bug check). Calls 30+ min out do come early more often; fixing that needs a countdown/wording mock-up first. No-shows that slid past within 5 mi get a shadow check against the radar's own scans (`l3Check`, `summary.noshowL3`).

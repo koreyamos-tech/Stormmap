@@ -649,6 +649,7 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #yday .yh{display:flex;gap:10px;align-items:center;margin-bottom:8px}#yday .yg{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font:700 26px/1 "Barlow Condensed",sans-serif}
 #yday .yr{padding:9px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}#yday .yr:first-of-type{border-top:0}
 #yday .yr b{font-size:14.5px}#yday .yr small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+#yday .ynx{margin:0 0 14px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:#ffffff0a;font-size:14.5px;line-height:1.4}#yday .ynx.tor{border-color:#ff5a5a88;background:#ff3b3b1a}#yday .ynx small{display:block;color:var(--mute);font-size:12.5px;margin-top:4px}
 #yday .oc{display:inline-block;margin-top:5px;padding:2px 9px;border-radius:999px;font-weight:700;font-size:12px}#yday .oc.hit{background:#5fd3c926;color:#5fd3c9}#yday .oc.miss{background:#ff8a1f26;color:#ffb36b}#yday .oc.na{background:#ffffff12;color:var(--mute)}
 #yday .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}#yday button,#yday a.b{display:inline-flex;align-items:center;min-height:38px;padding:4px 12px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:13px;text-decoration:none}
 #yday .ph{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0f1729}#yday .ph img{display:block;width:100%;height:auto}
@@ -908,7 +909,7 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
     <details class="sec fold pro-only"><summary><h2>Mesoscale discussions</h2><span class="sum" id="sum-mds"></span></summary><div id="mds" class="empty">Loading…</div></details>
     <div id="trPro"></div>
     <div class="grp pro-only tr-sec" id="trGrp">Track record: every grade</div>
-    <details class="sec fold pro-only tr-sec"><summary><h2>Yesterday's storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
+    <details class="sec fold pro-only tr-sec"><summary><h2>Latest storm report</h2><span class="sum" id="sum-yday"></span></summary><div id="yday" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>What the app has learned</h2><span class="sum" id="sum-learn"></span></summary><div id="learnEvolve"></div><div id="learn" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>Daily report card</h2><span class="sum" id="sum-daily"></span></summary><div id="daily" class="empty">Loading…</div></details>
     <details class="sec fold pro-only tr-sec"><summary><h2>Target track record</h2><span class="sum" id="sum-score"></span></summary><div id="score" class="empty">Loading…</div></details>
@@ -3127,7 +3128,13 @@ async function loadYday(){
       <span class="oc ${torWhy(t)[0] === "ahead" ? "hit" : "na"}">${esc(torWhy(t)[1])}</span>${torWhy(t)[2] ? `<small class="rm">${esc(torWhy(t)[2])}</small>` : ""}
       <div class="row"><button type="button" data-snap="t${i}">Radar at the time</button>${phBtn("t" + i)}${photos("tornado", (t.city || "") + " " + (t.st || ""))}</div><div class="snapw"></div><div class="phw"></div></div>`; }).join("");
   const gs = r.card?.chase ? [["Chase", r.card.chase.grade, r.card.chase.score], ["Safety", r.card.safety?.grade || "–", r.card.safety?.score]] : [["Grade", g, r.card?.score]];
-  el.className = ""; el.innerHTML = `<div class="yh">${gs.map(([k, g2]) => `<span class="yg" title="${k} grade" style="background:${GC[g2] || GC["–"]}22;color:${GC[g2] || GC["–"]}">${esc(g2)}<i>${k}</i></span>`).join("")}<div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${gs.filter(x => x[2] != null).map(([k, , sc2]) => ` · ${k} ${sc2}/100`).join("")}${r.final ? "" : " · late reports still being added"}</div></div></div>
+  // A storm day's report starts at 7 AM Central the morning after, so until then this one is a day behind. Say so, and show what has
+  // been reported since (scripts/scorecard.mjs sinceReport), so "0 tornadoes" is never read as being about last night.
+  const N = r.next, nDay = N ? new Date(N.date + "T18:00:00Z").toLocaleDateString([], {weekday: "long", month: "short", day: "numeric"}) : "", num = (n, w) => `${n || "no"} ${w} report${n === 1 ? "" : "s"}`;
+  const since = N ? `<div class="ynx${N.tornado ? " tor" : ""}"><b>${esc(nDay)}${N.ended ? "" : ", so far"}: ${num(N.tornado, "tornado")}, ${num(N.severe, "other severe")}</b>
+    ${N.tor?.length ? `<small>${N.tornado > N.tor.length ? "Newest: " : ""}${N.tor.map(t => `${esc(lsrCity({city: t.city, state: t.st}))} (${esc(hm(t.t))})`).join(" · ")}. One tornado can have several reports.</small>` : ""}
+    <small>As of ${esc(new Date(N.asOf).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"}))}. That day isn't graded yet. The report below is for ${esc(dayTxt)}.</small></div>` : "";
+  el.className = ""; el.innerHTML = `${since}<div class="yh">${gs.map(([k, g2]) => `<span class="yg" title="${k} grade" style="background:${GC[g2] || GC["–"]}22;color:${GC[g2] || GC["–"]}">${esc(g2)}<i>${k}</i></span>`).join("")}<div><b style="font-size:16px">${esc(dayTxt)}</b><div class="status">6 AM to 6 AM Central${gs.filter(x => x[2] != null).map(([k, , sc2]) => ` · ${k} ${sc2}/100`).join("")}${r.final ? "" : " · late reports still being added"}</div></div></div>
     <p class="ys">${esc(r.summary)}</p>
     ${r.card?.parts?.length ? `<h4>Where the points went</h4><div>${r.card.parts.map(p => `<span class="ptc ${p.pts > 0 ? "up" : p.pts < 0 ? "dn" : ""}">${esc(p.name)} ${p.pts > 0 ? "+" : p.pts < 0 ? "−" : ""}${Math.abs(p.pts)}<i>/${p.max}</i></span>`).join("")}</div>${(r.card.lines || []).map(l => `<div class="yr" style="font-size:13px">${esc(l)}</div>`).join("")}` : ""}
     ${tgt ? `<h4>Morning targets vs. what happened</h4>${tgt}${r.baseline ? `<div class="yr status">For comparison, a random spot in the same risk area had a ${Math.round((r.baseline.tor50 ?? r.baseline.tor) * 100)}% chance of a tornado within ${r.baseline.tor50 != null ? 50 : 25} mi and a ${Math.round((r.baseline.sev50 ?? r.baseline.sev) * 100)}% chance of any severe report.</div>` : ""}` : ""}
@@ -3243,7 +3250,7 @@ function renderReceipts(){
   const rc = r => { const v = tVerdict(r); return `<div class="rcpt"><div class="q">We said ${esc(t(r.predArrive))}. <em class="${v.cls}">${r.actArrive ? `It arrived ${esc(t(r.actArrive))}.` : "It never arrived."}</em></div><small>${vChip(v, null, r.conf)}${r.actArrive ? esc(off(r)) : "the storm fell apart or turned away"} · graded at a point near ${esc(r.place)} · ${esc(new Date(r.made).toLocaleDateString([], {month: "short", day: "numeric"}))}<br>Predicted at ${esc(t(r.made))}, ${Math.round((r.predArrive - r.made) / 60e3)} min ahead${r.conf ? `, ${esc(r.conf)} confidence` : ""}.</small></div>`; };
   // Headline: of the storms that came, how many were on time; and, just as plainly, how many never came.
   const H = timerHead(tj), pct = (a, n) => n ? Math.round(a / n * 100) + "%" : "–";
-  $("hmDoneStat").innerHTML = `${H.n ? `${H.came ? `<div class="racc"><b>${pct(H.on, H.came)}</b><span>of storms that came were on time<br>(in the window shown; ${H.on} of ${H.came}, last 30 days)</span></div>` : ""}
+  $("hmDoneStat").innerHTML = `${H.n ? `${H.came ? `<div class="racc"><b>${pct(H.on, H.came)}</b><span>of storms that came were on time<br>(in the window shown; ${H.on} of ${H.came}, newest ${H.n} timers)</span></div>` : ""}
     <div class="racc racc2"><b>${pct(H.never, H.n)}</b><span>never reached the spot<br>(slid past or fell apart; ${H.never} of ${H.n})</span></div>
     <div class="vdrow">${vChip({k: "On time", cls: "good"}, H.on)}${vChip({k: "Early or late", cls: "fair"}, H.off)}${vChip({k: "Never came", cls: "bad"}, H.never)}</div>` : ""}${bw}`;
   el.innerHTML = `<div class="hm-card"><h4>Receipts</h4>
@@ -3259,7 +3266,7 @@ function renderReceipts(){
       <li><b>The headline numbers</b> are two: of the storms that came, the share that arrived on time (inside the window the app showed, or within 10 minutes of a single time, using when the storm really arrived: the radar's own scans, or the radar picture less its usual few-minute delay); and the share of all graded timers where the storm never reached the spot. Both are shown so neither can hide the other.</li>
       <li><b>Confidence levels</b> are learned from these receipts: high means calls like it have landed within 10 minutes 85% of the time or better, medium 65 to 85%, low under 65%.</li>
       <li><b>Left out:</b> a result is thrown away if the radar was unreadable for 12+ minutes around the arrival, since the true time is unknown.</li>
-      <li><b>How many:</b> up to 6 new storms per check and 24 at a time, strongest first, anywhere in the lower 48. Scores cover the last 30 days.</li></ul></div></details>
+      <li><b>How many:</b> up to 6 new storms per check and 24 at a time, strongest first, anywhere in the lower 48. Scores cover the newest 400 graded timers, which on a busy storm day can all be from that one day.</li></ul></div></details>
     <button type="button" class="rshare">Share a receipt</button></div>`;
   el.querySelector(".rshare").addEventListener("click", () => shareReceipt(rows[0], A).catch(() => {}));
 }
