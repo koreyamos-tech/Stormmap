@@ -107,4 +107,30 @@ await t("couplet alerts: nearest first, from where the rotation is now, and ones
   const sent = {}; await W.sendAll(run(), first.map(m => [s, m]), sent, {}, now, async () => 201);
   assert.deepEqual(W.coupletAlerts(cp, [], s, now, sent).map(m => m.key), ["c:far"]);
 });
+// ---- offshore (satellite lightning) ----
+const M = 60e3, look = o => ({ here: false, ago: null, last: null, clearAt: null, p30: 0, p60: 0, p90: 0, start: { from: now + 12 * M, to: now + 40 * M }, end: null, s0: 0, strong: { p: 0 }, ...o });
+const hit = (at, ago) => look({ here: true, ago, last: at - ago * M, clearAt: at - ago * M + 30 * M, end: { open: false, from: at + 10 * M, to: at + 40 * M } });
+await t("offshore: one alert per storm, then one all clear", async () => {
+  const s = sub("sea"), sent = {}, titles = [];
+  const step = async (min, r) => { const at = now + min * M, q = W.seaAlerts(r(at), s, sent, at).map(m => [s, m]); titles.push(...q.map(x => x[1].title.slice(0, 9))); await W.sendAll(run(), q, sent, {}, at, async () => 201); };
+  await step(0, () => look({ p30: 0.3 })); assert.equal(titles.length, 0);
+  await step(2, () => look({ p30: 0.6 })); assert.deepEqual(titles, ["Storm lik"]);
+  for (let m = 4; m < 160; m += 4) await step(m, at => hit(at, 3)); assert.equal(titles.length, 1); // the storm sits there for hours: no repeats
+  await step(170, at => look({ ago: 14, last: at - 14 * M, clearAt: at + 16 * M, p30: 0.6 })); assert.equal(titles.length, 1);
+  await step(190, at => look({ ago: 33, last: at - 33 * M })); assert.deepEqual(titles, ["Storm lik", "All clear"]);
+  await step(194, at => look({ ago: 37, last: at - 37 * M })); assert.equal(titles.length, 2);
+  await step(230, at => hit(at, 2)); assert.deepEqual(titles.slice(2), ["Lightning"]); // a new storm
+});
+await t("offshore: a storm that never came gets no all clear, and the setting turns it all off", async () => {
+  const s = sub("sea2"), sent = {}; await W.sendAll(run(), W.seaAlerts(look({ p30: 0.7 }), s, sent, now).map(m => [s, m]), sent, {}, now, async () => 201);
+  assert.equal(W.seaAlerts(look({}), s, sent, now + 60 * M).length, 0);
+  assert.equal(W.seaAlerts(hit(now, 1), sub("x", { timers: false }), {}, now).length, 0); assert.equal(W.seaAlerts(null, s, {}, now).length, 0);
+});
+await t("offshore: quiet hours hold it back, and it goes out after they end if lightning is still there; no 3-a-day cap", async () => {
+  const s = sub("sea3", { quiet: [13, 15] }), sent = {}; let n = 0; const go = async at => { const q = W.seaAlerts(hit(at, 1), s, sent, at).map(m => [s, m]); n += (await W.sendAll(run(), q, sent, {}, at, async () => 201)).pushed; };
+  await go(now); assert.equal(n, 0); await go(now + 65 * M); assert.equal(n, 1); await go(now + 69 * M); assert.equal(n, 1);
+  const r = sub("sea4"), se = {}; let k = 0; for (let i = 0; i < 5; i++) { const at = now + i * 120 * M; for (const x of [hit(at, 1), look({ ago: 32, last: at + 8 * M })]) { const a2 = x.here ? at : at + 40 * M; k += (await W.sendAll(run(), W.seaAlerts(x, r, se, a2).map(m => [r, m]), se, {}, a2, async () => 201)).pushed; } }
+  assert.equal(k, 10);
+});
+
 console.log(`\n${pass} checks passed`);
