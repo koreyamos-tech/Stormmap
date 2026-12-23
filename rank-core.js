@@ -97,10 +97,11 @@
     const x = [1, CAT_SCORE[p.dn] || 0, Math.log1p(p.tp || 0), p.env || 0, Math.log1p(Math.max(0, uh))], dot = w => w.reduce((s, v, i) => s + v * x[i], 0), t = dot(PAST.tor);
     return { score: lerp(PAST.map.map(m => m[0]), PAST.map.map(m => m[1]), PAST.wt * t + (1 - PAST.wt) * dot(PAST.sev)), torP: 1 / (1 + Math.exp(-t)) };
   }
-  // Simulated rotation (m2/s2) at a spot from data/storms.json (scripts/storms.py), or null outside it. stormsOK: recent enough to use.
-  const stormsOK = (S, now) => !!(S && S.uh && S.run && now - Date.parse(S.run) < 7 * 3600e3 && now - Date.parse(S.run) > -3600e3);
+  // Simulated rotation (m2/s2) at a spot from data/storms.json (scripts/storms.py), or null outside it. stormsOK: complete, and recent enough to use.
+  const grid = S => { if (!S._b) { let b = null; try { b = Uint8Array.from(atob(S.uh), c => c.charCodeAt(0)); } catch { } if (!b || !(b.length > 0) || b.length !== S.ny * S.nx || !(S.d > 0) || !isFinite(S.la0) || !isFinite(S.lo0)) b = []; Object.defineProperty(S, "_b", { value: b, enumerable: false }); } return S._b; };
+  const stormsOK = (S, now) => !!(S && S.uh && now - Date.parse(S.made) < 7 * 3600e3 && now - Date.parse(S.made) > -3600e3 && now - Date.parse(S.run) < 15 * 3600e3 && grid(S).length);
   function stormAt(S, lat, lon) {
-    const b = S._b || (Object.defineProperty(S, "_b", { value: Uint8Array.from(atob(S.uh), c => c.charCodeAt(0)), enumerable: false }), S._b), y = Math.round((lat - S.la0) / S.d), x = Math.round((lon - S.lo0) / S.d);
+    const b = grid(S), y = Math.round((lat - S.la0) / S.d), x = Math.round((lon - S.lo0) / S.d);
     return y < 0 || x < 0 || y >= S.ny || x >= S.nx ? null : Math.exp(b[y * S.nx + x] / 40) - 1;
   }
 

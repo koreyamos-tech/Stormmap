@@ -49,6 +49,7 @@ function snapshot(l) {
     timers: Math.max(l.timer?.arrive?.n ?? 0, l.timer?.arrive2?.n ?? 0),
     on: { rank: !!l.rank?.active, tor: !!l.tor?.active, couplet: !!l.couplet?.active,
       timer: !!(l.timer?.arrive?.active || l.timer?.arrive2?.active || l.timer?.pass?.active), timing: !!l.timing?.active, crowd: !!l.crowd?.active },
+    f: { rank: l.rank?.f || 1, tor: l.tor?.f || 1 }, // which formula a correction belongs to: starting over with a new one isn't "stopped beating"
   };
 }
 const NAMES = { rank: "target rankings", tor: "tornado odds", couplet: "rotation chances", timer: "storm timers", timing: "target timing", crowd: "the chaser-crowd hint" };
@@ -70,7 +71,7 @@ export function updateEvolve({ now = Date.now() } = {}) {
     if (d("couplets") > 0) learned.push(`${d("couplets")} rotation find${d("couplets") === 1 ? "" : "s"}`);
     if (d("torPicks") > 0) learned.push(`${d("torPicks")} target pick${d("torPicks") === 1 ? "" : "s"}`);
     if (learned.length) lines.push(`Checked ${learned.join(", ")} against what really happened, and folded the results into its corrections.`);
-    for (const k of Object.keys(NAMES)) {
+    for (const k of Object.keys(NAMES)) { if ((snap.f[k] || 1) !== (prev.f?.[k] || 1)) continue;
       if (snap.on[k] && !prev.on?.[k]) lines.push(`A new correction for ${NAMES[k]} passed its test on held-back storms and is now on.`);
       if (!snap.on[k] && prev.on?.[k]) lines.push(`A correction for ${NAMES[k]} stopped beating the original on held-back storms, so it was switched off.`);
     }

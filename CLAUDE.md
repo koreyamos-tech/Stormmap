@@ -54,7 +54,7 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - The environment score uses CAPE, CIN, dewpoint and 10 m to 850/500 mb shear. Low-level spin (helicity), cloud base, lapse rates and
   column moisture are saved each morning since Dec 23 (`profileExtras`, `learn-grid.json x`) and compared in `fitExtras`. In the past-years study they added little.
 - **The pick formula (Dec 23, 2026):** today's targets use `PAST` / `pastScore` in `rank-core.js`: SPC risk level, SPC tornado odds, the environment score and
-  the HRRR's simulated low-level rotation (0-3 km updraft helicity, strongest within ~25 mi over the next 17 forecast hours). Fitted on 1,538 risk days
+  the HRRR's simulated low-level rotation (0-3 km updraft helicity, strongest within ~25 mi over the next 17 hours of the storm day; overnight, 13Z to 05Z from a long run). Fitted on 1,538 risk days
   since 2021 (branch `past-years-study`, `study/README.md`). On held-out years the #1 pick had a tornado within 25 mi on 8.8% of days (old 6.2%) and severe
   weather on 38.9% (old 33.7%). Its tornado odds matched what happened; the old formula's were about half, so they are raised 1.6x where it is still used.
 - `scripts/storms.py` (Python, eccodes) writes `data/storms.json` from NOAA's HRRR archive when a new run is out; the page reads it for "Fresh rescan". If it

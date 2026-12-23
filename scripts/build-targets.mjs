@@ -74,10 +74,10 @@ function publish(msg) {
 }
 
 // The HRRR's simulated storms for the pick formula (data/storms.json), whenever a newer run is out. Needs Python; without it (or if NOAA's archive
-// doesn't answer) the last file is used while it's under 7 hours old, then rankings go back to the old formula.
+// doesn't answer) the last file is used for up to 7 hours, then rankings go back to the old formula.
 let stormsTry = 0;
 function storms() {
-  if (Date.now() - stormsTry > 9 * 60e3) { stormsTry = Date.now(); try { log("storms", execFileSync("python3", ["scripts/storms.py"], { stdio: "pipe", timeout: 150e3 }).toString().trim().replace("[storms] ", "")); } catch (e) { log("storms", `skipped: ${String(e.stderr || e.message).trim().split("\n").pop()}`); } }
+  if (Date.now() - stormsTry > 9 * 60e3) { stormsTry = Date.now(); try { log("storms", execFileSync("python3", ["scripts/storms.py"], { stdio: "pipe", timeout: 45e3 }).toString().trim().replace("[storms] ", "")); } catch (e) { log("storms", `skipped: ${(String(e.stderr || "").trim() || e.message).split("\n").pop()}`); } }
   try { return JSON.parse(readFileSync("data/storms.json", "utf8")); } catch { return null; }
 }
 
