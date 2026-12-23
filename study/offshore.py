@@ -55,13 +55,13 @@ if shard=='now':
     k=sorted(ls(G,f'ABI-L2-CMIPC/{now:%Y/%j/%H}/OR_ABI-L2-CMIPC-M6C13'))[-1]; r=S.head(G+k); print('newest cloud picture: scan',T(k),'posted',r.headers['Last-Modified'],'now',now)
     base=now-dt.timedelta(minutes=8); times=[base-dt.timedelta(minutes=10*i) for i in range(24)][::-1]
 else:
-    rnd=random.Random(100+int(shard)); a=dt.datetime(2025,5,1); span=(dt.datetime(2026,12,22)-a).total_seconds(); times=(a+dt.timedelta(seconds=rnd.random()*span) for _ in range(5000))
+    rnd=random.Random(900+int(shard)); a=dt.datetime(2025,5,1); span=(dt.datetime(2026,12,22)-a).total_seconds(); times=(a+dt.timedelta(seconds=rnd.random()*span) for _ in range(5000))
 t0=time.time()
 for t in times:
     if len(rows['t'])>=N or time.time()-t0>40*60: break
     try:
         ref=mosaic(t); wet=int(((ref>=35)&(la<30.5)).sum())
-        if shard!='now' and wet<400: continue
+        if shard!='now' and wet>=400 and len(rows['t'])%3: continue  # this round: mostly quiet and ordinary days
         fl,n=flashes(t); assert n>=20
         r=[t.isoformat(),q8(goes(near(t,13)),1.6,170),q8(goes(near(t-dt.timedelta(minutes=15),13)),1.6,170),q8(goes(near(t,9)),2.2,180),q8(goes(near(t,8)),2.5,180),np.clip(fl,0,255).astype(np.uint8),np.where(ref<=-900,0,np.where(ref<0,1,np.clip(ref*2+1,1,255))).astype(np.uint8)]
         for k,v in zip(rows,r): rows[k].append(v)

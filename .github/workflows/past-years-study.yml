@@ -16,18 +16,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [now, 0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests h5py
-      - run: python3 study/offshore.py ${{ matrix.shard }} 6 gulf-${{ matrix.shard }}.npz 40
+      - run: python3 study/offshore.py ${{ matrix.shard }} 6 gulf-q${{ matrix.shard }}.npz 45
       - uses: actions/upload-artifact@v4
         with:
-          name: gulf-${{ matrix.shard }}
-          path: gulf-${{ matrix.shard }}.npz
+          name: gulf-q${{ matrix.shard }}
+          path: gulf-q${{ matrix.shard }}.npz
           retention-days: 30
   gather:
     needs: pairs
