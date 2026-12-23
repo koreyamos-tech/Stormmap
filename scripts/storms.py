@@ -1,7 +1,7 @@
 """The HRRR's own simulated storms: how strongly they rotate low down (0-3 km updraft helicity), for the pick formula (rank-core.js pastScore).
 
-Reads the newest HRRR run from NOAA's public archive on AWS, takes the strongest value within about 25 miles over forecast hours 1 to 17 (every
-other hour, as in the past years study it was fitted on), and writes data/storms.json: a 0.2 degree grid, one byte per spot
+Reads the newest HRRR run from NOAA's public archive on AWS, takes the strongest value within about 25 miles over forecast hours 1 to 17 (the
+same code read all 1,538 days the formula was fitted on), and writes data/storms.json: a 0.2 degree grid, one byte per spot
 (value = exp(byte / 40) - 1, in m2/s2). Only downloads when a newer run is out. Usage: python3 scripts/storms.py [out] [now, ISO time]
 """
 import sys, json, base64, time, datetime as dt, concurrent.futures as cf
@@ -9,7 +9,7 @@ import numpy as np, requests, eccodes as ec
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "data/storms.json"
 now = dt.datetime.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-STEPS, WANT = list(range(1, 18, 2)), ("MXUPHL", "3000-0 m above ground")
+STEPS, WANT = list(range(1, 18)), ("MXUPHL", "3000-0 m above ground")
 LA0, LO0, D, NY, NX = 24.0, -125.0, 0.2, 131, 291
 S = requests.Session(); S.headers["User-Agent"] = "Stormline (github.com/koreyamos-tech/Stormmap)"
 def get(u, **k):
@@ -41,8 +41,8 @@ def field(f):
     if i is None: return None
     a = int(L[i][1]); b = next((int(l[1]) - 1 for l in L[i + 1:] if int(l[1]) > a), "")
     r = get(url(run, f), headers={"Range": f"bytes={a}-{b}"}); return None if r is None else r.content
-with cf.ThreadPoolExecutor(5) as ex: bufs = [b for b in ex.map(field, steps) if b]
-if len(bufs) < max(1, len(steps) - 1): raise SystemExit(f"[storms] only {len(bufs)} of {len(steps)} hours came back")
+with cf.ThreadPoolExecutor(6) as ex: bufs = [b for b in ex.map(field, steps) if b]
+if len(bufs) < max(1, len(steps) - 2): raise SystemExit(f"[storms] only {len(bufs)} of {len(steps)} hours came back")
 mx = None
 for b in bufs:
     h = ec.codes_new_from_message(b); v = ec.codes_get_values(h); v = np.where(np.abs(v) > 5000, 0, v)
