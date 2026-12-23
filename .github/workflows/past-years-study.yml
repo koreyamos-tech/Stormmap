@@ -10,16 +10,35 @@ permissions:
   contents: write
 
 jobs:
-  offshore:
+  pairs:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [now, 0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests h5py
-      - run: python3 study/offshore.py
+      - run: python3 study/offshore.py ${{ matrix.shard }} 6 gulf-${{ matrix.shard }}.npz 40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gulf-${{ matrix.shard }}
+          path: gulf-${{ matrix.shard }}.npz
+          retention-days: 30
+  gather:
+    needs: pairs
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gulf-*
+          path: o
+          merge-multiple: true
       - run: |
-          mkdir o && mv gulf.npz o/ && cd o && git init -q -b offshore-files && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
-          git add -A && git commit -qm "Gulf satellite and radar samples (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-files
+          cd o && ls -la && git init -q -b offshore-files && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          git add -A && git commit -qm "Gulf satellite and radar pairs (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-files
