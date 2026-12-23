@@ -139,6 +139,16 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   (30+ if CC is under 0.80), checked on Rolling Fork, MS (KDGX, Mar 25, 2023, 00:04-01:54Z): six scans in a row, no false ones. One tornado, so say "possible".
 - The rest of the app is covered while it's open, so a warning at the home or current spot shows on it too (`frWarns`).
 
+## Offshore storm picture (Dec 23, 2026)
+- Korey works on a deepwater Gulf platform. No land radar helps there: at 217 miles the lowest beam is 33,600 ft up. NOAA's own satellite rain product
+  was retired in Nov 2026, so the app makes its own: `scripts/sea.py` (each ~4 min pass, beside the rest of the job) reads GOES-19 cloud tops, two water
+  vapor bands and lightning, and `scripts/sea_core.py` + `sea-model.npz` turn them into `data/gulf.json` (0-15 per 0.04 degree box: 5+ rain, 10+ strong, 13+ intense).
+- Fitted on 510 scenes near the coast where radar sees too (branch `past-years-study`, `study/sea/`), tested on dates it hadn't seen, over water: within
+  10 miles it found 75% of rain and 70% of strong-storm area (lightning alone 37%), 85-89% of what it showed was right. Storms over 200 sq mi: 87-97% shown
+  as strong. Under 60 sq mi: about half don't show at all. The tap wording (`seaSay`) follows those numbers. Change `sea_core.py` and the model must be refitted.
+- The page shows it only past radar's reach (215-240 km from the nearest radar), hatched, on the main maps and the full-screen radar ("Satellite"), and never
+  calls it radar. Older than 40 minutes it disappears and says so.
+
 ## Testing
 - The cloud workspace usually can't reach weather APIs or CDNs. Test the page in headless Chromium (Playwright is
   preinstalled) with routes that mock `api.open-meteo.com` and `api.weather.gov`, and that serve Leaflet and topojson from
