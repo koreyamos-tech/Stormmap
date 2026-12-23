@@ -123,6 +123,14 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   change) and the NWS written forecast from `api.weather.gov`.
 - Wording: plain language, no jargon on Basic, honest about uncertainty, never overstate.
 
+## Full-screen radar (Advanced, Dec 23, 2026)
+- Opened by "Full-screen radar" on the Advanced map (`frOpen`, everything is `FR`/`fr*` in index.html). Rain N0B, Velocity N0G, Debris N0C, straight
+  from the radar's Level III files. Its map is made on open and removed on close (phone memory). Older scans download only when the loop is played or dragged.
+- `FrView` extends `L3View`: sharp while paused, a lighter kept picture per scan while playing, and it follows a pinch.
+- The debris view blanks CC where rain is under 15 dBZ. "Possible tornado debris" needs CC under 0.90, 30+ dBZ and rotation (`frSpin`) of 40+ kt
+  (30+ if CC is under 0.80), checked on Rolling Fork, MS (KDGX, Mar 25, 2023, 00:04-01:54Z): six scans in a row, no false ones. One tornado, so say "possible".
+- The rest of the app is covered while it's open, so a warning at the home or current spot shows on it too (`frWarns`).
+
 ## Testing
 - The cloud workspace usually can't reach weather APIs or CDNs. Test the page in headless Chromium (Playwright is
   preinstalled) with routes that mock `api.open-meteo.com` and `api.weather.gov`, and that serve Leaflet and topojson from

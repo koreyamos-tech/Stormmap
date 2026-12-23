@@ -122,7 +122,7 @@
   // Value at a point: azimuth (degrees from north) and ground range (km) from the radar. null = no data.
   function at(prod, azDeg, kmGround) {
     const rad = prod._byAz || (prod._byAz = (() => { const a = new Array(3600); for (const r of prod.radials) { const s = Math.round(r.az * 10), n = Math.max(1, Math.round(r.daz * 10)); for (let k = 0; k < n; k++) a[(s + k) % 3600] = r; } return a; })());
-    const r = rad[Math.round(((azDeg % 360) + 360) % 360 * 10) % 3600]; if (!r) return null;
+    const k = Math.round(((azDeg % 360) + 360) % 360 * 10) % 3600, r = rad[k] || rad[(k + 1) % 3600] || rad[(k + 3599) % 3600]; if (!r) return null; // radials can leave a 0.1 degree gap between them
     const bin = Math.floor((kmGround - prod.firstKm) / prod.gateKm); if (bin < 0 || bin >= r.data.length) return null;
     const v = prod.levels[r.data[bin]]; return Number.isNaN(v) ? null : v;
   }

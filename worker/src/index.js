@@ -730,7 +730,7 @@ async function handle(req, env, ctx) {
     const keys = [];
     for (const t of [now - 3600e3, now]) { try { const r = await fetch(`https://unidata-nexrad-level3.s3.amazonaws.com/?list-type=2&prefix=${pre(t)}`); if (r.ok) keys.push(...[...(await r.text()).matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1])); } catch { } }
     const toT = k => { const m = k.match(/_(\d{4})_(\d\d)_(\d\d)_(\d\d)_(\d\d)_(\d\d)$/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : 0; };
-    const out = { site, p, files: [...new Set(keys)].sort().slice(-10).map(k => ({ key: k, t: toT(k) })), at: now };
+    const out = { site, p, files: [...new Set(keys)].sort().slice(-20).map(k => ({ key: k, t: toT(k) })), at: now };
     ctx.waitUntil(caches.default.put(ck, new Response(JSON.stringify(out), { headers: { "Content-Type": "application/json", "Cache-Control": "max-age=15" } })));
     return json(out, 200, origin);
   }
