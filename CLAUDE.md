@@ -137,8 +137,11 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - Korey picked this from four mock-ups. The top of Basic is the storm itself: live radar (or the satellite picture offshore) drawn as a lit landscape behind one giant headline and one
   giant number. `relief.js` is the painter (no fetching; colors come only from the data, the added grain is only in the light). In `index.html`: `reliefLoad` (what to draw, how far out:
   75, 150 or 300 miles, the closest with real rain in it), `reliefPlace` (lines it up with the card and keeps the number on the first screen), `heroShape`. Styles are the last block, "Storm Relief".
-- It never decides anything. If any radar tile is missing, no picture is drawn (a hole would look clear). Nothing within 300 miles: no picture, and the temperature is the big number.
+- It never decides anything. If any radar tile is missing, no picture is drawn (a hole would look clear). The same if the mosaic is over 12 minutes old or a refresh fails (`reliefClear`).
+  The countdown and the "what to do" line always come first: the picture gets the height left on the first screen, or is left out (short phones, a phone on its side). Words over it have a dark backing.
+- Nothing within 300 miles: no picture, and the temperature is the big number.
 - `ansHTML` makes the kicker the giant line when it names the event (`HEAD_K`, "Storm on the way"), otherwise the main line ("Take shelter now"). `wrn` cards (NWS warnings) get a solid color action box.
+- The tabs sit inside `header`, so don't give `header` a `z-index` (the velocity map painted over them).
 - Order on the card: headline, picture, number, what to do, details, timers. Tabs are at the bottom on phones. Search opens from the place name at the top right. Font: Saira Extra Condensed and Saira Semi Condensed.
 - Color still means danger. The active tab takes the card's color; blue is only for things you tap.
 
