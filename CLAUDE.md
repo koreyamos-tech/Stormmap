@@ -145,9 +145,12 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   vapor bands and lightning, and `scripts/sea_core.py` + `sea-model.npz` turn them into `data/gulf.json` (0-15 per 0.04 degree box: 5+ rain, 10+ strong, 13+ intense).
 - Fitted on 510 scenes near the coast where radar sees too (branch `past-years-study`, `study/sea/`), tested on dates it hadn't seen, over water: within
   10 miles it found 75% of rain and 70% of strong-storm area (lightning alone 37%), 85-89% of what it showed was right. Storms over 200 sq mi: 87-97% shown
-  as strong. Under 60 sq mi: about half don't show at all. The tap wording (`seaSay`) follows those numbers. Change `sea_core.py` and the model must be refitted.
+  as strong. Under 60 sq mi: more than half
+  don't show at all. Under a strong storm the page says "no rain showing" 18% of the time (26% on ordinary days), mostly low storms without lightning. The tap wording (`seaSay`) follows those numbers. Change `sea_core.py` and the model must be refitted.
 - The page shows it only past radar's reach (215-240 km from the nearest radar), hatched, on the main maps and the full-screen radar ("Satellite"), and never
-  calls it radar. Older than 40 minutes it disappears and says so.
+  calls it radar. Older than 40 minutes it disappears and says so. Satellite pictures come every 5 minutes; the file keeps
+  one per 10-minute slot for the loop. The page downloads it only when the view or home spot is in the box.
+- Not covered: when a coastal radar is down, its area shows neither radar nor satellite (the mask uses the fixed radar list).
 
 ## Testing
 - The cloud workspace usually can't reach weather APIs or CDNs. Test the page in headless Chromium (Playwright is

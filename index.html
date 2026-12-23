@@ -2003,7 +2003,7 @@ function frWarns(){
 }
 // Wording matched to 510 past scenes near the coast, against radar within 5 miles: pink had a strong storm 84% of the time, orange 52%, blue 23%
 // (rain 63%), and "nothing" had rain 7%. Storms over 200 square miles were almost always shown; about half of those under 60 weren't.
-const seaSay = v => v >= 13 ? ["Strong storm likely", "Heavy rain, lightning and strong gusts are likely. It may be intense."] : v >= 10 ? ["Strong storm possible", "Rain is likely, and there may be a strong storm within 5 miles."] : v >= 5 ? ["Rain likely", "Probably rain. A strong storm is less likely, but possible."] : ["No rain showing", "Nothing showing within 5 miles, but about 1 in 5 strong storms doesn't show."];
+const seaSay = v => v >= 13 ? ["Strong storm likely", "Heavy rain, lightning and strong gusts are likely. It may be intense."] : v >= 10 ? ["Strong storm possible", "Rain is likely, and there may be a strong storm within 5 miles."] : v >= 5 ? ["Rain likely", "Probably rain. A strong storm is less likely, but possible."] : ["No rain showing", "Nothing showing within 5 miles, but up to 1 in 4 strong storms doesn't show."];
 // What a tap says: the reading, then what it means in plain words.
 const frRain = x => { const v = x == null ? null : Math.round(x); return v == null || v < 12 ? ["No rain here", "Nothing reaching the ground that this radar can see."] : [`${v} dBZ`, v >= 60 ? "Large hail is possible, with very heavy rain." : v >= 50 ? "Very heavy rain. Hail is possible." : v >= 40 ? "Heavy rain." : v >= 30 ? "Moderate rain or snow." : v >= 20 ? "Light rain or snow." : "Very light. It may dry up before it reaches the ground."]; };
 function frWind(prod, ll, v){ if(v == null) return ["No reading", "There's nothing here for the radar to measure wind with."]; if(v === -9999) return ["Can't tell", "Purple means the radar mixed up two distances here, so there's no speed."];
@@ -3902,7 +3902,7 @@ function seaCalc(lat, lon, d, now = Date.now()){
 // What the satellite storm picture shows at an offshore spot, in a sentence or two ("" when there's no fresh picture).
 function seaRain(){
   const g = seaFresh(); if(!g || !homeLoc || !seaIn(g, homeLoc[0], homeLoc[1])) return ""; const f = g.frames[g.frames.length - 1], [la, lo] = homeLoc, here = seaMax(g, f, la, lo, 8); const best = here < 10 ? seaNearest(g, f, la, lo) : null;
-  const now = here >= 13 ? `<b style="color:#ff8a1f">A strong storm is likely at your spot.</b>` : here >= 10 ? `<b style="color:#ff8a1f">A strong storm is possible at your spot.</b>` : here >= 5 ? `<b>Rain is likely at your spot.</b>` : `No rain showing at your spot, but about 1 in 5 strong storms doesn't show.`;
+  const now = here >= 13 ? `<b style="color:#ff8a1f">A strong storm is likely at your spot.</b>` : here >= 10 ? `<b style="color:#ff8a1f">A strong storm is possible at your spot.</b>` : here >= 5 ? `<b>Rain is likely at your spot.</b>` : `No rain showing at your spot, but up to 1 in 4 strong storms doesn't show.`;
   return `${now}${best ? ` The nearest strong storm it shows is about ${Math.round(best.d * 0.621)} miles to your ${dirName(best.brg)}.` : here < 10 ? " No strong storms showing within 100 miles." : ""} <span style="color:var(--mute)">Satellite estimate from ${Math.max(0, Math.round((Date.now() - f.t) / 60e3))} min ago.</span>`;
 }
 function renderSea(){
