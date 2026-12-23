@@ -54,12 +54,29 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   if (d1 && !d1.none && d1.window?.[0]) {
     // The storm day starts at 12Z. (The board's own window starts at the hour it was built, so it can't be used as the day's start.)
     const hr = new Date(now).getUTCHours(), key = new Date(now).toISOString().slice(0, 10), start = Date.parse(key + "T12:00:00Z");
-    const morning = !d1.issue || Date.parse(d1.issue) >= start + 50 * 60e3; // built on the 13Z outlook (issued about 12:55Z), not the overnight one
+    // Built on the 13Z outlook, not the overnight one (issued about 06Z). It usually comes out around 12:55Z but can be much earlier:
+    // until Dec 23, 2026 this asked for 12:50Z or later, so Dec 14 (12:47Z, 2 tornadoes) and Dec 15 (12:37Z) were never saved or graded.
+    const morning = !d1.issue || Date.parse(d1.issue) >= start;
     const fresh = Date.parse(d1.window[0]) >= start && Date.parse(d1.generated || 0) >= start; // today's board, not one left over from before 12Z
     const day = (hr >= 13 && hr < 17 && morning && fresh) ? (sc.days[key] ||= {}) : {};
     if (!day.d1 && hr >= 13 && hr < 17 && morning && fresh) { day.d1 = picksFrom(d1, RankCore, now);
       if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false }; lgDirty = true; } delete day.d1.gridF; /* learning samples live in their own file */ console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
   }
+
+  // Wind profile, cloud base and upper-air ingredients for every saved spot, once a day: the ranking formula doesn't use them yet, but
+  // the learning can only test what was saved (scripts/learn.mjs). Tried again on later runs if the model server doesn't answer.
+  { const key = new Date(now).toISOString().slice(0, 10), G = LG[key], hr = new Date(now).getUTCHours();
+    if (G && !G.x && hr >= 13 && hr < 20 && G.rows.some(r => r[13] != null)) try {
+      G.x = await RankCore.profileExtras(G.rows.map(r => ({ lat: r[0], lon: r[1], ms: r[13] * 3600e3 })), getJSON); G.xNames = RankCore.EXTRAS; lgDirty = true;
+      console.log(`[scorecard] saved ${G.x.filter(Boolean).length} of ${G.rows.length} wind and moisture profiles for ${key}`);
+    } catch (e) { console.log(`[scorecard] profiles for ${key} wait: ${e.message}`); } }
+  // Mornings that were built but not saved (data/learn-backfill.json): add them for the learning once, with what was reported that day.
+  for (const [key, b] of Object.entries(read("data/learn-backfill.json") || {})) { if (!b.rows || LG[key]) continue;
+    try { const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${key}T12:00Z&ets=${new Date(Date.parse(key + "T12:00:00Z") + 24 * H).toISOString().slice(0, 16)}Z`);
+      const reps = gj.features.map(f => f.properties).filter(isSevere), near = (r, tor) => reps.some(p => (!tor || p.typetext === "TORNADO") && RankCore.kmBetween([r[0], r[1]], [p.lat, p.lon]) <= RADIUS_KM);
+      LG[key] = { rows: b.rows, hit: b.rows.map(r => near(r, true) ? 2 : near(r) ? 1 : 0), final: true, backfill: true }; lgDirty = true;
+      console.log(`[scorecard] recovered the ${key} morning board for learning: ${b.rows.length} spots, ${reps.length} severe reports`);
+    } catch (e) { console.log(`[scorecard] ${key} recovery waits: ${e.message}`); } }
 
   // Verify finished days.
   // Chaser-crowd samples from the live Day 1 board: once an hour, each target that had a strong storm within 50 mi, with how many

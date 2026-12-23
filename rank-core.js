@@ -187,6 +187,23 @@
       rmSpd: Math.round(Math.hypot(...rm)), rmDir: toward(rm[0], rm[1])};
   }
 
+  // Ingredients the ranking doesn't use yet, at each spot's own peak hour, saved so the learning can test them: storm-relative helicity
+  // 0-1 and 0-3 km (m2/s2), shear 0-1 and 0-6 km (kt), cloud base (LCL, m), 700-500 mb lapse rate (C/km), moisture in the whole column
+  // (mm), lifted index (C) and boundary layer height (m). pts = [{lat, lon, ms}]; returns one row per point (null = no data).
+  const EXTRAS = ["srh1", "srh3", "shr1", "shr6", "lcl", "lr75", "pwat", "li", "pbl"];
+  async function profileExtras(pts, getJSON) {
+    const out = [], vars = [...PROFILE_VARS, "temperature_2m", "dew_point_2m", "temperature_700hPa", "temperature_500hPa", "total_column_integrated_water_vapour", "lifted_index", "boundary_layer_height"];
+    for (let i = 0; i < pts.length; i += 50) { const ch = pts.slice(i, i + 50);
+      const q = new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","), hourly: vars.join(","), models: "gfs_hrrr", past_days: "1", forecast_days: "2", wind_speed_unit: "kn", timezone: "GMT"});
+      let js = await withRetry(getJSON, METEO + "?" + q); if (!Array.isArray(js)) js = [js];
+      ch.forEach((p, k) => { let r = null; try { const d = js[k], h = d.hourly, j = h.time.findIndex(t => new Date(t + "Z").getTime() === p.ms), hd = hodograph(d, p.ms);
+        const g = (n, dp = 0) => { const v = h[n]?.[j]; return v == null ? null : +v.toFixed(dp); }, z7 = h.geopotential_height_700hPa?.[j], z5 = h.geopotential_height_500hPa?.[j], t7 = h.temperature_700hPa?.[j], t5 = h.temperature_500hPa?.[j], T = h.temperature_2m?.[j], Td = h.dew_point_2m?.[j];
+        const row = [hd?.srh1 ?? null, hd?.srh3 ?? null, hd?.shr1 ?? null, hd?.shr6 ?? null, T == null || Td == null ? null : Math.round(125 * Math.max(0, T - Td)), [z7, z5, t7, t5].some(v => v == null) || z5 <= z7 ? null : +((t7 - t5) / ((z5 - z7) / 1000)).toFixed(2), g("total_column_integrated_water_vapour", 1), g("lifted_index", 1), g("boundary_layer_height")];
+        if (j >= 0 && row.some(v => v != null)) r = row; } catch { /* no data at this spot */ } out.push(r); }); }
+    if (!out.some(Boolean)) throw new Error("no profile data");
+    return out;
+  }
+
   // getJSON(url) must throw an Error with .status on HTTP errors.
   async function withRetry(getJSON, url, onStatus) {
     for (let a = 0; ; a++) {
@@ -275,7 +292,7 @@
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
     return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString()), grid: pts.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)]),
-      gridF: scored.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2), p.dn, p.tp || 0, p.sig ? 1 : 0, +p.env.toFixed(2), Math.round(p.cape), +p.dsh.toFixed(1), +p.lsh.toFixed(1), Math.round(p.tdF), Math.round(p.cin), p.inTorWatch ? 1 : 0, +p.score.toFixed(2)])};
+      gridF: scored.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2), p.dn, p.tp || 0, p.sig ? 1 : 0, +p.env.toFixed(2), Math.round(p.cape), +p.dsh.toFixed(1), +p.lsh.toFixed(1), Math.round(p.tdF), Math.round(p.cin), p.inTorWatch ? 1 : 0, +p.score.toFixed(2), Math.round(Date.parse(p.time) / 3600e3)])}; // last: the peak hour (hours since 1970), for profileExtras
   }
 
   // Fill in hodographs for any candidates missing them (one request for all).
@@ -641,5 +658,5 @@
     return out;
   }
 
-  return {torProbAt, temperCouplet, setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {torProbAt, temperCouplet, setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, profileExtras, EXTRAS, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
 });

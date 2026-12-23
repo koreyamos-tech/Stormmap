@@ -74,6 +74,20 @@ export function fitRank(LG) {
   out.active = skill > 0.005 && th[1] > 0; // only when it really predicted unseen days better, and the base score still points the right way
   return out;
 }
+// Ingredients saved but not used by the ranking yet (learn-grid.json x, RankCore.profileExtras). For each: on days with severe weather,
+// how often a spot that got it had a higher value than one that didn't (0.5 = no help, 1 = always; under 0.5 = lower is better),
+// averaged over the days, beside the same number for today's score. Reported only; adding one to the score needs its own test.
+const EXTRA_NAMES = { srh1: "low-level spin (0-1 km helicity)", srh3: "0-3 km helicity", shr1: "0-1 km shear", shr6: "0-6 km shear", lcl: "cloud base", lr75: "mid-level lapse rate", pwat: "moisture in the column", li: "lifted index", pbl: "mixed layer depth" };
+export function fitExtras(LG, need = 6) {
+  const days = Object.values(LG || {}).filter(d => d.final && d.hit && d.x && d.hit.some(h => h > 0) && d.hit.some(h => !h)), out = { days: days.length, need, feats: [] };
+  const auc = (d, val) => { const a = [], b = []; d.rows.forEach((r, i) => { const v = val(r, i); if (v != null) (d.hit[i] ? a : b).push(v); }); if (!a.length || !b.length) return null;
+    let s = 0; for (const x of a) for (const y of b) s += x > y ? 1 : x === y ? 0.5 : 0; return s / a.length / b.length; };
+  const avg = val => { const v = days.map(d => auc(d, val)).filter(x => x != null); return v.length ? +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) : null; };
+  if (!days.length) return out;
+  out.score = avg(r => r[12]); const names = days[0].xNames || []; names.forEach((k, j) => out.feats.push({ k, name: EXTRA_NAMES[k] || k, j }));
+  for (const f of out.feats) { const v = days.map(d => auc(d, (r, i) => d.x[i]?.[f.j])).filter(x => x != null); f.auc = v.length ? +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(3) : null; delete f.j; }
+  return out;
+}
 export function fitTor(sc) {
   const picks = Object.values(sc?.days || {}).filter(d => d.final && d.d1?.feat).flatMap(d => d.d1.feat).filter(p => p.hit && p.tor != null);
   const E = picks.reduce((s, p) => s + p.tor / (p.mul || 1) / 100, 0), Hh = picks.filter(p => p.hit.tor > 0).length;
@@ -303,12 +317,15 @@ export function fitBySpeed(done, CUT = 0.9, wasOn = false, at = p => p.actArrive
 }
 const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
-  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer), timing: fitTiming(read("data/scorecard.json"), !!read("data/learn.json")?.timing?.active), crowd: fitCrowd(read("data/couplets.json"), !!read("data/learn.json")?.crowd?.active), crowdT: fitCrowdTargets(read("data/scorecard.json"), !!read("data/learn.json")?.crowdT?.active) };
+  const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), extras: fitExtras(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer), timing: fitTiming(read("data/scorecard.json"), !!read("data/learn.json")?.timing?.active), crowd: fitCrowd(read("data/couplets.json"), !!read("data/learn.json")?.crowd?.active), crowdT: fitCrowdTargets(read("data/scorecard.json"), !!read("data/learn.json")?.crowdT?.active) };
   const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive2.n >= out.timer.arrive2.need ? out.timer.arrive2 : out.timer.arrive, p = out.timer.pass;
   if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
     N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
   else N.push(r.feats ? `Rankings: ${r.days} verified storm days studied, but the corrections didn't beat the original formula on days held back for testing, so rankings are unchanged.`
     : `Rankings: collecting. ${r.eventDays} of ${r.need.eventDays} storm days with severe weather verified so far (${r.n} checked spots, ${r.pos} with severe weather nearby).`);
+  { const x = out.extras, best = [...x.feats].filter(f => f.auc != null).sort((p, q) => Math.abs(q.auc - 0.5) - Math.abs(p.auc - 0.5)).slice(0, 3);
+    N.push(x.days < x.need ? `New ingredients (low-level spin, cloud base, lapse rates, moisture): collecting (${x.days} of ${x.need} storm days with severe weather).`
+      : `New ingredients: over ${x.days} storm days the ones that best told severe spots from quiet ones were ${best.map(f => `${f.name} (${Math.round(Math.max(f.auc, 1 - f.auc) * 100)}%)`).join(", ")}, against ${Math.round((x.score ?? 0.5) * 100)}% for today's score. Not used in picks yet.`); }
   N.push(t.active ? `Tornado odds: ${t.hits} tornadoes were reported near ${t.n} past picks where the odds given added up to ${t.expected}, so odds are now ${t.mul > 1 ? "raised" : "lowered"} ${pct(t.mul)}.`
     : `Tornado odds: ${t.n < t.need ? `collecting (${t.n} of ${t.need} verified picks)` : "matching what happened, no change"}.`);
   N.push(c.active ? `Couplet tornado chances: corrected from ${c.n} verified couplets (${c.hits} followed by a tornado). ${c.bins.filter(b => Math.abs(b.now - b.said) >= 0.02).map(b => `~${Math.round(b.said * 100)}% now shows ~${Math.round(b.now * 100)}%`).join("; ")}.`
