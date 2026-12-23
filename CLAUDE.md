@@ -47,6 +47,20 @@ for storms only headed for the edge of a spot, never raises it; needs 150 timers
 behavior on held-back data (cross-validation), with a margin so it doesn't flicker. The notes in `learn.json` are shown on
 Advanced. It only tunes existing dials; new kinds of patterns need a human-led analysis.
 
+### Picks and couplets: what the data says (Dec 23, 2026 review)
+- **Picks learn from very little:** `learn-grid.json` had 8 saved mornings, 4 with severe weather. A morning is saved between 13Z and
+  17Z from the 13Z outlook; until Dec 23 one issued before 12:50Z was skipped (Dec 14 and 15 lost, recovered from
+  `data/learn-backfill.json`).
+- The ranking uses SPC risk, CAPE, CIN, dewpoint and 10 m to 850/500 mb shear. Low-level spin (helicity), cloud base, lapse rates and
+  column moisture are saved each morning since Dec 23 (`profileExtras`, `learn-grid.json x`) and compared in `fitExtras`, not used yet.
+  Proposed next: learn from past years (HRRR archive back to 2018 at Open-Meteo, plus Iowa State's old outlooks and reports).
+- **Couplets:** looks don't predict tornadoes, lasting does. Of 4,762 finds, 90% were outside warnings and 4 of those matched a
+  tornado; most were seen on one scan. `cplSolid` (index.html) decides what is shown up front: in a warning, or 2+ scans with a raw chance of 12%+,
+  or 4+ scans. It lists 19% and caught the same 49 tornado reports as the full list. Everything is still logged and learned from.
+- **Where a couplet is:** a track's `place` is where it was *first* seen (the report shows first seen and peak). `live` and `recent` name the
+  current spot (since Dec 23; before that Buna's rotation was labeled Pearland, 100 miles back). `recent` also keeps every tracked couplet in a
+  warning or over 15%, not just the newest 15, because the flags and couplet push alerts read it.
+
 ## Storm timers and the safety grade (important context)
 - The report card has a **Chase** grade (targets) and a **Safety** grade (`scripts/scorecard.mjs`), split evenly between
   **Storm timers** (how precise the arrival was, 20 pts) and **Warned in time** (of storms that came, the share that arrived no

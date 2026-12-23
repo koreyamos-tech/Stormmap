@@ -229,22 +229,22 @@ export function nearTornadoAlerts(torWarns, sub, mine, sent = {}, now = Date.now
 }
 
 // Advanced: couplets the app logged with a 30%+ tornado chance (last seen within 12 min), or a TVS, within 60 miles.
-export function coupletAlerts(couplets, cells, sub, now = Date.now()) {
+export function coupletAlerts(couplets, cells, sub, now = Date.now(), sent = {}) {
   if (!(sub.prefs || {}).couplets) return [];
-  const out = [];
+  const out = [], add = (d, m) => { if (!sent[`${m.key}:${sub.id}`]?.ok) out.push({ d, m }); }; // already told about this one: it must not take a new one's place
   for (const tr of couplets?.recent || []) {
     if (tr.pmax < 0.3 || now - Date.parse(tr.last) > 12 * 60e3) continue;
     const d = km(sub.spot, [tr.lat, tr.lon]); if (d > 97) continue;
-    out.push({ key: `c:${tr.id}`, urgent: false, ttl: 1200, title: `Couplet: ~${Math.round(tr.pmax * 100)}% tornado chance`,
+    add(d, { key: `c:${tr.id}`, urgent: false, ttl: 1200, title: `Couplet: ~${Math.round(tr.pmax * 100)}% tornado chance`,
       body: `Near ${tr.place}, ${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [tr.lat, tr.lon]))} of your spot. ${tr.vrotMax} kt rotation.` });
   }
   for (const c of cells) {
     if (!c.tvs || c.tvs === "NONE") continue;
     const d = km(sub.spot, [c.lat, c.lon]); if (d > 97) continue;
-    out.push({ key: `t:${c.nexrad}${c.storm_id}:${new Date(c.valid).toISOString().slice(0, 13)}`, urgent: false, ttl: 1200, title: "TVS on radar",
+    add(d, { key: `t:${c.nexrad}${c.storm_id}:${new Date(c.valid).toISOString().slice(0, 13)}`, urgent: false, ttl: 1200, title: "TVS on radar",
       body: `Tornado vortex signature ${Math.round(d * 0.621)} mi ${dirName(bearing(sub.spot, [c.lat, c.lon]))} of your spot (K${c.nexrad}), moving ${dirName((c.drct + 180) % 360)} at ${Math.round(c.sknt * 1.15)} mph.` });
   }
-  return out.slice(0, 2);
+  return out.sort((a, b) => a.d - b.d).slice(0, 2).map(o => o.m); // nearest first
 }
 
 // Advanced: SPC raised the risk at your spot to Slight or higher (today, tomorrow or day 3).
@@ -517,10 +517,10 @@ export async function backupPicture(run, spot, now) {
 // spot could wait several runs, and an arrival alert only goes out 3 to 13 minutes ahead. Workers Paid allows 30 s of computing a run
 // (100 spots take about 0.2 s), so up to SCAN_MAX spots are checked, those nearest a real storm first. When there are more, the
 // nearest SCAN_NEAR always go and the rest take turns. Each spot's distance to its nearest 40+ dBZ storm is given (null = unknown).
-export const SCAN_MAX = 120, SCAN_NEAR = 80, SCAN_BATCH = 40, SCAN_MS = 80e3;
+export const SCAN_MAX = 120, SCAN_NEAR = 80, SCAN_BATCH = 40, SCAN_MS = 70e3;
 export function pickSpots(list, distOf, now, max = SCAN_MAX, first = SCAN_NEAR) {
   const all = list.map(s => [s, distOf(s)]).sort((a, b) => (a[1] ?? 0) - (b[1] ?? 0)).map(x => x[0]), known = list.some(s => distOf(s) != null);
-  if (!known) { const st = Math.floor(now / 120e3) * SCAN_BATCH % (all.length || 1); return [...all.slice(st), ...all.slice(0, st)].slice(0, max); } // backup radar is slower and may run out of time: start further along each run
+  if (!known) { const st = Math.floor(now / 120e3) * 13 % (all.length || 1); return [...all.slice(st), ...all.slice(0, st)].slice(0, max); } // backup radar is slower and may run out of time: start further along each run
   if (all.length <= max) return all;
   const keep = first, rest = all.slice(keep), take = max - keep, st = Math.floor(now / 120e3) * take % rest.length;
   return [...all.slice(0, keep), ...rest.slice(st), ...rest.slice(0, st)].slice(0, max);
@@ -615,7 +615,7 @@ async function check(env, kind) {
   for (const s of list) {
     if (kind === "fast") { // if this phone's alert lookup failed, a tornado warning polygon that contains the spot still counts as its own warning
       const mine = alerts.get(s.id) || torWarns.filter(f => { try { return f.geometry && inGeom(s.spot[1], s.spot[0], f.geometry); } catch { return false; } }).map(f => f.properties);
-      for (const m of [...warningAlerts(mine, s, sent), ...calmNearby([...nearTornadoAlerts(torWarns, s, mine, sent, now), ...reportAlerts(lsrs, s, now)], s, sent, mine, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]); }
+      for (const m of [...warningAlerts(mine, s, sent), ...calmNearby([...nearTornadoAlerts(torWarns, s, mine, sent, now), ...reportAlerts(lsrs, s, now)], s, sent, mine, now), ...approachAlerts(cells, s, now), ...coupletAlerts(couplets, cells, s, now, sent), ...supercellAlerts(cells, s, sent, now)]) queue.push([s, m]); }
     else for (const m of upgradeAlerts(outlooks, s, sent)) {
       if (m.track) { const k = `${m.track}:${s.id}`; if (sent[k]?.lv !== m.lv) { sent[k] = { at: now, lv: m.lv }; changed = true; } } else queue.push([s, m]);
     }

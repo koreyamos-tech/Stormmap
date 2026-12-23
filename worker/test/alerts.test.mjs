@@ -98,7 +98,13 @@ await t("arrival timers: every spot near a storm is checked, nearest storm first
   for (let r = 0; r < 12; r++) { const p = W.pickSpots(many, D, now + r * 120e3); assert.equal(p.length, W.SCAN_MAX); assert.equal(new Set(p).size, W.SCAN_MAX);
     for (let i = 0; i < W.SCAN_NEAR; i++) assert.equal(p[i].id, "s" + i); p.forEach(x => seen.add(x.id)); }
   assert.equal(seen.size, 400); // nobody is left out for long
-  const all = new Set(); for (let r = 0; r < 8; r++) W.pickSpots(many, () => null, now + r * 120e3).forEach(x => all.add(x.id)); // backup radar: distances unknown
+  const all = new Set(); for (let r = 0; r < 31; r++) W.pickSpots(many, () => null, now + r * 120e3).forEach(x => all.add(x.id)); // backup radar: distances unknown
   assert.equal(all.size, 400);
+});
+await t("couplet alerts: nearest first, from where the rotation is now, and ones already sent don't block a new one", async () => {
+  const c = (id, dLat) => ({ id, pmax: 0.4, last: new Date(now - 3 * 60e3).toISOString(), lat: 35 + dLat, lon: -97, place: id, vrotMax: 50 }), s = { ...sub("a"), prefs: { couplets: true } }, cp = { recent: [c("far", 0.7), c("mid", 0.4), c("near", 0.1)] };
+  const first = W.coupletAlerts(cp, [], s, now, {}); assert.deepEqual(first.map(m => m.key), ["c:near", "c:mid"]); assert.match(first[0].body, /^Near near, 7 mi N of your spot/);
+  const sent = {}; await W.sendAll(run(), first.map(m => [s, m]), sent, {}, now, async () => 201);
+  assert.deepEqual(W.coupletAlerts(cp, [], s, now, sent).map(m => m.key), ["c:far"]);
 });
 console.log(`\n${pass} checks passed`);
