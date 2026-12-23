@@ -91,8 +91,8 @@
   // tor and sev: chance of a tornado / any severe report within 25 miles, as [start, risk level, ln(1 + SPC tornado %), environment, ln(1 + rotation)].
   // map turns the mix of the two into the 0-10 score people know, so an 8 is as rare as it always was. oldOdds: over the same days, tornadoes
   // came about twice as often near the old formula's picks as its odds said, so where that formula is still used its odds are raised.
-  const PAST = { days: 1538, tor: [-6.4018, 0.0431, 1.2938, 0.0425, 0.3979], sev: [-3.6001, 0.5009, -0.1733, 0.0152, 0.3201], wt: 0.7, oldOdds: 1.6,
-    map: [[-5.2, 0.5], [-4.88, 1], [-4.44, 1.8], [-4.08, 2.52], [-3.66, 3.41], [-3.03, 4.36], [-2.58, 5.09], [-1.99, 6.04], [-1.55, 6.77], [-0.95, 7.93], [-0.35, 9.11], [0.24, 9.67], [1.38, 9.9]] };
+  const PAST = { days: 1538, tor: [-6.3984, 0.0468, 1.2976, 0.0401, 0.382], sev: [-3.6055, 0.5044, -0.1688, 0.0135, 0.3081], wt: 0.7, oldOdds: 1.6,
+    map: [[-5.19, 0.5], [-4.88, 1], [-4.42, 1.8], [-4.07, 2.52], [-3.66, 3.41], [-3.02, 4.36], [-2.58, 5.09], [-1.99, 6.04], [-1.55, 6.77], [-0.94, 7.93], [-0.35, 9.11], [0.22, 9.67], [1.39, 9.9]] };
   function pastScore(p, uh) {
     const x = [1, CAT_SCORE[p.dn] || 0, Math.log1p(p.tp || 0), p.env || 0, Math.log1p(Math.max(0, uh))], dot = w => w.reduce((s, v, i) => s + v * x[i], 0), t = dot(PAST.tor);
     return { score: lerp(PAST.map.map(m => m[0]), PAST.map.map(m => m[1]), PAST.wt * t + (1 - PAST.wt) * dot(PAST.sev)), torP: 1 / (1 + Math.exp(-t)) };
