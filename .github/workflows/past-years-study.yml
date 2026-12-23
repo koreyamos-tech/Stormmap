@@ -1,28 +1,35 @@
 name: Past years study
 
-# Research only: runs from its own branch, changes nothing in the app or its data. The spots were collected by run 51306821179 (study/collect.py).
+# Research only: runs from its own branch, changes nothing in the app or its data.
 on:
   push:
     branches: [past-years-study]
-    paths: ["study/gather", ".github/workflows/past-years-study.yml"]
+    paths: ["study/trial.mjs", "study/parity.py", ".github/workflows/past-years-study.yml"]
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 jobs:
-  gather:
+  trial:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          pattern: part-*
+          ref: better-picks
+      - uses: actions/checkout@v4
+        with:
+          path: s
+      - uses: actions/checkout@v4
+        with:
+          ref: study-files
           path: parts
-          merge-multiple: true
-          run-id: 51306821179
-          github-token: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 -m pip install -q --disable-pip-version-check --break-system-packages eccodes==2.42.0 numpy requests
       - run: |
-          mkdir out && cd out && git init -q -b study-files && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
-          ls -la ../parts && cp ../parts/*.csv.gz . && git add -A && git commit -qm "Past years study: collected spots (scratch)"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" study-files
+          time python3 scripts/storms.py
+          time python3 scripts/storms.py
+          for d in 2023-03-31 2021-12-10 2026-04-15; do python3 scripts/storms.py /tmp/$d.json ${d}T13:50:00 && python3 s/study/parity.py /tmp/$d.json $d; done
+          node s/study/trial.mjs
