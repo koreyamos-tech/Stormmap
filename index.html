@@ -1681,9 +1681,8 @@ function fillSnap(box, o){
   coupletSnap(o).then(url => { box.innerHTML = `<img src="${url}" alt="Radar snapshot: reflectivity and velocity around the ${o.kind === "sc" ? "supercell" : o.kind === "aoi" ? "area of interest" : "couplet"} near ${esc(o.place)}">`; })
     .catch(() => { box.innerHTML = `<div class="snapload">Radar snapshot isn't available right now.</div>`; delete box.dataset.done; });
 }
-// Flagged couplets at the top of Advanced, kept for their potential: over 15% after the app's cuts (and held up on 2+ scans), or in a warning. Not on the research figure
-// alone. Only those the app itself puts over 50% are graded.
-// (from this radar's live scan and the background job's log): from this radar's live scan and the background job's log.
+// Flagged couplets at the top of Advanced: from this radar's live scan and the background job's log. Kept when over 15% after the app's
+// cuts and seen on 2+ scans, or in a warning; the research figure alone isn't enough. Only those the app itself puts over 50% are graded.
 let aoiSolid = 0, liveFlags = [], velSeen = []; // velSeen: rotation this phone's own scans saw lately, [lat, lon, scan time, radar]
 function renderFlags(){
   const el = $("cpFlag"); if(!el || !V2) return;
