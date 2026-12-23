@@ -45,7 +45,7 @@ function isSevere(p) {
   return false;
 }
 
-export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
+export async function updateScorecard({ RankCore, getJSON, now = Date.now(), modelFree = true }) {
   const sc = read(FILE) || { started: new Date(now).toISOString(), radiusMi: 25, days: {} };
   const d1 = read("data/targets.json"), d2 = read("data/targets-day2.json");
   const LG = read("data/learn-grid.json") || {}; let lgDirty = false;
@@ -64,9 +64,10 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
   }
 
   // Wind profile, cloud base and upper-air ingredients for every saved spot, once a day: the ranking formula doesn't use them yet, but
-  // the learning can only test what was saved (scripts/learn.mjs). If the model server doesn't answer: up to 6 tries, 30+ minutes apart (each asks for a lot).
+  // the learning can only test what was saved (scripts/learn.mjs). If the model server doesn't answer: up to 12 tries, 10+ minutes apart
+  // (each asks for a lot), and never right after a ranking (modelFree false): that uses up the server's calls for the minute, so on Dec 23, 2026 every try was refused.
   { const key = new Date(now).toISOString().slice(0, 10), G = LG[key], hr = new Date(now).getUTCHours();
-    if (G && !G.x && hr >= 13 && hr < 20 && G.rows.some(r => r[13] != null) && (G.xTry || 0) < 6 && now - (G.xAt || 0) >= 30 * 60e3) try {
+    if (modelFree && G && !G.x && hr >= 13 && hr < 20 && G.rows.some(r => r[13] != null) && (G.xTry || 0) < 12 && now - (G.xAt || 0) >= 10 * 60e3) try {
       G.xTry = (G.xTry || 0) + 1; G.xAt = now; lgDirty = true;
       G.x = await RankCore.profileExtras(G.rows.map(r => ({ lat: r[0], lon: r[1], ms: r[13] * 3600e3 })), getJSON); G.xNames = RankCore.EXTRAS; lgDirty = true;
       console.log(`[scorecard] saved ${G.x.filter(Boolean).length} of ${G.rows.length} wind and moisture profiles for ${key}`);

@@ -214,7 +214,8 @@
   const EXTRAS = ["srh1", "srh3", "shr1", "shr6", "lcl", "lr75", "pwat", "li", "pbl"];
   async function profileExtras(pts, getJSON) {
     const out = [], basic = [...PROFILE_VARS, "temperature_2m", "dew_point_2m"]; let vars = [...basic, "temperature_700hPa", "temperature_500hPa", "total_column_integrated_water_vapour", "lifted_index", "boundary_layer_height"];
-    for (let i = 0; i < pts.length; i += 50) { const ch = pts.slice(i, i + 50);
+    // Each spot counts as about 5 of the 600 calls a minute the model server allows, so after every 100 spots wait for the next minute.
+    for (let i = 0; i < pts.length; i += 50) { const ch = pts.slice(i, i + 50); if (i && i % 100 === 0) await sleep(62000);
       const ask = () => getJSON(METEO + "?" + new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","), hourly: vars.join(","), models: "gfs_hrrr", past_days: "1", forecast_days: "2", wind_speed_unit: "kn", timezone: "GMT"}));
       // No waiting and retrying here (the caller tries again later). A 400 means the server doesn't know one of the extra fields: ask for the winds, cloud base only.
       let js; try { js = await ask(); } catch (e) { if (e.status !== 400 || vars === basic) throw e; vars = basic; js = await ask(); } if (!Array.isArray(js)) js = [js];

@@ -83,7 +83,9 @@ function storms() {
 
 // ---------- rankings ----------
 const OUT = "https://www.spc.noaa.gov/products/outlook/";
+let lastBuild = 0; // when the model server was last asked for a whole ranking
 async function build(day, opts) {
+  lastBuild = Date.now();
   const c = opts.cat, issue = c.features[0]?.properties?.ISSUE_ISO || null, file = day === 1 ? "data/targets.json" : `data/targets-day${day}.json`;
   const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => log(`day ${day}`, s) });
   // Live Day 1 board only: chasers closing in on storms already going near each target (null when no strong storm is near).
@@ -91,7 +93,7 @@ async function build(day, opts) {
   if (day === 1 && opts.crowd) for (const p of result.cands || []) { const n = opts.crowd(p.lat, p.lon); if (n != null) { p.crowd = n; RankCore.finalize(p); } }
   const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null),
     scanned: result.scanned, none: !!result.none, grid: result.grid || [], gridF: result.gridF || [], cands: result.cands || [], f: result.f || 1, stormRun: result.stormRun || null };
-  writeFileSync(file, JSON.stringify(out));
+  writeFileSync(file, JSON.stringify(out)); lastBuild = Date.now();
   log(`day ${day}`, `wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue}${out.f === 2 ? `, simulated storms from ${out.stormRun}` : ""})`);
 }
 const age = f => { try { const j = JSON.parse(readFileSync(f, "utf8")); return { ms: Date.now() - Date.parse(j.generated), issue: j.issue }; } catch { return { ms: Infinity, issue: null }; } };
@@ -130,7 +132,7 @@ async function rankings() {
   if (ok.includes(false)) { await sleep(20000); if (!ok[0]) ok[0] = await today(); for (const d of [2, 3]) if (!ok[d - 1]) ok[d - 1] = await later(d); }
   return ok;
 }
-async function scorecard() { try { await updateScorecard({ RankCore, getJSON }); } catch (e) { log("scorecard", `failed: ${e.message}`); } }
+async function scorecard() { try { await updateScorecard({ RankCore, getJSON, modelFree: Date.now() - lastBuild > 65e3 }); } catch (e) { log("scorecard", `failed: ${e.message}`); } }
 async function couplets() { try { const spotters = await spotterPositions({ fetchText }); await updateCouplets({ RankCore, getJSON, fetchBytes, inflate, towns, spotters }); } catch (e) { log("couplets", `failed: ${e.message}`); } }
 async function timers() { try { log("timers", JSON.stringify(await updateTimers({ RankCore, getJSON, fetchBytes, inflate, towns }))); } catch (e) { log("timers", `failed: ${e.message}`); } }
 
