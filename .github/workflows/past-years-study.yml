@@ -27,7 +27,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: python3 -m pip install -q --disable-pip-version-check --break-system-packages eccodes==2.42.0 numpy requests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests
       - run: |
           time python3 scripts/storms.py
           time python3 scripts/storms.py
