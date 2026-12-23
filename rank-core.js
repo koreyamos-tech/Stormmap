@@ -214,10 +214,11 @@
   const EXTRAS = ["srh1", "srh3", "shr1", "shr6", "lcl", "lr75", "pwat", "li", "pbl"];
   async function profileExtras(pts, getJSON) {
     const out = [], basic = [...PROFILE_VARS, "temperature_2m", "dew_point_2m"]; let vars = [...basic, "temperature_700hPa", "temperature_500hPa", "total_column_integrated_water_vapour", "lifted_index", "boundary_layer_height"];
-    for (let i = 0; i < pts.length; i += 50) { const ch = pts.slice(i, i + 50);
+    // Each spot counts as about 5 of the 600 calls a minute the model server allows, so after every 100 spots wait for the next minute.
+    for (let i = 0; i < pts.length; i += 50) { const ch = pts.slice(i, i + 50); if (i && i % 100 === 0) await sleep(62000);
       const ask = () => getJSON(METEO + "?" + new URLSearchParams({latitude: ch.map(p => p.lat.toFixed(2)).join(","), longitude: ch.map(p => p.lon.toFixed(2)).join(","), hourly: vars.join(","), models: "gfs_hrrr", past_days: "1", forecast_days: "2", wind_speed_unit: "kn", timezone: "GMT"}));
-      // No waiting and retrying here (the caller tries again later). A 400 means the server doesn't know one of the extra fields: ask for the winds, cloud base only.
-      let js; try { js = await ask(); } catch (e) { if (e.status !== 400 || vars === basic) throw e; vars = basic; js = await ask(); } if (!Array.isArray(js)) js = [js];
+      // No retrying a busy or refusing server here (the caller tries again later). A 400 means the server doesn't know one of the extra fields: ask for the winds, cloud base only.
+      let js; try { js = await ask(); } catch (e) { if (!e.status) await sleep(5000); /* a dropped connection: once more */ else if (e.status !== 400 || vars === basic) throw e; else vars = basic; js = await ask(); } if (!Array.isArray(js)) js = [js];
       ch.forEach((p, k) => { let r = null; try { const d = js[k], h = d.hourly, j = h.time.findIndex(t => new Date(t + "Z").getTime() === p.ms), hd = hodograph(d, p.ms);
         const g = (n, dp = 0) => { const v = h[n]?.[j]; return v == null ? null : +v.toFixed(dp); }, z7 = h.geopotential_height_700hPa?.[j], z5 = h.geopotential_height_500hPa?.[j], t7 = h.temperature_700hPa?.[j], t5 = h.temperature_500hPa?.[j], T = h.temperature_2m?.[j], Td = h.dew_point_2m?.[j];
         const row = [hd?.srh1 ?? null, hd?.srh3 ?? null, hd?.shr1 ?? null, hd?.shr6 ?? null, T == null || Td == null ? null : Math.round(125 * Math.max(0, T - Td)), [z7, z5, t7, t5].some(v => v == null) || z5 <= z7 ? null : +((t7 - t5) / ((z5 - z7) / 1000)).toFixed(2), g("total_column_integrated_water_vapour", 1), g("lifted_index", 1), g("boundary_layer_height")];
