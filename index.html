@@ -878,7 +878,7 @@ body.view-pro .fropen{display:flex}
     <label class="fr-site"><span><b id="frName">Radar</b><small id="frSub">Finding the nearest radar…</small></span><em id="frLive" hidden></em><i aria-hidden="true">▾</i><select id="frSel" aria-label="Choose a radar"></select></label>
     <button type="button" id="frMe" aria-label="Go to my location"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button></div>
   <div class="fr-note"><div id="frWarnMe" role="alert" hidden></div><div id="frMsg" role="status" hidden></div></div>
-  <div class="fr-tip" id="frTip" aria-live="polite" hidden></div>
+  <div class="fr-tip" id="frTip" aria-live="polite" hidden><b></b><span></span><small></small><button type="button" aria-label="Close this reading">✕</button></div>
   <div class="fr-bot"><div class="fr-key" id="frKey"></div>
     <div class="fr-seg" id="frSeg" role="group" aria-label="What to show"><button type="button" data-k="ref">Rain<small>how heavy</small></button><button type="button" data-k="vel">Velocity<small>find rotation</small></button><button type="button" data-k="cc">Debris<small>tornado damage</small></button></div>
     <div class="fr-loop"><button type="button" id="frPlay" aria-label="Play the loop">▶</button><div class="fr-ticks" id="frTicks" role="slider" tabindex="0" aria-label="Radar scan"></div><div class="fr-when" id="frWhen"></div></div></div>
@@ -1411,8 +1411,8 @@ async function updateHiRes(force){
 map.on("moveend", () => updateHiRes());
 // Fade the pink tornado-risk fill when zoomed in so the hi-res radar stays easy to read.
 map.on("zoomend", () => { const f = map.getZoom() >= 7 ? 0.25 : 1; lyr.torn.eachLayer(l => { const sig = l.feature.properties.LABEL === "SIGN"; if(!sig){ const v = parseFloat(l.feature.properties.LABEL) || 0, pct = v < 1 ? v*100 : v; l.setStyle({fillOpacity: Math.min(0.05 + pct/120, 0.22) * f}); } }); });
-setInterval(() => { if(hiSite) updateHiRes(true); }, 2*60*1000);
-setInterval(() => { if(hiSite && hiKey.startsWith("l3|") && !document.hidden) updateHiRes(true); }, 45e3); // live radar: pick up each new scan
+setInterval(() => { if(hiSite && !FR.on) updateHiRes(true); }, 2*60*1000);
+setInterval(() => { if(hiSite && hiKey.startsWith("l3|") && !document.hidden && !FR.on) updateHiRes(true); }, 45e3); // live radar: pick up each new scan
 // ---------- velocity panel: loop + automatic couplet / area-of-interest scan ----------
 // IEM's storm-relative velocity (N0S) uses 13 fixed colors: 6 greens (toward the radar), 6 reds (away), purple = range folded.
 // Each color is a 10-kt bin, so every pixel gives an approximate speed (bin middle, in knots; negative = inbound).
@@ -1456,7 +1456,7 @@ function showL3Vel(site, l3){
   l3Frames(l3).then(fr => { if(vL3 !== l3.key || vLayers[0] !== lay) return; lay.setFrames(fr); vTimes = fr.map(f => new Date(f.t)); vIdx = fr.length - 1; showV(); }).catch(() => {});
 }
 // Live velocity: check for a new scan every 40 s (storm-mode scans come every 1.5-2 min).
-setInterval(async () => { if(view !== "pro" || !vLive || !vSite || document.hidden) return; const site = nexrad?.find(n => n.id === vSite); if(!site) return;
+setInterval(async () => { if(view !== "pro" || !vLive || !vSite || document.hidden || FR.on) return; const site = nexrad?.find(n => n.id === vSite); if(!site) return;
   const l3 = await l3Load(site.id, "N0G").catch(() => null); if(l3 && l3.key !== vL3 && vSite === site.id) showL3Vel(site, l3); else showV(); }, 40e3);
 async function updateVel(force){
   if(view !== "pro") return; // velocity panel is Advanced-only
@@ -1819,6 +1819,7 @@ const FrView = L3View.extend({
   onAdd(map){ this._memo = new Map(); L3View.prototype.onAdd.call(this, map); map.off("zoomstart", this._hide, this); map.on("zoom", this._follow, this); map.on("zoomanim", this._follow, this); L.DomUtil.addClass(this._cv, "leaflet-zoom-animated"); },
   onRemove(map){ clearTimeout(this._later); cancelAnimationFrame(this._raf); this._raf = 0; map.off("zoom", this._follow, this); map.off("zoomanim", this._follow, this); L3View.prototype.onRemove.call(this, map); this._memo.clear(); },
   show(t, prod){ if(this.t === t && this.frames[0].prod === prod) return; this.t = t; this.frames = [{t, prod}]; this.fi = 0; this._draw(); },
+  keep(ts){ for(const t of [...this._memo.keys()]) if(!ts.has(t)) this._memo.delete(t); },
   setFast(on){ if(on !== this.fast){ this.fast = on; this._draw(); } },
   _draw(){ clearTimeout(this._later); if(this._raf) return; this._raf = requestAnimationFrame(() => { this._raf = 0; this._paint(true); if(!this.fast) this._later = setTimeout(() => this._paint(false), 160); }); }, // a zoom fires several events: draw once, quickly, then sharpen when the map rests
   _paint(quick){ const map = this._m, cv = this._cv; if(!map || !cv) return; const sz = map.getSize(); if(!sz.x || !sz.y) return;
@@ -1844,14 +1845,15 @@ const frTown = n => String(n.name || "").toLowerCase().replace(/\b[a-z]/g, ch =>
 function frPolar(prod, ll){ const D = Math.PI / 180, x = (ll.lng - prod.lon) * 111.32 * Math.cos((ll.lat + prod.lat) / 2 * D), y = (ll.lat - prod.lat) * 110.574; return {km: Math.hypot(x, y), az: (Math.atan2(x, y) / D + 360) % 360}; }
 function frVal(prod, ll){ const q = frPolar(prod, ll); return L3Core.at(prod, q.az, q.km); }
 // Rotation near a spot: the strongest speeds one way and the other within 3 km, side by side across the beam and turning the usual way
-// (away on the right as the radar sees it). Speeds are the third strongest, so one or two bad gates can't make it up. Returns knots, or 0.
+// (away on the right as the radar sees it). Speeds are the third strongest, so one or two bad gates can't make it up. Returns knots, 0 for
+// none, or null when it can't be told (too close, too far, or too little usable wind data): null must never read as "no rotation".
 function frSpin(prod, ll){
-  const q = frPolar(prod, ll), G = []; if(q.km < 5 || q.km > 200) return 0;
+  const q = frPolar(prod, ll), G = []; let bad = 0; if(q.km < 5 || q.km > 200) return null;
   const dA = Math.min(40, 3 / q.km * 57.3), D = Math.PI / 180;
   for(const r of prod.radials){ let a = r.az + r.daz / 2 - q.az; a = ((a + 540) % 360) - 180; if(Math.abs(a) > dA) continue;
     const b0 = Math.max(0, Math.floor((q.km - 3 - prod.firstKm) / prod.gateKm)), b1 = Math.min(r.data.length - 1, Math.ceil((q.km + 3 - prod.firstKm) / prod.gateKm));
-    for(let b = b0; b <= b1; b++){ const v = prod.levels[r.data[b]]; if(!(v > -200)) continue; const along = prod.firstKm + (b + 0.5) * prod.gateKm - q.km, across = a * D * q.km; if(along * along + across * across <= 9) G.push([v * 1.94384, across, along]); } }
-  if(G.length < 20) return 0; G.sort((x, y) => x[0] - y[0]);
+    for(let b = b0; b <= b1; b++){ const v = prod.levels[r.data[b]]; if(!(v > -200)){ bad++; continue; } const along = prod.firstKm + (b + 0.5) * prod.gateKm - q.km, across = a * D * q.km; if(along * along + across * across <= 9) G.push([v * 1.94384, across, along]); } }
+  if(G.length < 20 || bad > G.length) return null; G.sort((x, y) => x[0] - y[0]);
   const mid = L => [1, 2].map(j => L.reduce((s, g) => s + g[j], 0) / L.length), lo = mid(G.slice(0, 5)), hi = mid(G.slice(-5)), dx = hi[0] - lo[0], dy = hi[1] - lo[1];
   if(dx <= 0 || Math.abs(dy) > dx || Math.hypot(dx, dy) > 4.5) return 0;
   return (G[G.length - 3][0] - G[2][0]) / 2; }
@@ -1862,9 +1864,9 @@ function frMask(cc, ref){ const out = {...cc, radials: cc.radials.map(r => { con
 // Another product from the same radar within 4 minutes of a scan (for the debris view), or null.
 async function frMate(p, t){ const site = FR.site; if(!site) return null; FR.refs ||= new Map();
   if(!FR.refs.has(p)) FR.refs.set(p, l3Load(site.id, p, 90).then(l => l?.files || []).catch(() => []));
-  const f = (await FR.refs.get(p)).reduce((b, f) => !b || Math.abs(f.t - t) < Math.abs(b.t - t) ? f : b, null); if(!f || Math.abs(f.t - t) > 4 * 60e3) return null;
+  const f = (await FR.refs.get(p)).reduce((b, f) => !b || Math.abs(f.t - t) < Math.abs(b.t - t) ? f : b, null); if(!f || Math.abs(f.t - t) > 4 * 60e3){ FR.refs?.delete(p); return null; } // not posted yet: ask again next time
   try { return await l3Get(f.key); } catch { return null; } }
-async function frGet(f, k){ const prod = await l3Get(f.key); if(k !== "cc") return prod; const ref = await frMate("N0B", f.t); return ref ? frMask(prod, ref) : prod; }
+async function frGet(f, k){ const prod = await l3Get(f.key); if(k !== "cc") return prod; const ref = await frMate("N0B", f.t); if(ref) return frMask(prod, ref); FR.raw = f.t; return prod; }
 
 function frUI(){
   const n = FR.files.length, f = FR.files[FR.i], last = FR.files[n - 1], K = FR_K[FR.k], tk = $("frTicks");
@@ -1875,11 +1877,11 @@ function frUI(){
   $("frPlay").textContent = FR.play ? "❚❚" : "▶"; $("frPlay").setAttribute("aria-label", FR.play ? "Pause the loop" : "Play the loop"); $("frPlay").disabled = n < 2;
   $("frKey").innerHTML = `<span>${K.lab[0]}</span><div style="background:linear-gradient(90deg,${K.bar})"></div><span>${K.lab[1]}</span>`;
   $("frSeg").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.k === FR.k); b.setAttribute("aria-pressed", b.dataset.k === FR.k); });
-  const em = $("frLive"), age = last ? Math.max(0, Math.round((Date.now() - last.t) / 60e3)) : null; em.hidden = age == null; em.className = age > 7 ? "old" : ""; em.textContent = age > 7 ? `${age} min old` : "LIVE";
+  const em = $("frLive"), age = last ? Math.max(0, Math.round((Date.now() - last.t) / 60e3)) : null; em.hidden = age == null; em.className = FR.play || ago || age > 7 ? "old" : ""; em.textContent = FR.play ? "LOOP" : ago ? "PAST SCAN" : age > 7 ? `${age} min old` : `LIVE · ${age} min`;
   if(FR.site){ $("frName").textContent = "K" + FR.site.id; $("frSub").textContent = [frTown(FR.site), FR.auto ? "nearest" : "your pick"].filter(Boolean).join(" · "); }
 }
 function frPick(){ // the radar list
-  if(!nexrad || !FR.map) return; const near = nexrad.map(n => [n, frKm(n)]).sort((a, b) => a[1] - b[1]), list = near.slice(0, 12); if(FR.site && !list.some(x => x[0].id === FR.site.id)) list.push(near.find(x => x[0].id === FR.site.id));
+  if(!nexrad || !FR.map || document.activeElement === $("frSel")) return; const near = nexrad.map(n => [n, frKm(n)]).sort((a, b) => a[1] - b[1]), list = near.slice(0, 12); if(FR.site && !list.some(x => x[0].id === FR.site.id)) list.push(near.find(x => x[0].id === FR.site.id));
   $("frSel").innerHTML = `<option value="">Nearest radar</option>` + list.filter(Boolean).map(([n, km]) => `<option value="${esc(n.id)}">K${esc(n.id)} ${esc(frTown(n))} · ${Math.round(km * 0.621)} mi</option>`).join(""); $("frSel").value = FR.auto ? "" : FR.site?.id || "";
 }
 // Which radars to try, best first: the one picked, or the nearest working ones. On "nearest", the current radar is kept until another
@@ -1907,7 +1909,8 @@ const frTrim = l3 => l3.files.filter(f => l3.t - f.t < FR_SPAN).slice(-FR_N);
 // Show one scan, downloading it first if needed.
 async function frShow(i){
   const gen = FR.gen, f = FR.files[i]; if(!f) return; FR.i = i; frUI();
-  if(!FR.got.has(f.t)) try { const prod = await frGet(f, FR.k); if(gen !== FR.gen || !FR.on) return; FR.got.set(f.t, prod); } catch { if(gen === FR.gen) frMsg("That scan didn't load."); return; }
+  if(!FR.got.has(f.t)){ frMsg("Loading that scan…"); try { const prod = await frGet(f, FR.k); if(gen !== FR.gen || !FR.on) return; FR.got.set(f.t, prod); }
+    catch { if(gen !== FR.gen || !FR.on || FR.files[FR.i]?.t !== f.t) return; FR.i = Math.max(0, FR.files.findIndex(x => x.t === FR.lay?.t)); frUI(); frTip(); frMsg("That scan didn't load."); setTimeout(() => { if(/didn't load/.test($("frMsg").textContent)) frMsg(""); }, 4000); return; } }
   if(FR.files[FR.i]?.t !== f.t || !FR.lay) return; frMsg(""); FR.lay.show(f.t, FR.got.get(f.t)); frUI(); frTip();
 }
 async function frFill(){ // older scans, newest first, one at a time
@@ -1923,17 +1926,18 @@ async function frFresh(){
   frWarns(); frUI(); if(FR.busy) return; if(!FR.lay){ if(FR.auto || FR.site) frLoad(); return; }
   const gen = FR.gen, k = FR.k; let l3; try { l3 = await l3Load(FR.site.id, FR_K[k].p, FR_MAXAGE); } catch { return; } if(gen !== FR.gen || !FR.on) return;
   const last = FR.files[FR.files.length - 1];
-  if(!l3){ const age = Math.round((Date.now() - last.t) / 60e3); if(age > FR_MAXAGE) frMsg(`K${FR.site.id} has stopped sending scans. The last one is ${age} minutes old.`); return; }
-  if(l3.t <= last.t) return; const atEnd = FR.i === FR.files.length - 1, cur = FR.files[FR.i]?.t; FR.refs = null;
+  if(!l3){ const age = Math.round((Date.now() - last.t) / 60e3); if(age > FR_MAXAGE && FR.auto) return frLoad(); if(age > FR_MAXAGE) frMsg(`K${FR.site.id} has stopped sending scans. The last one is ${age} minutes old.`); return; }
+  if(l3.t <= last.t){ if(k === "cc" && FR.raw === last.t && !FR.play){ FR.raw = 0; FR.refs = null; const p2 = await frGet(last, k).catch(() => null); if(p2 && gen === FR.gen && FR.on){ FR.got.set(last.t, p2); if(FR.files[FR.i]?.t === last.t) frShow(FR.i); } } return; } // the matching rain scan came late
+  const atEnd = FR.i === FR.files.length - 1, cur = FR.files[FR.i]?.t; FR.refs = null;
   let prod = l3.prod; if(k === "cc"){ prod = await frGet({key: l3.key, t: l3.t}, k).catch(() => l3.prod); if(gen !== FR.gen || !FR.on) return; }
-  FR.files = frTrim(l3); FR.got.set(l3.t, prod); for(const t of [...FR.got.keys()]) if(!FR.files.some(f => f.t === t)) FR.got.delete(t);
+  FR.files = frTrim(l3); FR.got.set(l3.t, prod); for(const t of [...FR.got.keys()]) if(!FR.files.some(f => f.t === t)) FR.got.delete(t); FR.lay.keep(new Set(FR.got.keys()));
   const at = FR.files.findIndex(f => f.t === cur); if(FR.play){ FR.i = Math.max(0, at); frUI(); } else if(atEnd || at < 0) frShow(FR.files.length - 1); else { FR.i = at; frUI(); }
 }
 function frWarns(){
   if(!FR.warn) return; FR.warn.clearLayers(); vWarn.eachLayer(l => l.feature && FR.warn.addData(l.feature));
-  FR.me.clearLayers(); if(homeLoc) L.circleMarker(homeLoc, {radius: 6, color: "#fff", weight: 2.5, fill: false, interactive: false}).addTo(FR.me); if(userLoc) L.circleMarker(userLoc, {radius: 7, color: "#fff", weight: 2, fillColor: "#3fb6ff", fillOpacity: 1, interactive: false}).addTo(FR.me);
+  const here = userLoc || hereLoc; FR.me.clearLayers(); if(homeLoc) L.circleMarker(homeLoc, {radius: 6, color: "#fff", weight: 2.5, fill: false, interactive: false}).addTo(FR.me); if(here) L.circleMarker(here, {radius: 7, color: "#fff", weight: 2, fillColor: "#3fb6ff", fillOpacity: 1, interactive: false}).addTo(FR.me);
   // The rest of the app is covered, so a warning at your spot has to show here too.
-  const w = [userLoc, homeLoc].filter(Boolean).map(warnAt), el = $("frWarnMe"), tor = w.includes("TO"), txt = tor ? "Tornado warning at your spot. Take shelter now." : w.includes("SV") ? "Severe thunderstorm warning at your spot. Get inside." : "";
+  const w = [here, homeLoc].filter(Boolean).map(warnAt), el = $("frWarnMe"), tor = w.includes("TO"), txt = tor ? "Tornado warning at your spot. Take shelter now." : w.includes("SV") ? "Severe thunderstorm warning at your spot. Get inside." : "";
   if(el.textContent !== txt) el.textContent = txt; el.className = tor ? "tor" : "svr"; el.hidden = !txt;
 }
 // What a tap says: the reading, then what it means in plain words.
@@ -1945,15 +1949,15 @@ function frWind(prod, ll, v){ if(v == null) return ["No reading", "There's nothi
 // tornado on six scans in a row, never before it formed, and nowhere else in the storms around it. One tornado, so the wording stays "possible".
 async function frDebris(v, ll, t){ const n = v == null ? null : Math.min(1, v).toFixed(2);
   if(v == null) return ["No reading", "Too little echo here to judge."]; if(v >= 0.95) return [`CC ${n}`, "Rain or snow: everything the radar sees here is alike. Not debris."]; if(v >= 0.9) return [`CC ${n}`, "A mix, such as hail, melting snow or very heavy rain. Not debris on its own."];
-  const [ref, vel] = await Promise.all([frMate("N0B", t), frMate("N0G", t)]), z = ref ? frVal(ref, ll) : null, spin = vel ? frSpin(vel, ll) : 0;
-  if(!ref || !vel) return [`CC ${n}`, "Mixed shapes: hail, melting snow, birds or debris. Check Rain and Velocity here before trusting it."];
+  const [ref, vel] = await Promise.all([frMate("N0B", t), frMate("N0G", t)]), z = ref ? frVal(ref, ll) : null, spin = vel ? frSpin(vel, ll) : null;
+  if(!ref || spin == null) return [`CC ${n}`, "Mixed shapes: hail, melting snow, birds or debris. The app can't check for rotation here, so don't rule out debris. If there's a tornado warning, take shelter."];
   return z >= 30 && spin >= (v < 0.8 ? FR_SPIN : 40) ? [`CC ${n}`, "Possible tornado debris. It lines up with rotation and a strong echo. If you're near it, take shelter now."] : [`CC ${n}`, "Mixed shapes, but no strong rotation here, so probably hail, melting snow or birds, not debris."]; }
 async function frTip(){
   const el = $("frTip"), n = ++FR.tapN, ll = FR.tap, f = FR.files[FR.i], prod = f && FR.got.get(f.t); if(!ll || !FR.map){ el.hidden = true; FR.x?.remove(); FR.x = null; return; }
   if(!FR.x) FR.x = L.marker(ll, {interactive: false, keyboard: false, icon: L.divIcon({className: "fr-x", iconSize: [36, 36], iconAnchor: [18, 18], html: `<svg width="36" height="36" viewBox="0 0 36 36" fill="none"><g stroke="#000" stroke-width="4.5"><circle cx="18" cy="18" r="10"/><path d="M18 1v10M18 25v10M1 18h10M25 18h10"/></g><g stroke="#fff" stroke-width="2"><circle cx="18" cy="18" r="10"/><path d="M18 1v10M18 25v10M1 18h10M25 18h10"/></g></svg>`})}).addTo(FR.map); else FR.x.setLatLng(ll);
   if(!prod){ el.hidden = true; return; }
   const q = frPolar(prod, ll), far = q.km > FR_K[FR.k].km, v = far ? null : frVal(prod, ll), put = ([a, b]) => { if(n !== FR.tapN || !FR.on) return;
-    el.innerHTML = `<b>${esc(a)}</b><span>${esc(b)}</span>${far ? "" : `<small>${Math.round(q.km * 0.621)} mi from the radar · beam about ${(Math.round(RankCore.beamFt(q.km) / 100) * 100).toLocaleString()} ft up</small>`}<button type="button" aria-label="Close this reading">✕</button>`; el.hidden = false; frPlace(); };
+    const [t1, t2, t3] = el.children; t1.textContent = a; t2.textContent = b; t3.textContent = far ? "" : `${Math.round(q.km * 0.621)} mi from the radar · beam about ${(Math.round(RankCore.beamFt(q.km) / 100) * 100).toLocaleString()} ft up`; el.setAttribute("aria-live", FR.play ? "off" : "polite"); el.hidden = false; frPlace(); };
   if(far) return put(["Out of range", "This spot is too far from this radar. Pick a closer one."]);
   if(FR.k === "ref") return put(frRain(v)); if(FR.k === "vel") return put(frWind(prod, ll, v));
   if(v != null && v < 0.9 && el.hidden) put([`CC ${v.toFixed(2)}`, "Checking rain and wind here…"]); put(await frDebris(v, ll, f.t));
@@ -1975,20 +1979,21 @@ function frOpen(){
   m.on("click", e => { FR.tap = e.latlng; $("frTip").hidden = true; frTip(); }); m.on("move zoom", frPlace); m.on("zoomstart", () => { $("frTip").style.visibility = "hidden"; }); m.on("zoomend", frPlace);
   m.on("moveend", () => { if(!nexrad || FR.busy) return; frPick(); if(FR.auto && frCands()[0] && frCands()[0].id !== FR.site?.id) frLoad(); });
   FR.site = lockedSite(); FR.auto = !FR.site; if(FR.site && frKm(FR.site) > 230) m.setView([FR.site.lat, FR.site.lon], 8, {animate: false});
-  history.pushState({fr: 1}, ""); frWarns(); frLoad(); FR.timers = [setInterval(() => { if(!document.hidden) frFresh(); }, 30e3), setInterval(() => { if(!document.hidden && FR.files.length) frUI(); }, 10e3)]; $("frX").focus({preventScroll: true});
+  FR.c0 = m.getCenter(); FR.z0 = m.getZoom(); history.pushState({fr: 1}, ""); frWarns(); frLoad(); FR.timers = [setInterval(() => { if(!document.hidden) frFresh(); }, 30e3), setInterval(() => { if(!document.hidden && FR.files.length) frUI(); }, 10e3)]; $("frX").focus({preventScroll: true});
 }
 function frClose(){
   if(!FR.on) return; FR.on = false; FR.gen++; frPause(); FR.timers.forEach(clearInterval); const m = FR.map, c = m.getCenter(), z = m.getZoom(); FR.lay?.remove(); FR.lay = null; FR.x = null; FR.tap = null; m.remove(); FR.map = FR.warn = FR.me = null; FR.files = []; FR.got = new Map(); FR.refs = null; FR.site = null; FR.busy = false;
-  $("fr").hidden = true; $("frTip").hidden = true; frMsg(""); document.documentElement.style.overflow = ""; FR.inert.forEach(el => { el.inert = false; }); map.setView(c, z, {animate: false}); if(FR.wasPlay) setPlay(true); frBtn.focus({preventScroll: true});
+  $("fr").hidden = true; $("frTip").hidden = true; frMsg(""); document.documentElement.style.overflow = ""; FR.inert.forEach(el => { el.inert = false; }); if(z !== FR.z0 || kmBetween([c.lat, c.lng], [FR.c0.lat, FR.c0.lng]) > 0.5) map.setView(c, z, {animate: false}); // only if they moved it
+  while(l3Cache.size > 12) l3Cache.delete(l3Cache.keys().next().value); if(hiSite) updateHiRes(true); if(FR.wasPlay) setPlay(true); FR.closing = false; frBtn.focus({preventScroll: true});
 }
-addEventListener("popstate", () => frClose()); $("frX").addEventListener("click", () => history.state?.fr ? history.back() : frClose());
+addEventListener("popstate", () => frClose()); $("frX").addEventListener("click", () => { if(FR.closing) return; FR.closing = true; history.state?.fr ? history.back() : frClose(); }); // a second tap must not go back twice
 document.addEventListener("keydown", e => { if(FR.on && e.key === "Escape") $("frX").click(); });
 document.addEventListener("visibilitychange", () => { if(!FR.on) return; if(document.hidden) frPause(); else frFresh(); });
 $("frSeg").addEventListener("click", e => { const b = e.target.closest("button"); if(!b || b.dataset.k === FR.k) return; FR.k = b.dataset.k; frLoad(); });
 $("frPlay").addEventListener("click", () => FR.play ? frPause() : frPlay());
 $("frTip").addEventListener("click", e => { if(e.target.closest("button")){ FR.tap = null; frTip(); } });
-$("frSel").addEventListener("change", e => { const n = nexrad?.find(x => x.id === e.target.value); FR.auto = !n; if(n){ FR.site = n; if(frKm(n) > 200) FR.map.setView([n.lat, n.lon], 8, {animate: false}); } frLoad(); });
-$("frMe").addEventListener("click", async () => { const gen = FR.map; frMsg("Finding you…"); try { const ll = await getLoc(); if(FR.map !== gen) return; frMsg(""); FR.map.setView(ll, Math.max(9, FR.map.getZoom())); frWarns(); } catch { if(FR.map === gen){ frMsg("Your location is off. Turn it on for this site to use this button."); setTimeout(() => { if(/location is off/.test($("frMsg").textContent)) frMsg(""); }, 5000); } } });
+$("frSel").addEventListener("change", e => { e.target.blur(); const n = nexrad?.find(x => x.id === e.target.value); FR.auto = !n; if(n){ FR.site = n; if(frKm(n) > 200) FR.map.setView([n.lat, n.lon], 8, {animate: false}); } frLoad(); });
+$("frMe").addEventListener("click", async () => { const gen = FR.map; frMsg("Finding you…"); try { const ll = await new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), no, {enableHighAccuracy: true, timeout: 10000, maximumAge: 15000}) : no()); /* always a new fix: getLoc keeps the first one */ userLoc = ll; if(FR.map !== gen) return; frMsg(""); FR.map.setView(ll, Math.max(9, FR.map.getZoom())); frWarns(); } catch { if(FR.map === gen){ frMsg("Your location is off. Turn it on for this site to use this button."); setTimeout(() => { if(/location is off/.test($("frMsg").textContent)) frMsg(""); }, 5000); } } });
 { const tk = $("frTicks"), to = e => { const r = tk.getBoundingClientRect(), n = FR.files.length; if(!n) return; frPause(); const i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); if(i !== FR.i) frShow(i); };
   tk.addEventListener("pointerdown", e => { tk.setPointerCapture(e.pointerId); to(e); }); tk.addEventListener("pointermove", e => { if(tk.hasPointerCapture(e.pointerId)) to(e); });
   tk.addEventListener("keydown", e => { const d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if(d){ e.preventDefault(); frPause(); frShow(Math.max(0, Math.min(FR.files.length - 1, FR.i + d))); } }); }
