@@ -75,4 +75,10 @@ for nm,a_,b_ in(('no rain showing',0,5),('rain likely',5,10),('strong likely',10
     for i in al: s=SC[i];mk=s[3]&sea;q=N.maximum_filter(V[i],5);x=mk&(q>=a_)&(q<b_);r=N.maximum_filter(s[2],5);z+=[x.sum(),(x&(r>=20)).sum(),(x&(r>=35)).sum(),(x&(r>=45)).sum()]
     print(f'  {nm}: rain {z[1]/z[0]*100:.1f}%, strong {z[2]/z[0]*100:.1f}%, intense {z[3]/z[0]*100:.1f}%')
 # what a tap says: how often real radar had it within 5 / 10 miles, by picture level
+print('under a strong storm on radar, the page would say (strongest within 5 mi):')
+for nm,sel in(('all',al),('ordinary days',al[~st])):
+  for k,t in((1,35),(2,45)):
+    z=np.zeros(4)
+    for i in sel: s=SC[i];x=(s[2]>=t)&s[3]&sea;q=N.maximum_filter(V[i],5);z+=[x.sum(),(x&(q<5)).sum(),(x&(q>=5)&(q<10)).sum(),(x&(q>=10)).sum()]
+    print(f'  {nm} {t} dBZ: nothing {z[1]/z[0]*100:.0f}%, rain {z[2]/z[0]*100:.0f}%, strong {z[3]/z[0]*100:.0f}%')
 m=export(fit(al)); m['cut']=np.array(cut,np.float32); np.savez_compressed('sea-model.npz',**m); import os; print('model',os.path.getsize('sea-model.npz'),'bytes')

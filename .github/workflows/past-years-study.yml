@@ -4,26 +4,36 @@ name: Past years study
 on:
   push:
     branches: [past-years-study]
-    paths: [".github/workflows/past-years-study.yml"]
+    paths: ["study/sea/**", ".github/workflows/past-years-study.yml"]
 
 permissions:
   contents: write
 
 jobs:
-  live:
+  train:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           ref: offshore-radar
+      - uses: actions/checkout@v4
+        with:
+          path: s
+      - uses: actions/checkout@v4
+        with:
+          ref: offshore-files
+          path: g
+      - uses: actions/checkout@v4
+        with:
+          ref: offshore-storms
+          path: g2
+        continue-on-error: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 -m pip install -q --disable-pip-version-check numpy requests scipy h5py
+      - run: python3 -m pip install -q --disable-pip-version-check numpy scipy scikit-learn joblib
+      - run: cp -n g2/*.npz g/ || true; ls g; python3 s/study/sea/train.py
       - run: |
-          for i in 60 50 40 30 20 10; do python3 scripts/sea.py data/gulf.json $(date -u -d "-$i min" +%Y-%m-%dT%H:%M:%S) || true; done
-          time python3 scripts/sea.py; python3 scripts/sea.py
-          for t in 2026-12-23T15:36:00 2026-12-23T00:03:00 2026-06-15T01:46:00 2026-01-01T00:04:00; do python3 scripts/sea.py /tmp/$(echo $t | tr -d :).json $t || true; done
-          mkdir o && cp data/gulf.json /tmp/*.json o/ && cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
-          cp ../scripts/sea-model.npz . && git add -A && git commit -qm "Offshore live trial (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
+          mkdir o && mv sea-model.npz o/ && cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          git add -A && git commit -qm "Offshore model (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
