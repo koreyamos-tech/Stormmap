@@ -1,8 +1,7 @@
-// Trial of the new pick formula on live data: prints, saves nothing.
-import { createRequire } from 'module'; import { readFileSync } from 'fs'; const R = createRequire(import.meta.url)(process.cwd() + '/rank-core.js');
-const getJSON = async u => { const r = await fetch(u, { headers: { 'User-Agent': 'Stormline (github.com/koreyamos-tech/Stormmap)' }, signal: AbortSignal.timeout(60000) }); if (!r.ok) { const e = new Error(new URL(u).host + ' ' + r.status); e.status = r.status; throw e; } return r.json(); };
-const O = 'https://www.spc.noaa.gov/products/outlook/', [cat, torn] = await Promise.all([getJSON(O + 'day1otlk_cat.nolyr.geojson'), getJSON(O + 'day1otlk_torn.nolyr.geojson')]);
-const storms = JSON.parse(readFileSync('data/storms.json', 'utf8')), towns = JSON.parse(readFileSync('data/towns.json', 'utf8')); console.log('storms', { ...storms, uh: storms.uh.length }, 'risk levels', cat.features.map(f => f.properties.LABEL).join(' '));
-for (const s of [null, storms]) { const r = await R.computeTargets({ cat, torn, towns, getJSON, storms: s }); console.log(`\n${s ? 'NEW' : 'OLD'} f=${r.f} scanned ${r.scanned}`);
-  for (const p of R.pickBy(r.cands || [], 'chase')) console.log(p.place.padEnd(34), 'chase', p.chase.toFixed(1), 'spc', p.spc, 'env', p.env.toFixed(1), 'tp', p.tp, 'uh', p.uh, 'torP', p.torP, 'any', p.tor.any, 'learn', p.learn.d); if (s) console.log('row', JSON.stringify(r.gridF[0])); }
-// a phone opening without the file: same as OLD
+// Why don't the wind and moisture profiles save? Prints only.
+import { createRequire } from 'module'; const R = createRequire(import.meta.url)(process.cwd() + '/rank-core.js');
+const g = (await (await fetch('https://raw.githubusercontent.com/koreyamos-tech/Stormmap/data/data/learn-grid.json')).json())['2026-12-23'], pts = g.rows.map(r => ({ lat: r[0], lon: r[1], ms: r[13] * 3600e3 }));
+let n = 0; const getJSON = async u => { const t = Date.now(); try { const r = await fetch(u, { signal: AbortSignal.timeout(60000) }), b = await r.text(); console.log(`call ${++n}: ${r.status} ${Date.now() - t} ms, url ${u.length}, body ${b.length}`, r.ok ? '' : b.slice(0, 400)); if (!r.ok) { const e = new Error('open-meteo ' + r.status); e.status = r.status; throw e; } return JSON.parse(b); } catch (e) { console.log('  error', Date.now() - t, 'ms', e.name, e.message, e.cause?.code || ''); throw e; } };
+console.log(pts.length, 'spots');
+try { const x = await R.profileExtras(pts, getJSON); console.log('saved', x.filter(Boolean).length, x[0], x[60]); } catch (e) { console.log('FAILED', e.message); }
+for (const size of [25, 10]) { try { const out = []; for (let i = 0; i < pts.length && i < 50; i += size) out.push(...await R.profileExtras(pts.slice(i, i + size), getJSON)); console.log('in groups of', size, 'saved', out.filter(Boolean).length); } catch (e) { console.log('in groups of', size, 'FAILED', e.message); } }

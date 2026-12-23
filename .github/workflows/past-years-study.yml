@@ -16,19 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: better-picks
+          ref: main
       - uses: actions/checkout@v4
         with:
           path: s
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests && python3 -c "import eccodes"
-      - run: |
-          time python3 scripts/storms.py
-          python3 scripts/storms.py
-          for d in 2025-03-15T07:10:00 2025-03-15T09:00:00 2025-03-15T13:50:00 2025-03-15T22:50:00 2025-03-16T02:30:00; do python3 scripts/storms.py /tmp/x.json $d; done
-          node s/study/trial.mjs
+      - run: node s/study/trial.mjs
