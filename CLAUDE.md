@@ -51,9 +51,17 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - **Picks learn from very little:** `learn-grid.json` had 8 saved mornings, 4 with severe weather. A morning is saved between 13Z and
   17Z from the 13Z outlook; until Dec 23 one issued before 12:50Z was skipped (Dec 14 and 15 lost, recovered from
   `data/learn-backfill.json`).
-- The ranking uses SPC risk, CAPE, CIN, dewpoint and 10 m to 850/500 mb shear. Low-level spin (helicity), cloud base, lapse rates and
-  column moisture are saved each morning since Dec 23 (`profileExtras`, `learn-grid.json x`) and compared in `fitExtras`, not used yet.
-  Proposed next: learn from past years (HRRR archive back to 2018 at Open-Meteo, plus Iowa State's old outlooks and reports).
+- The environment score uses CAPE, CIN, dewpoint and 10 m to 850/500 mb shear. Low-level spin (helicity), cloud base, lapse rates and
+  column moisture are saved each morning since Dec 23 (`profileExtras`, `learn-grid.json x`) and compared in `fitExtras`. In the past-years study they added little.
+- **The pick formula (Dec 23, 2026):** today's targets use `PAST` / `pastScore` in `rank-core.js`: SPC risk level, SPC tornado odds, the environment score and
+  the HRRR's simulated low-level rotation (0-3 km updraft helicity, strongest within ~25 mi over the next 17 hours of the storm day; overnight, 13Z to 05Z from a long run). Fitted on 1,538 risk days
+  since 2021 (branch `past-years-study`, `study/README.md`). On held-out years the #1 pick had a tornado within 25 mi on 8.8% of days (old 6.2%) and severe
+  weather on 38.9% (old 33.7%). Its tornado odds matched what happened; the old formula's were about half, so they are raised 1.6x where it is still used.
+- `scripts/storms.py` (Python, eccodes) writes `data/storms.json` from NOAA's HRRR archive when a new run is out; the page reads it for "Fresh rescan". If it
+  is missing or 7+ hours old, and for tomorrow and Day 3, the old half-SPC, half-environment formula is used (`f: 1` instead of `2` in saved data).
+- Changing how `storms.py` measures rotation means refitting: the study read the same file for every past day (`study/uh_all.py`).
+- Learned corrections to picks and tornado odds only use mornings made with the new formula, and need 10 of them with severe weather: replayed on past
+  years, the correction learned from 9 mornings made no difference.
 - **Couplets:** looks don't predict tornadoes, lasting does. Of 4,762 finds, 90% were outside warnings and 4 of those matched a
   tornado; most were seen on one scan. `cplSolid` (index.html) decides what is shown up front: in a warning, or 2+ scans with a raw chance of 12%+,
   or 4+ scans. It lists 19% and caught the same 49 tornado reports as the full list. Everything is still logged and learned from.

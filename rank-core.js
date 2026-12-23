@@ -84,6 +84,27 @@
     return {dn, tp: Math.round(tp), sig};
   }
 
+  // ---------- the pick formula from past years ----------
+  // Fitted on 1,538 days with a severe risk (Jan 2021 - Dec 2026, 125,687 spots; branch past-years-study): SPC's risk level, SPC's tornado odds,
+  // the environment score above, and how strongly the HRRR's own simulated storms rotate low down (0-3 km) within 25 miles. Tested on years it
+  // hadn't seen, its #1 pick had a tornado within 25 miles on 9% of days (6% for the old formula) and severe weather on 39% (34%).
+  // tor and sev: chance of a tornado / any severe report within 25 miles, as [start, risk level, ln(1 + SPC tornado %), environment, ln(1 + rotation)].
+  // map turns the mix of the two into the 0-10 score people know, so an 8 is as rare as it always was. oldOdds: over the same days, tornadoes
+  // came about twice as often near the old formula's picks as its odds said, so where that formula is still used its odds are raised.
+  const PAST = { days: 1538, tor: [-6.3984, 0.0468, 1.2976, 0.0401, 0.382], sev: [-3.6055, 0.5044, -0.1688, 0.0135, 0.3081], wt: 0.7, oldOdds: 1.6,
+    map: [[-5.19, 0.5], [-4.88, 1], [-4.42, 1.8], [-4.07, 2.52], [-3.66, 3.41], [-3.02, 4.36], [-2.58, 5.09], [-1.99, 6.04], [-1.55, 6.77], [-0.94, 7.93], [-0.35, 9.11], [0.22, 9.67], [1.39, 9.9]] };
+  function pastScore(p, uh) {
+    const x = [1, CAT_SCORE[p.dn] || 0, Math.log1p(p.tp || 0), p.env || 0, Math.log1p(Math.max(0, uh))], dot = w => w.reduce((s, v, i) => s + v * x[i], 0), t = dot(PAST.tor);
+    return { score: lerp(PAST.map.map(m => m[0]), PAST.map.map(m => m[1]), PAST.wt * t + (1 - PAST.wt) * dot(PAST.sev)), torP: 1 / (1 + Math.exp(-t)) };
+  }
+  // Simulated rotation (m2/s2) at a spot from data/storms.json (scripts/storms.py), or null outside it. stormsOK: complete, and recent enough to use.
+  const grid = S => { if (!S._b) { let b = null; try { b = Uint8Array.from(atob(S.uh), c => c.charCodeAt(0)); } catch { } if (!b || !(b.length > 0) || b.length !== S.ny * S.nx || !(S.d > 0) || !isFinite(S.la0) || !isFinite(S.lo0)) b = []; Object.defineProperty(S, "_b", { value: b, enumerable: false }); } return S._b; };
+  const stormsOK = (S, now) => !!(S && S.uh && now - Date.parse(S.made) < 7 * 3600e3 && now - Date.parse(S.made) > -3600e3 && now - Date.parse(S.run) < 15 * 3600e3 && grid(S).length);
+  function stormAt(S, lat, lon) {
+    const b = grid(S), y = Math.round((lat - S.la0) / S.d), x = Math.round((lon - S.lo0) / S.d);
+    return y < 0 || x < 0 || y >= S.ny || x >= S.nx ? null : Math.exp(b[y * S.nx + x] / 40) - 1;
+  }
+
   // ---------- learning: corrections fitted from verified storm days (scripts/learn.mjs -> data/learn.json) ----------
   let LEARN = null;
   function setLearn(l) { LEARN = l && l.v === 1 ? l : null; }
@@ -92,7 +113,7 @@
   function learnFeats(p) { return { cat: CAT_SCORE[p.dn] || 0, tp: p.tp || 0, env: p.env || 0, lsh: p.lsh || 0, dsh: p.dsh || 0, cape: Math.min(p.cape || 0, 4000), watch: p.inTorWatch ? 1 : 0 }; }
   // Score points to add or take away, by ingredient. Zero until the fit beats the original formula on held-out storm days.
   function learnDelta(p) {
-    const r = LEARN && LEARN.rank; if (!r || !r.active) return { d: 0, parts: [] };
+    const r = LEARN && LEARN.rank; if (!r || !r.active || (r.f || 1) !== (p.torP != null ? 2 : 1)) return { d: 0, parts: [] }; // fitted on the same formula only
     const x = learnFeats(p), parts = [];
     for (const f of r.feats) { const d = f.w * (x[f.k] - f.mean) / f.sd / Math.max(r.b, 0.15) * r.trust; if (Math.abs(d) >= 0.05) parts.push({ name: f.name, d: +d.toFixed(2) }); }
     const d = clamp(parts.reduce((s, q) => s + q.d, 0), -r.cap, r.cap);
@@ -219,7 +240,7 @@
 
   // day 1 = today (next 12 h of HRRR). day 2/3 = SPC's Day 2/3 window, 10 AM–midnight Central, HRRR where it reaches, GFS after that,
   // and GFS as a second opinion on every target.
-  async function computeTargets({cat, torn, prob = null, watches = [], towns = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now(), day = 1}) {
+  async function computeTargets({cat, torn, prob = null, watches = [], towns = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now(), day = 1, storms = null}) {
     let pool = cat.features.filter(f => f.properties.DN >= 4);
     if (!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
     if (!pool.length) return {picks: [], scanned: 0, none: true};
@@ -255,7 +276,7 @@
       return ch.map((_, i) => ({hrrr: res[0][i], gfs: res[1] ? res[1][i] : null}));
     }));
     const env = parts.flat();
-    const watchTor = watches.filter(w => w.properties.type === "TOR");
+    const watchTor = watches.filter(w => w.properties.type === "TOR"), useStorms = day === 1 && stormsOK(storms, now); // without today's simulated storms, and for later days: the old half-and-half formula
     const scored = pts.map((p, i) => {
       const H = env[i]?.hrrr?.hourly, G = env[i]?.gfs?.hourly; if (!H && !G) return null;
       const gAt = ms => { if (!G) return null; const k = G.time.findIndex(t => new Date(t + "Z").getTime() === ms); return k < 0 ? null : evalHour(G, k); };
@@ -272,8 +293,9 @@
       const spc = Math.min(10, (CAT_SCORE[p.dn] || 0) + torBonus + (p.sig ? 1 : 0));
       const inTorWatch = day === 1 && watchTor.some(w => inGeom(p.lon, p.lat, w.geometry));
       const disagree = best.agree ? Math.min(1.5, best.agree.diff * 0.2) : 0;
-      const score = clamp(0.5 * spc + 0.5 * best.env + (inTorWatch ? 0.5 : 0) - disagree, 0, 10);
-      return {...p, ...best, spc, inTorWatch, score};
+      const uh = useStorms ? stormAt(storms, p.lat, p.lon) : null, P = uh == null ? null : pastScore({dn: p.dn, tp: p.tp, env: best.env}, uh);
+      const score = clamp((P ? P.score : 0.5 * spc + 0.5 * best.env) + (inTorWatch ? 0.5 : 0) - disagree, 0, 10);
+      return {...p, ...best, spc, inTorWatch, score, ...(P ? {uh: Math.round(uh), torP: +P.torP.toFixed(4)} : {})};
     }).filter(Boolean).sort((a, b) => b.score - a.score);
     // Keep the 12 best chase spots (at least 100 km apart), score photo value for all of them,
     // then blend: overall = 65% chase + 35% photo. The page picks the top 5 for whichever mode is selected.
@@ -292,8 +314,8 @@
       finalize(p, now);
       Object.assign(p, describePlace(towns, p.lat, p.lon));
     });
-    return {cands, scanned: scored.length, day, window: win.map(x => new Date(x).toISOString()), grid: pts.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)]),
-      gridF: scored.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2), p.dn, p.tp || 0, p.sig ? 1 : 0, +p.env.toFixed(2), Math.round(p.cape), +p.dsh.toFixed(1), +p.lsh.toFixed(1), Math.round(p.tdF), Math.round(p.cin), p.inTorWatch ? 1 : 0, +p.score.toFixed(2), Math.round(Date.parse(p.time) / 3600e3)])}; // last: the peak hour (hours since 1970), for profileExtras
+    return {cands, scanned: scored.length, day, f: useStorms ? 2 : 1, stormRun: useStorms ? storms.run : null, window: win.map(x => new Date(x).toISOString()), grid: pts.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2)]),
+      gridF: scored.map(p => [+p.lat.toFixed(2), +p.lon.toFixed(2), p.dn, p.tp || 0, p.sig ? 1 : 0, +p.env.toFixed(2), Math.round(p.cape), +p.dsh.toFixed(1), +p.lsh.toFixed(1), Math.round(p.tdF), Math.round(p.cin), p.inTorWatch ? 1 : 0, +p.score.toFixed(2), Math.round(Date.parse(p.time) / 3600e3), p.uh ?? null])}; // last two: the peak hour (hours since 1970, for profileExtras) and the simulated rotation
   }
 
   // Fill in hodographs for any candidates missing them (one request for all).
@@ -577,11 +599,12 @@
   const lerp = (xs, ys, x) => { if (x <= xs[0]) return ys[0]; for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1]); return ys[ys.length - 1]; };
   function tornadoOdds(p, hrs) {
     const stp = stpOf(p), spc = p.tp || 1;
-    let m = stp < 0.5 ? 0.5 : stp < 1 ? 0.8 : stp < 3 ? 1 + (stp - 1) * 0.15 : stp < 6 ? 1.3 + (stp - 3) * 0.1 : 1.8;
+    const m = stp < 0.5 ? 0.5 : stp < 1 ? 0.8 : stp < 3 ? 1 + (stp - 1) * 0.15 : stp < 6 ? 1.3 + (stp - 3) * 0.1 : 1.8;
     const rd = p.radar;
-    if (rd && hrs <= 2) m *= rd.mode === "discrete" ? 1.3 : rd.mode === "messy" ? 0.8 : rd.mode === "none" && hrs <= 1 ? 0.6 : 1;
-    const mul = LEARN && LEARN.tor && LEARN.tor.active ? LEARN.tor.mul : 1; // learned: tornadoes really seen near past picks vs. the odds given
-    const any = clamp(spc * m * mul, 0.5, Math.min(45, spc * 2.2 * Math.max(1, mul)));
+    const rm = !rd || hrs > 2 ? 1 : rd.mode === "discrete" ? 1.3 : rd.mode === "messy" ? 0.8 : rd.mode === "none" && hrs <= 1 ? 0.6 : 1;
+    // New formula: the chance fitted on past years, nudged by live radar and by tornadoes really seen near its own past picks (learn.mjs fitTor).
+    const mul = p.torP == null ? PAST.oldOdds : LEARN && LEARN.tor && LEARN.tor.active && LEARN.tor.f === 2 ? LEARN.tor.mul : 1;
+    const any = p.torP != null ? clamp(100 * p.torP * rm * mul, 0.5, 60) : clamp(spc * m * rm * mul, 0.5, Math.min(45, spc * 2.2 * Math.max(1, mul)));
     // If a tornado forms: split by STP, in the spirit of SPC's STP climatology for supercell tornadoes.
     const X = [0, 1, 3, 6, 9];
     let weak = lerp(X, [92, 85, 72, 58, 45], stp), violent = lerp(X, [0.5, 1.5, 4, 8, 13], stp);
@@ -659,5 +682,5 @@
     return out;
   }
 
-  return {torProbAt, temperCouplet, setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, profileExtras, EXTRAS, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS};
+  return {torProbAt, temperCouplet, setLearn, getLearn, learnFeats, learnDelta, calCouplet, VCOL, velFromRGBA, beamFt, torChance, scanCouplets, pngRGBA, hodograph, addHodos, profileExtras, EXTRAS, addRadar, finalize, realistic, tornadoOdds, stpOf, CAT_SCORE, clamp, inGeom, kmBetween, spcAt, evalHour, photoScore, describePlace, computeTargets, pickBy, HOURS, PAST, pastScore, stormAt, stormsOK};
 });

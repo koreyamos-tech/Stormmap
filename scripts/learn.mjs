@@ -51,13 +51,15 @@ function fit(X, y, w, lam, free = 2) {
 }
 const loss = (X, y, w, th) => { let s = 0, n = 0; for (let i = 0; i < X.length; i++) { const p = clamp(sig(X[i].reduce((a, v, j) => a + v * th[j], 0)), 1e-6, 1 - 1e-6); s -= w[i] * (y[i] * Math.log(p) + (1 - y[i]) * Math.log(1 - p)); n += w[i]; } return [s, n]; };
 
+// Only mornings ranked with the formula from past years (f 2, since Dec 23, 2026), and at least 10 of them with severe weather: replayed on 1,538
+// past days, a correction learned from 9 mornings made no difference.
 export function fitRank(LG) {
-  const days = Object.entries(LG || {}).filter(([, d]) => d.final && d.hit && d.rows.length >= 5);
+  const days = Object.entries(LG || {}).filter(([, d]) => d.f === 2 && d.final && d.hit && d.rows.length >= 5);
   const S = []; // {day, x, y, w}
   for (const [key, d] of days) { const w = Math.min(1, 40 / d.rows.length); d.rows.forEach((r, i) => S.push({ day: key, x: rowX(r), y: d.hit[i] === 2 ? 1 : d.hit[i] === 1 ? 0.5 : 0, w })); }
   const eventDays = days.filter(([, d]) => d.hit.some(h => h > 0)).length, pos = S.filter(s => s.y > 0).length;
-  const out = { active: false, days: days.length, eventDays, n: S.length, pos, cap: 1.5, need: { eventDays: 3, pos: 15, n: 150 } };
-  if (eventDays < 3 || pos < 15 || S.length < 150) return out;
+  const out = { f: 2, active: false, days: days.length, eventDays, n: S.length, pos, cap: 1.5, need: { eventDays: 10, pos: 15, n: 150 } };
+  if (eventDays < 10 || pos < 15 || S.length < 150) return out;
   const W = S.reduce((s, q) => s + q.w, 0);
   const stats = FEATS.map(([k, name]) => { const mean = S.reduce((s, q) => s + q.w * q.x[k], 0) / W, sd = Math.sqrt(S.reduce((s, q) => s + q.w * (q.x[k] - mean) ** 2, 0) / W); return { k, name, mean, sd }; }).filter(f => f.sd > 1e-6);
   const row = (q, full) => [1, q.x.score, ...(full ? stats.map(f => (q.x[f.k] - f.mean) / f.sd) : [])];
@@ -89,10 +91,10 @@ export function fitExtras(LG, need = 10) {
   return out;
 }
 export function fitTor(sc) {
-  const picks = Object.values(sc?.days || {}).filter(d => d.final && d.d1?.feat).flatMap(d => d.d1.feat).filter(p => p.hit && p.tor != null);
+  const picks = Object.values(sc?.days || {}).filter(d => d.final && d.d1?.feat).flatMap(d => d.d1.feat).filter(p => p.f === 2 && p.hit && p.tor != null); // picks made with the formula from past years
   const E = picks.reduce((s, p) => s + p.tor / (p.mul || 1) / 100, 0), Hh = picks.filter(p => p.hit.tor > 0).length;
   const mul = clamp((Hh + 3) / (E + 3), 0.6, 1.6);
-  return { n: picks.length, expected: +E.toFixed(2), hits: Hh, mul: +mul.toFixed(3), active: picks.length >= 30 && Math.abs(mul - 1) >= 0.05, need: 30 };
+  return { f: 2, n: picks.length, expected: +E.toFixed(2), hits: Hh, mul: +mul.toFixed(3), active: picks.length >= 30 && Math.abs(mul - 1) >= 0.05, need: 30 };
 }
 // Target timing: how far the morning board's peak hour was from when the nearest tornado (or, on a day with none, the
 // nearest severe report) really happened, for picks that had one within 50 mi. Learned as one shift in hours, pulled toward
@@ -319,10 +321,11 @@ const pct = f => `${Math.round(Math.abs(f - 1) * 100)}%`;
 export function updateLearn({ now = Date.now() } = {}) {
   const out = { v: 1, updated: new Date(now).toISOString(), rank: fitRank(read("data/learn-grid.json")), extras: fitExtras(read("data/learn-grid.json")), tor: fitTor(read("data/scorecard.json")), couplet: fitCouplet(read("data/couplets.json")), timer: fitTimer(read("data/timers.json"), read("data/learn.json")?.timer), timing: fitTiming(read("data/scorecard.json"), !!read("data/learn.json")?.timing?.active), crowd: fitCrowd(read("data/couplets.json"), !!read("data/learn.json")?.crowd?.active), crowdT: fitCrowdTargets(read("data/scorecard.json"), !!read("data/learn.json")?.crowdT?.active) };
   const N = [], r = out.rank, t = out.tor, c = out.couplet, a = out.timer.arrive2.n >= out.timer.arrive2.need ? out.timer.arrive2 : out.timer.arrive, p = out.timer.pass;
+  if (read("data/targets.json")?.f === 2) N.push("Picks: today's targets use a formula fitted on 1,538 storm-risk days since 2021. New in it: how strongly the HRRR forecast model's own simulated storms rotate near each spot. Tested on years it hadn't seen, the #1 pick had a tornado within 25 miles on 9% of days (6% with the old formula) and severe weather on 39% (34%).");
   if (r.active) { const top = [...r.feats].sort((x, y) => Math.abs(y.w) - Math.abs(x.w)).slice(0, 3).filter(f => Math.abs(f.w) > 0.02);
-    N.push(`Rankings: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the original formula by ${(r.skill * 100).toFixed(1)}%.`); }
-  else N.push(r.feats ? `Rankings: ${r.days} verified storm days studied, but the corrections didn't beat the original formula on days held back for testing, so rankings are unchanged.`
-    : `Rankings: collecting. ${r.eventDays} of ${r.need.eventDays} storm days with severe weather verified so far (${r.n} checked spots, ${r.pos} with severe weather nearby).`);
+    N.push(`Fine-tuning picks: adjusted from ${r.days} verified storm days (${r.n} checked spots). ${top.map(f => `${f.name} counts ${f.w > 0 ? "more" : "less"}`).join("; ")}. On days it hadn't seen, this beat the formula by ${(r.skill * 100).toFixed(1)}%.`); }
+  else N.push(r.feats ? `Fine-tuning picks: ${r.days} verified storm days studied, but the corrections didn't beat the formula on days held back for testing, so rankings are unchanged.`
+    : `Fine-tuning picks from this app's own days: collecting. ${r.eventDays} of ${r.need.eventDays} storm days with severe weather verified so far (${r.n} checked spots, ${r.pos} with severe weather nearby).`);
   { const x = out.extras, best = [...x.feats].filter(f => f.auc != null).sort((p, q) => Math.abs(q.auc - 0.5) - Math.abs(p.auc - 0.5)).slice(0, 3);
     N.push(x.days < x.need ? `New ingredients (low-level spin, cloud base, lapse rates, moisture): collecting (${x.days} of ${x.need} storm days with severe weather).`
       : `New ingredients: over ${x.days} storm days spots that got severe weather most often stood out by ${best.map(f => `${f.auc >= 0.5 ? "higher" : "lower"} ${f.name} (${Math.round(Math.max(f.auc, 1 - f.auc) * 100)}% of the time)`).join(", ")}; today's score manages ${Math.round((x.score ?? 0.5) * 100)}%. Best of ${x.feats.length} tried, so partly luck. Not used in picks yet.`); }

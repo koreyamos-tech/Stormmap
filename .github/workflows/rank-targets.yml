@@ -95,6 +95,14 @@ jobs:
           node-version: 22
       - name: Install the readers for satellite lightning files and super-res radar files (one install, so neither removes the other)
         run: npm install --no-save --no-audit --no-fund h5wasm@0.10.3 seek-bzip@2.0.0 || npm install --no-save --no-audit --no-fund seek-bzip@2.0.0 || echo "readers not installed; offshore lightning and the shadow couplet detector are skipped this run"
+      # The forecast model reader for the pick formula (scripts/storms.py). If this fails, the job still runs and rankings use the old formula.
+      - uses: actions/setup-python@v5
+        continue-on-error: true
+        with:
+          python-version: "3.12" # the reader has no build for the newest Python
+      - name: Install the forecast model reader
+        continue-on-error: true
+        run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests && python3 -c "import eccodes"
       - name: Rank targets, update scorecards, scan couplets
         env:
           STORE_DIR: store
