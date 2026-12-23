@@ -4,36 +4,25 @@ name: Past years study
 on:
   push:
     branches: [past-years-study]
-    paths: ["study/sea/**", ".github/workflows/past-years-study.yml"]
+    paths: [".github/workflows/past-years-study.yml"]
 
 permissions:
   contents: write
 
 jobs:
-  train:
+  live:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           ref: offshore-radar
-      - uses: actions/checkout@v4
-        with:
-          path: s
-      - uses: actions/checkout@v4
-        with:
-          ref: offshore-files
-          path: g
-      - uses: actions/checkout@v4
-        with:
-          ref: offshore-storms
-          path: g2
-        continue-on-error: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 -m pip install -q --disable-pip-version-check numpy scipy scikit-learn joblib
-      - run: cp -n g2/*.npz g/ || true; ls g; python3 s/study/sea/train.py
+      - run: python3 -m pip install -q --disable-pip-version-check numpy requests scipy h5py
       - run: |
-          mkdir o && mv sea-model.npz o/ && cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
-          git add -A && git commit -qm "Offshore model (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
+          for i in $(seq 90 -5 5); do python3 scripts/sea.py data/gulf.json $(date -u -d "-$i min" +%Y-%m-%dT%H:%M:%S) || true; done
+          time python3 scripts/sea.py; python3 -c "import json;j=json.load(open('data/gulf.json'));t=[f['t'] for f in j['frames']];print('[sea] frames',len(t),'minutes back',[round((t[-1]-x)/6e4) for x in t])"
+          mkdir o && cp data/gulf.json /tmp/*.json o/ && cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          cp ../scripts/sea-model.npz . && git add -A && git commit -qm "Offshore live trial (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
