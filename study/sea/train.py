@@ -33,27 +33,46 @@ for q in range(5):
     te=np.flatnonzero(fold==q)
     for i,p in zip(te,Parallel(4)(delayed(prob)(m,SC[i]) for i in te)): P[i]=p
     print('group',q,round(time.time()-t0),'s',flush=True)
-sea=good&w; cut=[]
+sea=good&w; cut=[]; LEAN=(1.0,1.25,1.25)  # on a platform a missed storm is worse than a false alarm
 for k,t in enumerate(TH):  # the cut where the picture covers as much sea as radar does, over all scenes, on dates it wasn't fitted on
-    o=sum(int(((s[2]>=t)&s[3]&sea).sum()) for s in SC); a=np.concatenate([P[i][k][s[3]&sea&(P[i][k]>.02)] for i,s in enumerate(SC)]); cut.append(float(np.sort(a)[-o]))
+    o=sum(int(((s[2]>=t)&s[3]&sea).sum()) for s in SC); a=np.concatenate([P[i][k][s[3]&sea&(P[i][k]>.02)] for i,s in enumerate(SC)]); cut.append(float(np.sort(a)[-int(o*LEAN[k])]))
 print('cuts',[round(c,3) for c in cut])
+V={i:tidy(level(P[i],cut),SC[i][1][4]) for i in range(len(SC))}; LV=(5,10,13)
 def table(name,ix,reg,ref=1):
     o=[]
     for k,t in enumerate(TH):
         a=np.zeros(5)
-        for i in ix: s=SC[i]; mk=s[3]&reg if ref else reg&(s[2]>0); ob=(s[2]>=t)&mk; fc=P[i][k]>=cut[k]; a+=[ob.sum(),(ob&near(fc,4)).sum(),(fc&mk).sum(),(fc&mk&near(s[2]>=t,4)).sum(),(ob&near(fc,2)).sum()]
+        for i in ix: s=SC[i]; mk=s[3]&reg if ref else reg&(s[2]>0); ob=(s[2]>=t)&mk; fc=V[i]>=LV[k]; a+=[ob.sum(),(ob&near(fc,4)).sum(),(fc&mk).sum(),(fc&mk&near(s[2]>=t,4)).sum(),(ob&near(fc,2)).sum()]
         o.append(f'{("rain","strong","intense")[k]} found {a[1]/max(a[0],1)*100:.0f}% (5 mi {a[4]/max(a[0],1)*100:.0f}%) right {a[3]/max(a[2],1)*100:.0f}% area x{a[2]/max(a[0],1):.2f}')
     print(f'{name:26s} n={len(ix):3d} | '+' | '.join(o),flush=True)
 al=np.arange(len(SC)); st=np.array([s[4] for s in SC]); hr=np.array([int(s[0][11:13]) for s in SC]); mo=np.array([int(s[0][5:7]) for s in SC])
 print('\nwithin 10 miles, on dates it never saw'); table('water, all',al,sea); table('water, stormy scenes',al[st],sea); table('water, ordinary days',al[~st],sea); table('land + water',al,good)
 night=(hr<11); table('water, night',al[night],sea); table('water, day',al[(hr>=14)&(hr<23)],sea); table('water, May-Oct',al[(mo>=5)&(mo<=10)],sea); table('water, Nov-Apr',al[(mo<5)|(mo>10)],sea)
 ring=(dist>=230)&(dist<330)&w; print('\nfar from radar (143-205 miles out), where radar sees only tall storms: of what radar did see'); 
-for k,t in enumerate(TH): a=np.zeros(2); [a.__iadd__([((SC[i][2]>=t)&ring).sum(),((SC[i][2]>=t)&ring&near(P[i][k]>=cut[k],4)).sum()]) for i in al]; print(f'  {t} dBZ: the picture had it within 10 mi {a[1]/max(a[0],1)*100:.0f}% of the time ({int(a[0])} boxes)')
-fa=[int(((P[i][1]>=cut[1])&SC[i][3]&sea).sum()) for i in al if not ((SC[i][2]>=35)&SC[i][3]&sea).any()]; print(f'\nscenes with no strong echo on the water anywhere: {len(fa)}; the picture showed a strong storm in {sum(x>0 for x in fa)}, 5+ boxes in {sum(x>=5 for x in fa)}')
+for k,t in enumerate(TH): a=np.zeros(2); [a.__iadd__([((SC[i][2]>=t)&ring).sum(),((SC[i][2]>=t)&ring&near(V[i]>=LV[k],4)).sum()]) for i in al]; print(f'  {t} dBZ: the picture had it within 10 mi {a[1]/max(a[0],1)*100:.0f}% of the time ({int(a[0])} boxes)')
+fa=[int(((V[i]>=10)&SC[i][3]&sea).sum()) for i in al if not ((SC[i][2]>=35)&SC[i][3]&sea).any()]; print(f'\nscenes with no strong echo on the water anywhere: {len(fa)}; the picture showed a strong storm in {sum(x>0 for x in fa)}, 5+ boxes in {sum(x>=5 for x in fa)}')
 bl=np.zeros((2,4))
 for i in al:
     s=SC[i];mk=s[3]&sea;ob=(s[2]>=35)&mk
     for j,fc in enumerate((near(s[1][4]>0,2)&mk,(s[1][0]<215)&mk)): bl[j]+=[ob.sum(),(ob&near(fc,4)).sum(),fc.sum(),(fc&near(s[2]>=35,4)).sum()]
 for n,a in zip(('lightning alone','cold cloud alone'),bl): print(f'{n}: strong found {a[1]/a[0]*100:.0f}% right {a[3]/a[2]*100:.0f}% area x{a[2]/a[0]:.2f}')
+print('\nwhole storms on the water (35+ dBZ touching boxes, by size in square miles): shown as strong within 10 miles / as at least rain within 10 miles')
+for lo_,hi_ in((3,8),(8,30),(30,100),(100,1e9)):
+    z=np.zeros(3)
+    for i in al:
+        s=SC[i];n,c=N.label((s[2]>=35)&s[3]&sea,np.ones((3,3)))
+        if not c: continue
+        ix=np.arange(1,c+1);sz=N.sum_labels(np.ones_like(n),n,ix);ok=(sz>=lo_)&(sz<hi_);z+=[ok.sum(),(N.maximum(near(V[i]>=10,4),n,ix)[ok]>0).sum(),(N.maximum(near(V[i]>=5,4),n,ix)[ok]>0).sum()]
+    print(f'  {lo_*7.3:.0f}-{min(hi_*7.3,99999):.0f} sq mi: {int(z[0])} storms, strong {z[1]/z[0]*100:.0f}%, at least rain {z[2]/z[0]*100:.0f}%')
+z=np.zeros(3)
+for i in al:
+    s=SC[i];n,c=N.label((V[i]>=10)&s[3]&sea,np.ones((3,3)))
+    if c: ix=np.arange(1,c+1); z+=[c,(N.maximum(near(s[2]>=35,4),n,ix)>0).sum(),(N.maximum(near(s[2]>=20,4),n,ix)>0).sum()]
+print(f'storms it showed as strong: {int(z[0])}; radar had a strong echo within 10 mi {z[1]/z[0]*100:.0f}%, at least rain {z[2]/z[0]*100:.0f}%')
+print('what a tap says (strongest within 5 mi) against radar within 5 mi:')
+for nm,a_,b_ in(('no rain showing',0,5),('rain likely',5,10),('strong likely',10,13),('intense likely',13,16)):
+    z=np.zeros(4)
+    for i in al: s=SC[i];mk=s[3]&sea;q=N.maximum_filter(V[i],5);x=mk&(q>=a_)&(q<b_);r=N.maximum_filter(s[2],5);z+=[x.sum(),(x&(r>=20)).sum(),(x&(r>=35)).sum(),(x&(r>=45)).sum()]
+    print(f'  {nm}: rain {z[1]/z[0]*100:.1f}%, strong {z[2]/z[0]*100:.1f}%, intense {z[3]/z[0]*100:.1f}%')
 # what a tap says: how often real radar had it within 5 / 10 miles, by picture level
 m=export(fit(al)); m['cut']=np.array(cut,np.float32); np.savez_compressed('sea-model.npz',**m); import os; print('model',os.path.getsize('sea-model.npz'),'bytes')
