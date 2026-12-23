@@ -86,10 +86,10 @@ def spots(cat, torn):  # the same grid rank-core.js computeTargets makes
                     except ValueError: sig = 1
                 P.append((la, lo, dn, round(tp), sig))
         step += 0.15
-        if len(P) <= 220: break
+        if len(P) <= 150: break  # MAX_POINTS
     return [p for p in P if ((towns[:, 0] - p[0]) ** 2 + ((towns[:, 1] - p[1]) * math.cos(math.radians(p[0]))) ** 2).min() < 0.05]
 
-SEV = lambda p: p["typetext"] == "TORNADO" or p["typetext"] in ("TSTM WND DMG",) or (p["typetext"] == "TSTM WND GST" and (p.get("magf") or 0) >= 58) or (p["typetext"] == "HAIL" and (p.get("magf") or 0) >= 1)
+SEV = lambda p: p["typetext"] == "TORNADO" or p["typetext"] in ("TSTM WND DMG",) or (p["typetext"] == "TSTM WND GST" and (p.get("magf") or 0) >= (50 if (p.get("unit") or "").upper().startswith("K") else 58)) or (p["typetext"] == "HAIL" and (p.get("magf") or 0) >= 1)
 def reports(a, b):
     r = get(f"https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts={a:%Y-%m-%d}T12:00Z&ets={b:%Y-%m-%d}T12:00Z", ok404=False); time.sleep(1); return [f["properties"] for f in r.json()["features"]]
 
@@ -109,7 +109,6 @@ for day in days:
         R = [p for p in reports(day, day + dt.timedelta(1)) if SEV(p)]
         rl = np.array([[p["lat"], p["lon"], p["typetext"] == "TORNADO"] for p in R]) if R else np.zeros((0, 3))
         for la, lo, dn, tp, sig in P:
-            d = km(la, lo, grid["lat"], grid["lon"]) if False else None
             j = int(np.argmin((grid["lat"] - la) ** 2 + ((grid["lon"] - lo) * math.cos(math.radians(la))) ** 2)); nx = grid["nx"]
             jy, jx = divmod(j, nx); ny = len(grid["lat"]) // nx; box = np.ix_(range(max(0, jy - 13), min(ny, jy + 14)), range(max(0, jx - 13), min(nx, jx + 14)))  # about 25 miles each way
             best = None; mx = {"srh1": 0, "mlcape": 0, "stp": 0, "uh": 0, "uh03": 0, "ref": -20}
