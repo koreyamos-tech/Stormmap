@@ -57,6 +57,9 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - **Couplets:** looks don't predict tornadoes, lasting does. Of 4,762 finds, 90% were outside warnings and 4 of those matched a
   tornado; most were seen on one scan. `cplSolid` (index.html) decides what is shown up front: in a warning, or 2+ scans with a raw chance of 12%+,
   or 4+ scans. It lists 19% and caught the same 49 tornado reports as the full list. Everything is still logged and learned from.
+- **Where a couplet is:** a track's `place` is where it was *first* seen (the report shows first seen and peak). `live` and `recent` name the
+  current spot (since Dec 23; before that Buna's rotation was labeled Pearland, 100 miles back). `recent` also keeps every tracked couplet in a
+  warning or over 15%, not just the newest 15, because the flags and couplet push alerts read it.
 
 ## Storm timers and the safety grade (important context)
 - The report card has a **Chase** grade (targets) and a **Safety** grade (`scripts/scorecard.mjs`), split evenly between
