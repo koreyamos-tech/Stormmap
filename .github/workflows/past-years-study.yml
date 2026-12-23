@@ -14,12 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  study:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: 22
-      - run: node study/probe.mjs
+          python-version: "3.12"
+      - run: pip install -q eccodes numpy requests shapely
+      - run: python study/collect.py 0 1 test.csv.gz 2021-12-10 2023-03-31 2026-04-15 2024-07-04
