@@ -24,6 +24,7 @@ wants, reviews screenshots, and says "merge it".
   by the app, `scripts/timers.mjs` and the alerts server, so keep it UMD and dependency-free.
 - `rank-core.js` (target ranking), `l3-core.js` (single-radar Level III decoding), `bzip.js`.
 - `sea-next.js`: storm timers for spots radar can't reach, shared by the app and the alerts server.
+- `relief.js`: draws the storm behind the top of Basic.
 - `sw.js`: service worker. The page is network-first; app files are cached and refreshed in the background, so the first
   load after an update can pair a new `index.html` with an old `scan-core.js`. Guard any new `ScanCore.*` call the page
   makes with a fallback.
@@ -118,7 +119,7 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   - Narrower windows don't help the grade: tested Dec 16, best widths (medium 15, low 20 min) gave 24 vs 22.
 
 ## Basic page design
-- Order: search → current conditions strip (`nowStripHTML`: radar over the spot first, then the model) → status card and timers → map → your spot (Home / Current location, home and watched places) →
+- Order (search is behind the place name at the top right): current conditions strip (`nowStripHTML`: radar over the spot first, then the model) → status card and timers → map → your spot (Home / Current location, home and watched places) →
   12-hour ribbon → What to expect → **What to wear** → storm cards → Right now → Next 12 hours → Forecast in words → Tomorrow hour by hour → The week ahead → Next three days →
   Storm alerts → Get ready → Learn more → How has the app done?
 - Tap-to-expand cards use `foldCard(id, title, summary, inner, defaultOpen)`. Open/closed state is per device
@@ -131,6 +132,15 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - Forecast data: Open-Meteo (hourly forecast issued every 3 hours, cached on the device; bump `HR_VER` when the fields
   change) and the NWS written forecast from `api.weather.gov`.
 - Wording: plain language, no jargon on Basic, honest about uncertainty, never overstate.
+
+## Storm Relief design (Dec 23, 2026)
+- Korey picked this from four mock-ups. The top of Basic is the storm itself: live radar (or the satellite picture offshore) drawn as a lit landscape behind one giant headline and one
+  giant number. `relief.js` is the painter (no fetching; colors come only from the data, the added grain is only in the light). In `index.html`: `reliefLoad` (what to draw, how far out:
+  75, 150 or 300 miles, the closest with real rain in it), `reliefPlace` (lines it up with the card and keeps the number on the first screen), `heroShape`. Styles are the last block, "Storm Relief".
+- It never decides anything. If any radar tile is missing, no picture is drawn (a hole would look clear). Nothing within 300 miles: no picture, and the temperature is the big number.
+- `ansHTML` makes the kicker the giant line when it names the event (`HEAD_K`, "Storm on the way"), otherwise the main line ("Take shelter now"). `wrn` cards (NWS warnings) get a solid color action box.
+- Order on the card: headline, picture, number, what to do, details, timers. Tabs are at the bottom on phones. Search opens from the place name at the top right. Font: Saira Extra Condensed and Saira Semi Condensed.
+- Color still means danger. The active tab takes the card's color; blue is only for things you tap.
 
 ## Full-screen radar (Advanced, Dec 23, 2026)
 - Opened by "Full-screen radar" on the Advanced map (`frOpen`, everything is `FR`/`fr*` in index.html). Rain N0B, Velocity N0G, Debris N0C, straight

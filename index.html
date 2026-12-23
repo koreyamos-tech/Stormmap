@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stormline</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#0a0f1c">
+<meta name="theme-color" content="#05070f">
 <link rel="icon" type="image/png" href="icons/favicon-32.png?v=2">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,17 +14,17 @@
 <meta name="apple-mobile-web-app-title" content="Stormline">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Extra+Condensed:wght@600;700;800&family=Saira+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0a0f1c;--panel:#10182a;--line:#22304d;--ink:#e6eeff;--mute:#8a9bbd;--hot:#ff4fa3;--warm:#ff4fa3;--cool:#4fb3ff;--ok:#5fd3c9;--photo:#8fd0ff}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Saira Semi Condensed,system-ui,sans-serif}
 a{color:var(--cool)}
 header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-header h1{font:700 22px/1 "Barlow Condensed",sans-serif;letter-spacing:.5px;margin:0}
+header h1{font:700 22px/1 Saira Extra Condensed,sans-serif;letter-spacing:.5px;margin:0}
 header .sub{color:var(--mute);font-size:13px}
 header .sp{flex:1}
-button{font:600 14px Barlow,sans-serif;color:var(--ink);background:#1f2835;border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:40px;cursor:pointer}
+button{font:600 14px Saira Semi Condensed,sans-serif;color:var(--ink);background:#1f2835;border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:40px;cursor:pointer}
 button:hover{border-color:var(--cool)}
 button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100vh - 62px)}
@@ -32,31 +32,31 @@ button:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
 #map{flex:3 1 0;min-height:0;background:#0a0e14}
 #vpanel{flex:2 1 0;min-height:0;position:relative;border-top:2px solid #2a3550;display:flex}
 #vmap{flex:1;min-width:0;background:#0a0e14}
-.vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Barlow,sans-serif;pointer-events:none}
+.vchip{position:absolute;top:8px;left:8px;z-index:1000;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font:600 12px Saira Semi Condensed,sans-serif;pointer-events:none}
 .vchip b{font-weight:600}.vchip b.vlive{color:#0b1222;background:#5fd3c9;border-radius:5px;padding:0 5px;margin-right:2px;font-weight:800}.l3img{image-rendering:pixelated}
-.focusRing{position:relative;width:44px;height:44px}.focusRing i{position:absolute;inset:0;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #0b1222,0 0 14px #fff;animation:fpulse 1.4s ease-out infinite}.focusRing span{position:absolute;top:46px;left:50%;transform:translateX(-50%);white-space:nowrap;font:700 12px Barlow,sans-serif;color:#0b1222;background:#fff;border-radius:6px;padding:1px 6px}@keyframes fpulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.4);opacity:.25}}.vchip b.vold{color:#ff8a1f}
-.vbeta{margin:8px 12px 2px;font:600 12px/1.35 Barlow,sans-serif;color:#ffb36b;background:#ff8a1f14;border:1px solid #ff8a1f44;border-radius:8px;padding:5px 9px}
+.focusRing{position:relative;width:44px;height:44px}.focusRing i{position:absolute;inset:0;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #0b1222,0 0 14px #fff;animation:fpulse 1.4s ease-out infinite}.focusRing span{position:absolute;top:46px;left:50%;transform:translateX(-50%);white-space:nowrap;font:700 12px Saira Semi Condensed,sans-serif;color:#0b1222;background:#fff;border-radius:6px;padding:1px 6px}@keyframes fpulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.4);opacity:.25}}.vchip b.vold{color:#ff8a1f}
+.vbeta{margin:8px 12px 2px;font:600 12px/1.35 Saira Semi Condensed,sans-serif;color:#ffb36b;background:#ff8a1f14;border:1px solid #ff8a1f44;border-radius:8px;padding:5px 9px}
 .vchip .vauto{margin-left:6px;padding:2px 8px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font:inherit;font-weight:700;pointer-events:auto;cursor:pointer}
 .vchip i{display:inline-block;width:70px;height:7px;border-radius:4px;margin-left:8px;vertical-align:1px;background:linear-gradient(90deg,#02fc02,#06c501,#068f03,#7c977b,#987777,#a20000,#d80000,#fe0000)}
 #aoi{width:330px;overflow-y:auto;background:var(--panel);border-left:1px solid var(--line);padding:10px 12px}
-#aoi h3{font:700 16px/1.1 "Barlow Condensed",sans-serif;margin:0 0 6px}
+#aoi h3{font:700 16px/1.1 Saira Extra Condensed,sans-serif;margin:0 0 6px}
 .aoiItem{padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.4;cursor:pointer}
 .aoiItem b{font-size:14px}.aoiItem .why{color:var(--mute);margin-top:2px}
-.aoiNum{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font:700 12px Barlow,sans-serif;margin-right:6px;color:#08111f}
-.aoiRing{display:flex;align-items:center;justify-content:center;border-radius:50%;font:700 12px Barlow,sans-serif;color:#fff;text-shadow:0 0 3px #000}
+.aoiNum{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font:700 12px Saira Semi Condensed,sans-serif;margin-right:6px;color:#08111f}
+.aoiRing{display:flex;align-items:center;justify-content:center;border-radius:50%;font:700 12px Saira Semi Condensed,sans-serif;color:#fff;text-shadow:0 0 3px #000}
 aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .sec{padding:14px;border-bottom:1px solid var(--line)}
-.sec h2{font:700 18px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px;letter-spacing:.3px}
+.sec h2{font:700 18px/1.1 Saira Extra Condensed,sans-serif;margin:0 0 8px;letter-spacing:.3px}
 .status{font-size:13px;color:var(--mute)}
 .tgt{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:12px;margin:8px 0;background:#1b2330;border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .tgt:hover,.tgt.on{border-color:var(--warm)}
-.score{font:700 30px/1 "Barlow Condensed",sans-serif;text-align:center;border-radius:8px;padding:8px 0}
-.score small{display:block;font:600 11px Barlow,sans-serif;opacity:.8;margin-top:3px}
-.tgt h3{margin:0;font:700 18px/1.15 "Barlow Condensed",sans-serif}
+.score{font:700 30px/1 Saira Extra Condensed,sans-serif;text-align:center;border-radius:8px;padding:8px 0}
+.score small{display:block;font:600 11px Saira Semi Condensed,sans-serif;opacity:.8;margin-top:3px}
+.tgt h3{margin:0;font:700 18px/1.15 Saira Extra Condensed,sans-serif}
 .tgt .meta{color:var(--mute);font-size:13px}
 .tgt ul{margin:6px 0 0;padding-left:18px;font-size:14px}
 .tgt li.warn{color:#ffb3d6}
-.tgt h4{margin:10px 0 2px;font:700 14px/1.2 "Barlow Condensed",sans-serif;color:var(--photo);letter-spacing:.3px}
+.tgt h4{margin:10px 0 2px;font:700 14px/1.2 Saira Extra Condensed,sans-serif;color:var(--photo);letter-spacing:.3px}
 .chip.ph{border-color:#2d5a86;color:var(--photo)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chip{font-size:12px;background:#0f141c;border:1px solid var(--line);border-radius:20px;padding:2px 9px;white-space:nowrap}
@@ -66,14 +66,14 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .empty{color:var(--mute);font-size:14px}
 .note{font-size:12px;color:var(--mute);padding:14px}
 .legend{background:rgba(13,17,23,.88);color:var(--ink);padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.6;border:1px solid var(--line)}
-.legend summary{cursor:pointer;font:700 12px Barlow,sans-serif;list-style:none;min-height:22px;display:flex;align-items:center}
+.legend summary{cursor:pointer;font:700 12px Saira Semi Condensed,sans-serif;list-style:none;min-height:22px;display:flex;align-items:center}
 .legend summary::-webkit-details-marker{display:none}
 .legend[open] summary{margin-bottom:4px}
 .rlay{transition:opacity .35s ease}
 .roads img{filter:grayscale(1) brightness(1.25) contrast(.85)}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-.pin{background:var(--warm);color:#111;font:700 15px/26px "Barlow Condensed",sans-serif;width:28px;height:28px;border-radius:50%;text-align:center;border:2px solid #111;box-shadow:0 0 0 2px var(--warm)}
-.leaflet-container{font:13px Barlow,sans-serif}
+.pin{background:var(--warm);color:#111;font:700 15px/26px Saira Extra Condensed,sans-serif;width:28px;height:28px;border-radius:50%;text-align:center;border:2px solid #111;box-shadow:0 0 0 2px var(--warm)}
+.leaflet-container{font:13px Saira Semi Condensed,sans-serif}
 .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#1b2330;color:var(--ink)}
 .prog{height:3px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:8px}
 .prog div{height:100%;width:0;background:var(--warm);transition:width .3s}
@@ -81,16 +81,16 @@ aside{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
 .strip{position:absolute;left:0;right:0;bottom:16px;z-index:1000;display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 10px 12px;background:linear-gradient(transparent,rgba(8,11,16,.92) 35%);-webkit-overflow-scrolling:touch}
 .strip .s{flex:0 0 auto;scroll-snap-align:start;display:flex;align-items:center;gap:10px;min-width:210px;max-width:260px;padding:8px 12px 8px 8px;background:rgba(21,27,36,.95);border:1px solid var(--line);border-radius:12px;cursor:pointer;color:var(--ink)}
 .strip .s.on{border-color:var(--warm)}
-.strip .n{font:700 26px/1 "Barlow Condensed",sans-serif;min-width:58px;text-align:center;border-radius:8px;padding:6px 4px}
-.strip .n small{display:block;font:600 10px Barlow,sans-serif;opacity:.85}
-.strip b{display:block;font:700 16px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .n{font:700 26px/1 Saira Extra Condensed,sans-serif;min-width:58px;text-align:center;border-radius:8px;padding:6px 4px}
+.strip .n small{display:block;font:600 10px Saira Semi Condensed,sans-serif;opacity:.85}
+.strip b{display:block;font:700 16px/1.1 Saira Extra Condensed,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip span.ph{color:var(--photo);font-weight:600}
 body.v2 .strip .s{max-width:290px;align-items:flex-start}body.v2 .strip b,body.v2 .strip span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}body.v2 .strip span.cd{display:inline}body.v2 .strip .n{min-width:78px}body.v2 .strip span.rb{white-space:nowrap}
 .modes{display:flex;gap:4px;flex:0 0 auto;align-self:center;background:rgba(16,24,42,.95);border:1px solid var(--line);border-radius:12px;padding:4px}
 .modes button{min-height:36px;padding:4px 8px;font-size:13px;border:0;background:transparent;color:var(--mute);border-radius:8px}
 .modes button.on{background:var(--warm);color:#111}
-.rb{display:block;margin-top:4px;font:700 11px/1.2 Barlow,sans-serif;color:#cfd8ee;background:#ffffff14;border-radius:6px;padding:2px 3px;white-space:nowrap}
+.rb{display:block;margin-top:4px;font:700 11px/1.2 Saira Semi Condensed,sans-serif;color:#cfd8ee;background:#ffffff14;border-radius:6px;padding:2px 3px;white-space:nowrap}
 .rb.low{color:#ffb36b;background:#ff9a3c22}
 .real p{margin:4px 0;font-size:13px;color:var(--mute)}
 .real ul{margin:4px 0 8px}
@@ -119,11 +119,11 @@ body.v2 .strip .s{max-width:290px;align-items:flex-start}body.v2 .strip b,body.v
 .tgt .line{font-size:13px;margin-top:4px;color:var(--ink)}
 .tgt .line .w{color:#ffb3d6}
 .sx{margin-top:6px;border-top:1px solid var(--line)}
-.sx>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:8px 0 2px;cursor:pointer;font:700 14px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.3px;color:var(--photo);min-height:30px}
+.sx>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:8px 0 2px;cursor:pointer;font:700 14px/1.2 Saira Extra Condensed,sans-serif;letter-spacing:.3px;color:var(--photo);min-height:30px}
 .sx>summary::-webkit-details-marker{display:none}
 .sx>summary::before{content:"▸";color:var(--mute);font-size:12px;transition:transform .15s}
 .sx[open]>summary::before{transform:rotate(90deg)}
-.sx>summary b{margin-left:auto;font:600 13px Barlow,sans-serif;color:var(--ink);text-align:right}
+.sx>summary b{margin-left:auto;font:600 13px Saira Semi Condensed,sans-serif;color:var(--ink);text-align:right}
 .aoiItem .why{display:none}.aoiItem.open .why{display:block}.aoiItem:not(.open) .snapw{display:none}.aoiItem.open .why,.aoiItem.open .snapw{cursor:default}
 .aoiItem .pt{float:right;font-weight:700;border-radius:6px;padding:1px 6px;font-size:12px;background:#ffffff14}
 .strip .ctl{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-self:center;scroll-snap-align:start}
@@ -135,7 +135,7 @@ body.v2 .strip .s{max-width:290px;align-items:flex-start}body.v2 .strip b,body.v
 #daysTop .days{display:inline-flex;margin:2px 0 6px}#daysTop .days button{flex:none;padding:3px 12px}
 .sc-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}
 .sc-tiles div{background:#ffffff0a;border:1px solid var(--line);border-radius:10px;padding:8px}
-.sc-tiles b{display:block;font:700 24px/1 "Barlow Condensed",sans-serif;color:var(--ink)}
+.sc-tiles b{display:block;font:700 24px/1 Saira Extra Condensed,sans-serif;color:var(--ink)}
 .sc-tiles span{font-size:12px;color:var(--mute);line-height:1.3;display:block;margin-top:3px}
 .sc-row{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
 .sc-row .d{flex:0 0 74px;color:var(--mute)}
@@ -157,9 +157,9 @@ body.view-pro details.sx[data-s="photo"], body.view-pro .strip span.ph{display:n
 #aboutPage{display:none;max-width:760px;margin:0 auto;padding:6px 12px 40px}body.view-about #aboutPage{display:block}
 body.view-about .wrap, body.view-about #hmSearch, body.view-about #answer, body.view-about #chase, body.view-about #cpFold, body.view-about #install, body.view-about #netBar, body.view-about #locBtn, body.view-about #runBtn, body.view-about #clock{display:none!important}
 #aboutPage .ab{margin:10px 0;border:1px solid var(--line);border-radius:16px;background:var(--card,#141e34);padding:16px;overflow-wrap:anywhere}
-#aboutPage h2{font:700 30px/1.1 "Barlow Condensed",sans-serif;margin:14px 4px 4px}#aboutPage h3{font:700 20px/1.2 "Barlow Condensed",sans-serif;margin:0 0 6px}
+#aboutPage h2{font:700 30px/1.1 Saira Extra Condensed,sans-serif;margin:14px 4px 4px}#aboutPage h3{font:700 20px/1.2 Saira Extra Condensed,sans-serif;margin:0 0 6px}
 #aboutPage p{font-size:15px;line-height:1.55;margin:0 0 8px}#aboutPage p:last-child{margin-bottom:0}#aboutPage ol,#aboutPage ul{margin:4px 0 0;padding-left:20px;font-size:15px;line-height:1.55}#aboutPage li{margin:5px 0}
-#aboutPage .lead{font-size:16.5px;color:var(--ink);margin:0 4px 6px}#aboutPage .k{font:700 11.5px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+#aboutPage .lead{font-size:16.5px;color:var(--ink);margin:0 4px 6px}#aboutPage .k{font:700 11.5px/1 Saira Semi Condensed,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
 #aboutPage .pg{border-left:4px solid var(--c)}#aboutPage button{margin-top:10px;min-height:46px;padding:6px 16px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14.5px}
 #aboutPage .sm{font-size:13px;color:var(--mute)}
 .modeSw{display:block;width:calc(100% - 28px);margin:16px 14px 22px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;text-align:left}
@@ -168,12 +168,12 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .ans .row1{display:flex;align-items:center;gap:12px}
 .ans .tx{flex:1;min-width:0}
 .ans .k{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--tc);font-weight:700}
-.ans .m{font:700 20px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.01em;margin-top:2px;color:var(--ink)}
+.ans .m{font:700 20px/1.2 Saira Extra Condensed,sans-serif;letter-spacing:.01em;margin-top:2px;color:var(--ink)}
 .ans .s{font-size:13px;color:var(--mute);margin-top:3px;line-height:1.4}
 .ans .do{margin-top:10px;padding:9px 11px;border-radius:10px;background:#00000066;font-size:15px;font-weight:600;line-height:1.38;color:var(--ink)}
 .ans .s b{color:var(--ink)}
 .ans .big{text-align:right;color:var(--tc);white-space:nowrap;flex:none}
-.ans .big b{font:700 44px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.ans .big b{font:700 44px/1 Saira Extra Condensed,sans-serif;font-variant-numeric:tabular-nums}
 .ans .big small{font-size:13px;font-weight:700;margin:0 3px 0 2px}
 .ans .big .lbl{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;margin-top:4px;font-weight:600}
 .ans .big .ico{width:36px;height:36px}
@@ -193,7 +193,7 @@ body.v2 #answer{padding:10px 12px 2px;background:var(--bg)} body.v2 #answer:empt
 .tmrs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
 .tmr{--tc:#4fb3ff;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--tc);border-radius:12px;padding:8px 6px 7px;text-align:center;min-width:0;display:flex;flex-direction:column;justify-content:flex-start}
 .tmr .l{font-size:12px;font-weight:700;letter-spacing:.05em;line-height:1.25;text-transform:uppercase;color:var(--tc);overflow-wrap:anywhere}
-.tmr .v{font:700 clamp(22px,7vw,27px)/1.1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}
+.tmr .v{font:700 clamp(22px,7vw,27px)/1.1 Saira Extra Condensed,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}
 .tmr .n{font-size:12px;line-height:1.3;color:var(--mute);overflow-wrap:anywhere} /* wraps instead of cutting off: every word stays visible */
 .tmr.zero{border-top-color:#2a3654} .tmr.zero .l{color:var(--mute)} .tmr.zero .v{color:#5d6b8a}
 
@@ -232,24 +232,24 @@ body.v2 #vpanel.calm .vshow{display:inline-block} .vshow{display:none;margin-lef
 body.v2 .tops{position:sticky;top:0;z-index:5;background:var(--panel);padding:6px 0 8px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .stats div{background:#0f1729;border:1px solid var(--line);border-radius:10px;padding:6px 6px 5px;text-align:center;min-width:0}
-.stats b{display:block;font:700 18px/1.1 "Barlow Condensed",sans-serif;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats b{display:block;font:700 18px/1.1 Saira Extra Condensed,sans-serif;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stats span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .stats span span{display:inline}
 .tgt.extra{display:none} #targets.all .tgt.extra{display:block}
 .showmore{display:block;width:100%;min-height:48px;margin:8px 0 4px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:15px}
-.ans .m .scc{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:8px;font:700 15px/1.4 "Barlow Condensed",sans-serif;vertical-align:2px}
+.ans .m .scc{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:8px;font:700 15px/1.4 Saira Extra Condensed,sans-serif;vertical-align:2px}
 .rcpt{padding:10px 0;border-top:1px solid var(--line)} .rcpt:first-of-type{border-top:0;padding-top:2px}
-.rcpt .q{font:700 18px/1.25 "Barlow Condensed",sans-serif;color:var(--ink)} .rcpt .q em{font-style:normal;color:#5fd3c9}
+.rcpt .q{font:700 18px/1.25 Saira Extra Condensed,sans-serif;color:var(--ink)} .rcpt .q em{font-style:normal;color:#5fd3c9}
 .rcpt small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
 .hm-done{background:var(--card,#1b2330);border:1px solid var(--line);border-radius:16px;margin:12px 0;padding:14px 16px 4px}
-.hm-done .k{font:600 12px Barlow,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
+.hm-done .k{font:600 12px Saira Semi Condensed,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin-bottom:10px}
 .hm-done .v{font-size:13.5px;line-height:1.4;color:var(--mute);margin:8px 0 10px}.hm-done .v b{color:var(--ink)}
 #hmDoneMore{border-top:1px solid var(--line)}
-#hmDoneMore>summary{list-style:none;cursor:pointer;padding:12px 0;display:flex;justify-content:space-between;font:600 15px Barlow,sans-serif}
+#hmDoneMore>summary{list-style:none;cursor:pointer;padding:12px 0;display:flex;justify-content:space-between;font:600 15px Saira Semi Condensed,sans-serif}
 #hmDoneMore>summary::-webkit-details-marker{display:none}#hmDoneMore>summary::after{content:"▸";color:var(--mute)}#hmDoneMore[open]>summary::after{content:"▾"}
 body .hm-done #hmReceipts .hm-card{background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0;margin:0 0 6px}
 .evo{border-top:1px solid var(--line);margin:4px 0 10px;padding-top:10px}.evo b.h{display:block;font-size:13.5px;margin-bottom:4px}.evo ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45;color:var(--ink)}.evo li{margin:2px 0}.evo small{display:block;color:var(--mute);font-size:12px;margin:6px 0 2px}.evo details summary{cursor:pointer;color:var(--mute);font-size:12.5px;margin-top:6px}
 .hm-done .grp{margin:6px 0 0;padding-left:0}body .hm-done .sec{margin-left:0;margin-right:0}#hmDoneMore>.sec:last-child{margin-bottom:12px}
-.racc{display:flex;align-items:center;gap:10px;margin:4px 0 8px} .racc b{font:700 34px/1 "Barlow Condensed",sans-serif;color:#5fd3c9} .racc span{font-size:13px;color:var(--mute);line-height:1.35}
+.racc{display:flex;align-items:center;gap:10px;margin:4px 0 8px} .racc b{font:700 34px/1 Saira Extra Condensed,sans-serif;color:#5fd3c9} .racc span{font-size:13px;color:var(--mute);line-height:1.35}
 .rshare{min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px;margin-top:6px}
 .pathtip{background:#0f1729;border:1px solid #2f3f63;color:#eef3ff;font-weight:700;font-size:12px;box-shadow:none} .pathtip::before{display:none}
 body.v2.view-home .install{display:none!important}
@@ -288,21 +288,21 @@ details.fold[open]>summary{margin-bottom:8px}
 .rc{border-top:1px solid var(--line);padding:6px 0}
 .rc>summary{list-style:none;display:flex;gap:10px;align-items:center;cursor:pointer}
 .rc>summary::-webkit-details-marker{display:none}
-.rc .g i,#yday .yg i{display:block;font:600 9px/1 Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase;font-style:normal;opacity:.85;margin-top:1px}.rc .g{flex-direction:column}.rc .g+.g{margin-left:-4px}#yday .yg{flex-direction:column}
+.rc .g i,#yday .yg i{display:block;font:600 9px/1 Saira Semi Condensed,sans-serif;letter-spacing:.06em;text-transform:uppercase;font-style:normal;opacity:.85;margin-top:1px}.rc .g{flex-direction:column}.rc .g+.g{margin-left:-4px}#yday .yg{flex-direction:column}
 .sc-rec{margin:0 0 10px;padding:9px 11px;border-radius:10px;background:#5fd3c914;border:1px solid #5fd3c944;font-size:13.5px;line-height:1.45}
-.rc .g{flex:0 0 38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:700 22px "Barlow Condensed",sans-serif}
+.rc .g{flex:0 0 38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:700 22px Saira Extra Condensed,sans-serif}
 .rc .t{font-size:13px;line-height:1.35}.rc .t b{font-size:14px}
 .rc p{font-size:13px;color:var(--mute);margin:6px 0 0 48px}
 /* --- beginner panel --- */
 #home{padding:14px}
 .hm-loc{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .hm-k{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
-.hm-place{font:700 20px/1.15 "Barlow Condensed",sans-serif}
+.hm-place{font:700 20px/1.15 Saira Extra Condensed,sans-serif}
 .hm-tip{font-size:12px;color:var(--mute);margin:4px 0 6px}
 .hm-pick{font-size:12px;padding:5px 10px;margin:0 0 10px}
 body.picking #map{cursor:crosshair;outline:2px solid #7aa2ff;outline-offset:-2px}
 .banner{border-radius:12px;padding:12px 14px;margin:8px 0 10px;border:1px solid}
-.banner h3{margin:0 0 4px;font:700 20px/1.1 "Barlow Condensed",sans-serif}
+.banner h3{margin:0 0 4px;font:700 20px/1.1 Saira Extra Condensed,sans-serif}
 .banner p{margin:4px 0 0;font-size:14px}
 .banner.red{background:#ff2d5522;border-color:#ff2d55}.banner.red h3{color:#ff7a93}
 .banner.orange{background:#ffa50022;border-color:#ffa500}.banner.orange h3{color:#ffc04d}
@@ -310,17 +310,17 @@ body.picking #map{cursor:crosshair;outline:2px solid #7aa2ff;outline-offset:-2px
 .banner.green{background:#5fd3c91a;border-color:#3a8f86}.banner.green h3{color:#7fe3d9}
 .banner.blue{background:#4fb3ff1a;border-color:#2f6c9a}.banner.blue h3{color:#8fd0ff}
 .hm-card{background:#1b2330;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
-.hm-card h4{margin:0 0 2px;font:700 15px "Barlow Condensed",sans-serif;color:var(--photo);letter-spacing:.3px}
+.hm-card h4{margin:0 0 2px;font:700 15px Saira Extra Condensed,sans-serif;color:var(--photo);letter-spacing:.3px}
 .hm-day{border-top:1px solid var(--line)}
 .hm-day>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 0;cursor:pointer}
 .hm-day>summary::-webkit-details-marker{display:none}
-.hm-day .lv{flex:0 0 auto;min-width:44px;text-align:center;border-radius:8px;padding:4px 6px;font:700 13px Barlow,sans-serif;color:#111}
-.hm-day .d{font:700 16px "Barlow Condensed",sans-serif}.hm-day .w{font-size:13px;color:var(--mute)}
+.hm-day .lv{flex:0 0 auto;min-width:44px;text-align:center;border-radius:8px;padding:4px 6px;font:700 13px Saira Semi Condensed,sans-serif;color:#111}
+.hm-day .d{font:700 16px Saira Extra Condensed,sans-serif}.hm-day .w{font-size:13px;color:var(--mute)}
 .hm-day .body{padding:0 0 10px;font-size:14px}
 .hm-chances{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .hm-chances span{background:#ffffff10;border-radius:8px;padding:4px 8px;font-size:13px}
 .hm-sx{border-top:1px solid var(--line)}
-.hm-sx>summary{list-style:none;padding:10px 0;cursor:pointer;font:700 15px "Barlow Condensed",sans-serif;display:flex;justify-content:space-between}
+.hm-sx>summary{list-style:none;padding:10px 0;cursor:pointer;font:700 15px Saira Extra Condensed,sans-serif;display:flex;justify-content:space-between}
 .hm-sx>summary::-webkit-details-marker{display:none}.hm-sx>summary::after{content:"▸";color:var(--mute)}.hm-sx[open]>summary::after{content:"▾"}
 .hm-sx div{font-size:14px;padding-bottom:10px}.hm-sx ul{margin:4px 0;padding-left:18px}
 /* --- installed app: keep clear of the notch and home bar --- */
@@ -347,7 +347,7 @@ body.v2 .pv{align-items:center;justify-content:center;gap:12px;padding:6px 12px;
 body.v2 .pv a{color:#fff;font-weight:600}
 body.v2 aside{background:var(--panel)}
 body.v2 .sec{padding:16px}
-body.v2 .sec h2, body.v2 details.fold>summary h2{font:700 17px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#c9d6f5}
+body.v2 .sec h2, body.v2 details.fold>summary h2{font:700 17px/1.2 Saira Extra Condensed,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#c9d6f5}
 body.v2 button{border-radius:10px;border-color:var(--line);background:#1a2540}
 body.v2 button:hover{border-color:var(--accent)}
 /* map controls and popups to match the dark theme */
@@ -357,7 +357,7 @@ body.v2 .leaflet-bar a:hover{background:#1a2540}
 body.v2 .leaflet-control-layers{background:#111a2e;color:#e6eeff;border:1px solid var(--line)!important;border-radius:12px;box-shadow:0 4px 16px #0006}
 body.v2 .leaflet-control-layers-toggle{filter:invert(1) brightness(1.2);background-color:transparent}
 body.v2 .leaflet-popup-content-wrapper, body.v2 .leaflet-popup-tip{background:#111a2e;color:#e6eeff;border:1px solid var(--line);box-shadow:0 8px 24px #0008}
-body.v2 .leaflet-popup-content{font:14px/1.45 Barlow,sans-serif}
+body.v2 .leaflet-popup-content{font:14px/1.45 Saira Semi Condensed,sans-serif}
 body.v2 .leaflet-control-attribution{background:#0b1020aa!important;color:#6f7fa3}
 body.v2 .leaflet-control-attribution a{color:#8fb7e8}
 body.v2 .legend{border-radius:12px;background:#111a2eee}
@@ -372,13 +372,13 @@ body.v2 .strip .s{border-radius:14px;background:#141e34f2}
 /* Beginner: cards, hero, meters */
 body.v2 #home{padding:16px}
 body.v2 .hm-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:12px 0}
-body.v2 .hm-card h4{font:600 12px Barlow,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
+body.v2 .hm-card h4{font:600 12px Saira Semi Condensed,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
 body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .hero{display:grid;grid-template-columns:52px 1fr;gap:12px;border-radius:18px;padding:16px;margin:12px 0;border:1px solid}
 .hero .hic{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center}
 .hero .hic .ico{width:30px;height:30px}
-.hero .k{font:600 11px Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;opacity:.85}
-.hero h3{margin:2px 0 4px;font:700 22px/1.15 "Barlow Condensed",sans-serif}
+.hero .k{font:600 11px Saira Semi Condensed,sans-serif;letter-spacing:.1em;text-transform:uppercase;opacity:.85}
+.hero h3{margin:2px 0 4px;font:700 22px/1.15 Saira Extra Condensed,sans-serif}
 .hero p{margin:4px 0 0;font-size:14px;line-height:1.45;color:#dbe4f7}
 .hero .do{margin-top:8px;padding:8px 10px;border-radius:10px;background:#0006;font-weight:600;color:#fff}
 .hero .meter{grid-column:1 / -1;margin-top:4px}
@@ -393,7 +393,7 @@ body.v2 .ico{width:22px;height:22px;flex:0 0 auto;vertical-align:middle}
 .meter .bar i{height:8px;border-radius:4px;background:#33415f}
 .now-main{display:flex;align-items:center;gap:12px}
 .now-main .ico{width:44px;height:44px;color:#ffd166}
-.now-main .t{font:700 46px/1 "Barlow Condensed",sans-serif}
+.now-main .t{font:700 46px/1 Saira Extra Condensed,sans-serif}
 .now-main .c{font-weight:600}.now-main .f{font-size:13px;color:var(--mute)}
 .now-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
 .now-grid div{background:var(--card2);border-radius:12px;padding:8px 10px;font-size:12px;color:var(--mute)}
@@ -432,7 +432,7 @@ body.v2.view-home .views button.on{background:linear-gradient(135deg,#7fd0ff,#58
 #answer .ans + .nowbar{margin:8px 0 0}
 #answer .nowbar.wet{background:linear-gradient(100deg,#5cb8ff2e,transparent 70%),var(--card)}
 #answer .nowbar .ico{width:30px;height:30px;flex:none}
-#answer .nowbar .nt{font:700 32px/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;color:var(--tc,var(--ink));flex:none}
+#answer .nowbar .nt{font:700 32px/1 Saira Extra Condensed,sans-serif;font-variant-numeric:tabular-nums;color:var(--tc,var(--ink));flex:none}
 #answer .nowbar .nw{min-width:0;line-height:1.25}#answer .nowbar .nw b{display:block;font-size:16px;color:var(--ink)}
 #answer .nowbar .nw small{display:block;font-size:12.5px;color:var(--mute)}
 body.focus.view-home #answer .nowbar{display:none}
@@ -496,8 +496,8 @@ body .hmf .fh h4{margin:0 0 4px}
 .d3{display:grid;gap:10px}
 .dcard{background:var(--card2);border-radius:14px;padding:12px;border-left:4px solid var(--c)}
 .dcard .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-.dcard .nm{font:700 18px "Barlow Condensed",sans-serif}
-.dcard .lvb{font:700 12px Barlow,sans-serif;padding:2px 8px;border-radius:999px;background:var(--c);color:#111}
+.dcard .nm{font:700 18px Saira Extra Condensed,sans-serif}
+.dcard .lvb{font:700 12px Saira Semi Condensed,sans-serif;padding:2px 8px;border-radius:999px;background:var(--c);color:#111}
 .dcard p{margin:6px 0 0;font-size:14px;color:#dbe4f7}
 .dcard .when{font-size:13px;color:#ffd98a;margin-top:6px}
 .chips2{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -513,7 +513,7 @@ body .hmf .fh h4{margin:0 0 4px}
 .rep:first-of-type{border-top:0}.rep .ico{color:var(--c);width:20px;height:20px;margin-top:1px}
 .rep small{display:block;color:var(--mute);font-size:12px}
 .oal{border-radius:14px;padding:12px 14px;margin:10px 0;border:1px solid;background:var(--card)}
-.oal h5{margin:0 0 4px;font:700 16px "Barlow Condensed",sans-serif;display:flex;gap:8px;align-items:center}
+.oal h5{margin:0 0 4px;font:700 16px Saira Extra Condensed,sans-serif;display:flex;gap:8px;align-items:center}
 .oal p{margin:4px 0 0;font-size:14px}.oal small{color:var(--mute)}
 .oal.orange{border-color:#ff9f1caa}.oal.orange h5{color:#ffc46b}
 .oal.yellow{border-color:#e6c84d88}.oal.yellow h5{color:#ffe68a}
@@ -523,30 +523,30 @@ body .hmf .fh h4{margin:0 0 4px}
 .ready input{width:20px;height:20px;accent-color:#5fd3c9;flex:0 0 auto;margin-top:1px}
 .ready>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
 .ready>summary::-webkit-details-marker{display:none}
-body.v2 .hm-sx>summary{font:600 15px Barlow,sans-serif}
+body.v2 .hm-sx>summary{font:600 15px Saira Semi Condensed,sans-serif}
 .strip .wait{color:var(--mute);font-size:13px;padding:8px 4px}
 .rctl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 5px;background:rgba(8,11,16,.85);border:1px solid var(--line);border-radius:22px}
 .leaflet-top{z-index:1001} /* map controls (layers list, Key) open above the radar bar, never under it */
 .leaflet-control-layers-expanded{max-height:calc(100vh - 260px);overflow:auto}
 @media(max-width:860px){ .leaflet-top.leaflet-right{top:58px} }
 .rctl button{min-height:34px;width:34px;padding:0;border-radius:50%;font-size:14px;line-height:1}
-.rctl .t{font:600 13px Barlow,sans-serif;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
+.rctl .t{font:600 13px Saira Semi Condensed,sans-serif;min-width:72px;text-align:center;font-variant-numeric:tabular-nums}
 .rctl .bar{width:110px;height:8px;border-radius:4px}
 .rctl .ago{font-size:11px;color:var(--mute);white-space:nowrap}
 .rsel{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:1000}
-.rsel select{max-width:min(280px,72vw);min-height:32px;padding:3px 8px;border-radius:14px;border:1px solid var(--line);background:rgba(8,11,16,.85);color:var(--ink);font:600 12px Barlow,sans-serif}
+.rsel select{max-width:min(280px,72vw);min-height:32px;padding:3px 8px;border-radius:14px;border:1px solid var(--line);background:rgba(8,11,16,.85);color:var(--ink);font:600 12px Saira Semi Condensed,sans-serif}
 .rsel select.on{border-color:#7aa2ff;color:#cfe0ff}
-.rsite{position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:9px;border:1px solid #3a4a70;background:rgba(8,11,16,.8);color:#aebcdc;font:700 10px Barlow,sans-serif;letter-spacing:.03em;white-space:nowrap;cursor:pointer}
+.rsite{position:absolute;transform:translate(-50%,-50%);padding:2px 6px;border-radius:9px;border:1px solid #3a4a70;background:rgba(8,11,16,.8);color:#aebcdc;font:700 10px Saira Semi Condensed,sans-serif;letter-spacing:.03em;white-space:nowrap;cursor:pointer}
 .rsite.cur{border-color:#5fd3c9;color:#5fd3c9}
 .rsite.on{border-color:#7aa2ff;background:#7aa2ff;color:#081022}
-.rctl button.vel{width:auto;padding:0 9px;border-radius:14px;font:700 11px Barlow,sans-serif;letter-spacing:.04em}
+.rctl button.vel{width:auto;padding:0 9px;border-radius:14px;font:700 11px Saira Semi Condensed,sans-serif;letter-spacing:.04em}
 .rctl button.vel.on{background:#ff4f4f;color:#fff;border-color:#ff4f4f}
 .cell{position:relative;width:100%;height:100%}
 .cell.sc i{background:#ff8a1f;width:14px;height:14px;margin:-7px 0 0 -7px;box-shadow:0 0 0 2px #0b1222}
 .cell.sc.tvs i{background:#ff2d55;border-radius:2px}
 .cell.sc::after{content:"";position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:2.5px dashed #ff8a1f;animation:scspin 6s linear infinite;pointer-events:none}
 .cell.sc.new::after{border-color:#ffd84d}
-.cell .nw{position:absolute;left:50%;top:-17px;transform:translateX(-50%);font:700 10px/1 Barlow,sans-serif;background:#ffd84d;color:#0b1020;padding:2px 4px;border-radius:4px;letter-spacing:.04em;white-space:nowrap}
+.cell .nw{position:absolute;left:50%;top:-17px;transform:translateX(-50%);font:700 10px/1 Saira Semi Condensed,sans-serif;background:#ffd84d;color:#0b1020;padding:2px 4px;border-radius:4px;letter-spacing:.04em;white-space:nowrap}
 @keyframes scspin{to{transform:rotate(360deg)}}
 .lsrT{position:relative;width:22px;height:22px}
 .lsrT i{position:absolute;inset:5px;border-radius:50%;background:#ff2d55;border:1.5px solid #111}
@@ -562,19 +562,19 @@ body.v2 .hm-sx>summary{font:600 15px Barlow,sans-serif}
 .scItem small{display:block;color:var(--mute);font-size:12.5px;margin-top:3px;line-height:1.4}.scItem .row{display:flex;gap:8px;margin-top:7px}.scItem button{color:var(--ink)}
 .brief p{font-size:15.5px;line-height:1.55;margin:0;overflow-wrap:anywhere}
 .brief .nx{margin-top:12px;padding:10px 12px;border-radius:12px;background:#ffffff0a;border-left:4px solid var(--c,#7aa2ff);font-size:14.5px;line-height:1.45}
-.brief .nx b{display:block;font:700 12px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:5px}
-.grp{padding:18px 16px 6px;font:700 12px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.brief .nx b{display:block;font:700 12px/1 Saira Semi Condensed,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:5px}
+.grp{padding:18px 16px 6px;font:700 12px/1 Saira Semi Condensed,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
 body.v2 aside details.sec.fold{margin:8px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:6px 14px}
 body.v2 aside details.sec.fold[open]{padding-bottom:14px}
 body.v2 aside details.sec.fold>summary h2{font-size:17px}
 body.v2 aside .item{overflow-wrap:anywhere}
 .scTop{display:flex;gap:10px;align-items:stretch}.scMain{flex:1;min-width:0}
-.scRank{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#ffffff14;font:700 12px/1 Barlow,sans-serif;margin-right:6px;vertical-align:1px}
+.scRank{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#ffffff14;font:700 12px/1 Saira Semi Condensed,sans-serif;margin-right:6px;vertical-align:1px}
 .scStr{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--mute)}
 .scStr .bar{flex:1;max-width:120px;height:6px;border-radius:3px;background:#ffffff14;overflow:hidden}.scStr .bar i{display:block;height:100%;border-radius:3px;background:var(--c)}
 .scStr b{color:var(--c);font-size:13px}
 .scPhoto{flex:none;width:38%;max-width:180px;border-left:1px solid var(--line);padding-left:10px;font-size:12px;line-height:1.4;color:var(--mute);overflow-wrap:anywhere}
-.scPhoto .k{font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;display:block;margin-bottom:4px}
+.scPhoto .k{font:700 10.5px/1 Saira Semi Condensed,sans-serif;letter-spacing:.1em;text-transform:uppercase;display:block;margin-bottom:4px}
 .scPhoto b{display:block;font-size:14px;color:var(--c);margin-bottom:3px}
 @media (max-width:560px){.scTop{flex-direction:column;gap:8px}.scPhoto{width:auto;max-width:none;border-left:0;border-top:1px solid var(--line);padding:8px 0 0}}
 body.focus.view-home .wrap, body.focus.view-home #install, body.focus.view-home .since, body.focus.view-home .itip, body.focus.view-home .hm-inst{display:none !important}
@@ -584,25 +584,25 @@ body.focus.view-home .ans .m{font-size:34px}
 .lmk{margin-top:8px;padding:8px 10px;border-radius:10px;background:#ffffff0a;font-size:14px;line-height:1.45}
 #chase{margin:8px 12px 0;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}
 #chase .r{display:flex;gap:8px;align-items:baseline}#chase .r+.r{margin-top:5px}
-#chase .k{flex:none;width:74px;font:700 10.5px/1.3 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+#chase .k{flex:none;width:74px;font:700 10.5px/1.3 Saira Semi Condensed,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
 #chase .hot{color:#ff8a1f;font-weight:700}
 .qh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 2px;font-size:14px}.qh select{min-height:40px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-size:14px;padding:4px 8px}
 .qh small{flex-basis:100%;color:var(--mute);font-size:12px;line-height:1.35}
 .bw{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 10px}.bw>div{padding:10px;border-radius:12px;background:#ffffff0a;border-top:3px solid var(--c);font-size:13px;line-height:1.4;overflow-wrap:anywhere;min-width:0}
-.bw .k{display:block;font:700 10.5px/1 Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--c);margin-bottom:5px}.bw b{display:block;font:700 17px/1.2 "Barlow Condensed",sans-serif}.bw small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
+.bw .k{display:block;font:700 10.5px/1 Saira Semi Condensed,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--c);margin-bottom:5px}.bw b{display:block;font:700 17px/1.2 Saira Extra Condensed,sans-serif}.bw small{display:block;color:var(--mute);font-size:12px;margin-top:3px}
 body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #torBar{display:none;margin:8px 12px 0;padding:12px 14px;border-radius:14px;background:#ff3b5c24;border:2px solid #ff3b5c;color:var(--ink);font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
 #torBar.on{display:block}#torList{margin:8px 12px 0}#torList:empty{display:none}#torList .tl{border-radius:14px;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);background:var(--card,#1b2330)}
 #torList .tl.conf{border:2px solid #ff3b5c;background:#ff3b5c1a}#torList .tl.warn{border-color:#ff3b5c66}
-#torList h3{margin:0 0 6px;font:700 15px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#ff8fa3}#torList .tl.warn h3{color:#ffb3c0}
+#torList h3{margin:0 0 6px;font:700 15px/1.2 Saira Extra Condensed,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#ff8fa3}#torList .tl.warn h3{color:#ffb3c0}
 #torList .ti{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)}#torList .ti:first-of-type{border-top:0}
 #torList .ti .w{flex:1;min-width:0;font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}#torList .ti b{display:block;font-size:14.5px;color:var(--ink)}#torList .ti small{color:var(--mute)}
 #torList .ti .tg{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;font-size:11.5px;font-weight:700;background:#ff3b5c33;color:#ff8fa3}
 #torList .ti button{min-height:36px;padding:2px 10px;border-radius:9px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-size:13px;flex:none}
-#torList .rk{flex:none;min-width:26px;font:700 18px/1.2 "Barlow Condensed",sans-serif;color:#ff8fa3}#torList .tpot{margin-top:3px;font-size:12.5px;line-height:1.35;color:var(--mute)}#torList .tpot b{display:inline;font-size:12.5px;color:var(--ink)}#torList .tpot.lvV b{color:#ff5c7a}#torList .tpot.lvH b{color:#ff8a1f}#torList .tpot.lvE b{color:#ffd166}
+#torList .rk{flex:none;min-width:26px;font:700 18px/1.2 Saira Extra Condensed,sans-serif;color:#ff8fa3}#torList .tpot{margin-top:3px;font-size:12.5px;line-height:1.35;color:var(--mute)}#torList .tpot b{display:inline;font-size:12.5px;color:var(--ink)}#torList .tpot.lvV b{color:#ff5c7a}#torList .tpot.lvH b{color:#ff8a1f}#torList .tpot.lvE b{color:#ffd166}
 #torList .yt{margin-top:6px;display:flex;flex-direction:column;gap:4px}#torList .yt a{display:block;padding:5px 9px;border-radius:9px;background:#ff00001a;border:1px solid #ff000055;color:var(--ink);text-decoration:none;font-size:13px;font-weight:700;overflow-wrap:anywhere}#torList .yt a small{display:block;font-weight:400;color:var(--mute);font-size:12px}#torList .yt a.ys{background:none;border-color:var(--line);color:var(--mute);font-weight:600;align-self:flex-start}
 #torList details summary{cursor:pointer;color:var(--mute);font-size:12.5px;padding-top:6px}
-#torBar b.h{display:block;font:700 20px/1.15 "Barlow Condensed",sans-serif;color:#ff8fa3;letter-spacing:.02em;margin-bottom:3px}
+#torBar b.h{display:block;font:700 20px/1.15 Saira Extra Condensed,sans-serif;color:#ff8fa3;letter-spacing:.02em;margin-bottom:3px}
 #torBar .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}#torBar button{min-height:40px;padding:4px 12px;border-radius:10px;border:1px solid #ff3b5c88;background:#121a2e;color:var(--ink);font-weight:700;font-size:13.5px}
 #netBar{display:none;margin:8px 12px 0;padding:10px 12px;border-radius:12px;background:#ff8a1f1f;border:1px solid #ff8a1f88;color:var(--ink);font-size:13.5px;line-height:1.4}
 #netBar.on{display:block}#netBar b{color:#ffb36b}
@@ -613,28 +613,28 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 .recap button{margin-top:10px;min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px}
 #intro{position:fixed;inset:0;z-index:3000;background:#060a14e6;display:flex;align-items:center;justify-content:center;padding:20px}
 #intro .box{max-width:420px;width:100%;background:var(--card,#141e34);border:1px solid var(--line);border-radius:18px;padding:22px 20px 18px}
-#intro h3{font:700 26px/1.15 "Barlow Condensed",sans-serif;margin:0 0 8px}#intro p{font-size:15.5px;line-height:1.5;margin:0 0 6px;color:var(--ink)}
+#intro h3{font:700 26px/1.15 Saira Extra Condensed,sans-serif;margin:0 0 8px}#intro p{font-size:15.5px;line-height:1.5;margin:0 0 6px;color:var(--ink)}
 #intro .dots{display:flex;gap:6px;margin:14px 0}#intro .dots i{width:8px;height:8px;border-radius:50%;background:#ffffff26}#intro .dots i.on{background:#4fb3ff}
 #intro .row{display:flex;gap:10px;flex-wrap:wrap}#intro button{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:15px;padding:6px 12px}
-#intro button.go{background:#4fb3ff;color:#08111f;border-color:#4fb3ff}#intro .n{font:700 12px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+#intro button.go{background:#4fb3ff;color:#08111f;border-color:#4fb3ff}#intro .n{font:700 12px/1 Saira Semi Condensed,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
 .phCard{margin:8px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:14px;overflow-wrap:anywhere}
-.phCard h4{margin:0 0 8px;font:700 12px/1 Barlow,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
-.phCard .hd{display:flex;gap:12px;align-items:center;justify-content:space-between}.phCard .hd b{font:700 22px/1.15 "Barlow Condensed",sans-serif}
-.phCard .big{font:700 40px/1 "Barlow Condensed",sans-serif;color:var(--c);text-align:right;flex:none}.phCard .big small{display:block;font:700 11px/1.2 Barlow,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-top:3px}
+.phCard h4{margin:0 0 8px;font:700 12px/1 Saira Semi Condensed,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.phCard .hd{display:flex;gap:12px;align-items:center;justify-content:space-between}.phCard .hd b{font:700 22px/1.15 Saira Extra Condensed,sans-serif}
+.phCard .big{font:700 40px/1 Saira Extra Condensed,sans-serif;color:var(--c);text-align:right;flex:none}.phCard .big small{display:block;font:700 11px/1.2 Saira Semi Condensed,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-top:3px}
 .phCard p{font-size:14px;line-height:1.5;margin:8px 0 0}.phCard ul{margin:6px 0 0;padding-left:18px;font-size:13.5px;line-height:1.5}.phCard li.g{color:#ffb36b}
 .phCard .sub{color:var(--mute);font-size:12.5px;line-height:1.4;margin-top:8px}.phCard .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .phCard button{min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:14px}
 #phHere .hereBtn{display:block;width:calc(100% - 24px);margin:8px 12px 0;min-height:48px;border-radius:12px;border:1px solid #4fb3ff88;background:#4fb3ff1a;color:var(--ink);font-weight:700;font-size:15px;padding:8px 14px}
 #phHere .hereBtn small{display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px}
-#phHere .ss4{margin-top:12px;border-top:1px solid var(--line)}#phHere .ss4h{font:700 11.5px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:12px 0 4px}
+#phHere .ss4{margin-top:12px;border-top:1px solid var(--line)}#phHere .ss4h{font:700 11.5px/1 Saira Semi Condensed,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:12px 0 4px}
 #phHere .ss4 .r{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}#phHere .ss4 .r:last-child{border-bottom:0}
 #phHere .ss4 i{flex:none;width:10px;height:10px;border-radius:50%}#phHere .ss4 .d{flex:none;width:70px;font-weight:700;font-size:15px}#phHere .ss4 .l{flex:1;min-width:0;font-size:14px;font-weight:600}
-#phHere .ss4 small{display:block;font-weight:500;font-size:12px;color:var(--mute);margin-top:1px}#phHere .ss4 b{flex:none;font:700 24px/1 "Barlow Condensed",sans-serif}
-.phCard .tag{display:inline-block;padding:2px 9px;border-radius:999px;background:#c9a0ff26;color:#c9a0ff;font:700 11.5px/1.4 Barlow,sans-serif;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+#phHere .ss4 small{display:block;font-weight:500;font-size:12px;color:var(--mute);margin-top:1px}#phHere .ss4 b{flex:none;font:700 24px/1 Saira Extra Condensed,sans-serif}
+.phCard .tag{display:inline-block;padding:2px 9px;border-radius:999px;background:#c9a0ff26;color:#c9a0ff;font:700 11.5px/1.4 Saira Semi Condensed,sans-serif;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
 .ssLg{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--mute)}.ssLg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
-.ssT{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.ssT div{background:#ffffff0a;border-radius:10px;padding:8px;text-align:center;font-size:12px;color:var(--mute);min-width:0}.ssT b{display:block;font:700 17px/1.2 "Barlow Condensed",sans-serif;color:var(--ink)}
+.ssT{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.ssT div{background:#ffffff0a;border-radius:10px;padding:8px;text-align:center;font-size:12px;color:var(--mute);min-width:0}.ssT b{display:block;font:700 17px/1.2 Saira Extra Condensed,sans-serif;color:var(--ink)}
 #cpFold{margin:8px 12px 0;border:1px solid #ff8a1f66;border-radius:14px;background:var(--card);padding:4px 12px}#cpFold[hidden]{display:none!important}#cpFold[open]{padding-bottom:12px}
-#cpFold h3,#aoiFold h3{margin:0;font:700 16px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.3px;flex:none}#cpFold .cflag{margin:8px 0 0}
+#cpFold h3,#aoiFold h3{margin:0;font:700 16px/1.2 Saira Extra Condensed,sans-serif;letter-spacing:.3px;flex:none}#cpFold .cflag{margin:8px 0 0}
 #cpFold .sum,#aoiFold .sum{min-width:0;overflow-wrap:anywhere}#aoiFold>summary{min-height:44px}
 .conf{margin-top:8px;font-size:13px;line-height:1.4;color:var(--mute)}.conf b{color:var(--ink)}.conf .cm{display:inline-flex;gap:3px;margin-right:7px;vertical-align:-1px}.conf .cm i{width:14px;height:8px;border-radius:2px;background:#ffffff1f}.conf .cm i.on{background:#5fd3c9}
 .leaflet-popup-content [data-circ]{min-height:36px;padding:4px 10px;border-radius:8px;border:1px solid #2f3f63;background:#121a2e;color:#eef3ff;font-weight:700;font-size:12.5px}
@@ -644,12 +644,12 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 #fbBtn small{display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:2px}
 #fb{position:fixed;inset:0;z-index:3000;background:#060a14e6;display:flex;align-items:center;justify-content:center;padding:16px}
 #fb .box{max-width:460px;width:100%;background:var(--card,#141e34);border:1px solid var(--line);border-radius:18px;padding:20px 18px 16px;max-height:92vh;overflow:auto}
-#fb h3{font:700 24px/1.15 "Barlow Condensed",sans-serif;margin:0 0 6px}#fb p{font-size:14px;line-height:1.45;margin:0 0 10px;color:var(--mute)}
-#fb textarea,#fb input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line);background:#0f1729;color:var(--ink);font:16px/1.4 Barlow,sans-serif;padding:10px 12px;margin-bottom:10px}#fb textarea{min-height:130px;resize:vertical}
+#fb h3{font:700 24px/1.15 Saira Extra Condensed,sans-serif;margin:0 0 6px}#fb p{font-size:14px;line-height:1.45;margin:0 0 10px;color:var(--mute)}
+#fb textarea,#fb input{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line);background:#0f1729;color:var(--ink);font:16px/1.4 Saira Semi Condensed,sans-serif;padding:10px 12px;margin-bottom:10px}#fb textarea{min-height:130px;resize:vertical}
 #fb .row{display:flex;gap:10px}#fb button{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:15px}#fb button.go{background:#4fb3ff;color:#08111f;border-color:#4fb3ff}
 #fb .msg{font-size:13.5px;color:#ffb36b;min-height:18px;margin:0 0 8px}
-#yday .ys{font-size:14.5px;line-height:1.5;margin:0 0 10px}#yday h4{font:700 12px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 6px}
-#yday .yh{display:flex;gap:10px;align-items:center;margin-bottom:8px}#yday .yg{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font:700 26px/1 "Barlow Condensed",sans-serif}
+#yday .ys{font-size:14.5px;line-height:1.5;margin:0 0 10px}#yday h4{font:700 12px/1 Saira Semi Condensed,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 6px}
+#yday .yh{display:flex;gap:10px;align-items:center;margin-bottom:8px}#yday .yg{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font:700 26px/1 Saira Extra Condensed,sans-serif}
 #yday .yr{padding:9px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}#yday .yr:first-of-type{border-top:0}
 #yday .yr b{font-size:14.5px}#yday .yr small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
 #yday .ynx{margin:0 0 14px;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:#ffffff0a;font-size:14.5px;line-height:1.4}#yday .ynx.tor{border-color:#ff5a5a88;background:#ff3b3b1a}#yday .ynx small{display:block;color:var(--mute);font-size:12.5px;margin-top:4px}
@@ -678,7 +678,7 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 .spnote{font-size:12.5px;color:var(--mute);margin-top:7px;line-height:1.4}
 .sphome{margin-top:8px;padding:9px 11px;border-radius:11px;background:#ffffff0a;border-left:4px solid #5fd3c9;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere}.sphome.or{border-left-color:#ff8a1f}.sphome.red{border-left-color:#ff3b5c;background:#ff3b5c1f}
 .sphome button{margin-left:4px;min-height:34px;padding:2px 10px;border-radius:8px;border:1px solid var(--line);background:#121a2e;color:var(--ink);font-weight:700;font-size:12.5px}
-.awh{margin:8px 0 4px}.awh>b,.awt{display:block;font:700 11.5px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:10px 0 2px}
+.awh{margin:8px 0 4px}.awh>b,.awt{display:block;font:700 11.5px/1 Saira Semi Condensed,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:10px 0 2px}
 .ptc{display:inline-block;margin:3px 5px 0 0;padding:2px 8px;border-radius:999px;background:#ffffff12;color:var(--mute);font-weight:700;font-size:12px;white-space:nowrap}.ptc.up{background:#5fd3c926;color:#5fd3c9}.ptc.dn{background:#ff8a1f26;color:#ffb36b}.ptc i{font-style:normal;font-weight:500;opacity:.7}
 .scHow{font-size:12.5px;color:var(--mute);margin:0 0 6px;line-height:1.4}
 .cell i{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:#e6eeff;border:1.5px solid #0b1222;opacity:.9}
@@ -690,7 +690,7 @@ body.v2 .stats span{white-space:normal;overflow:visible;text-overflow:clip}
 .cellPop button{margin-top:8px;width:100%;min-height:36px;background:#3fb6ff;color:#08111f;border:0;border-radius:8px;font-weight:700}
 .icpt{position:absolute;left:10px;right:10px;bottom:118px;z-index:1001;background:rgba(10,15,26,.96);border:1px solid #3fb6ff;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.4;display:none;max-width:460px;margin:0 auto}
 .icpt.show{display:block}
-.icpt h4{margin:0 0 4px;font:700 15px Barlow,sans-serif;color:#8fd0ff}
+.icpt h4{margin:0 0 4px;font:700 15px Saira Semi Condensed,sans-serif;color:#8fd0ff}
 .icpt .row{display:flex;gap:8px;margin-top:8px}.icpt .row a,.icpt .row button{flex:1;min-height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none}
 .icpt .row a{background:#3fb6ff;color:#08111f}.icpt .row button{background:#ffffff14;color:var(--ink);border:1px solid var(--line)}
 .icpt .warn{color:#ffb36b}.icpt small{color:var(--mute)}
@@ -714,10 +714,10 @@ body.v2 header{background:linear-gradient(180deg,#111b32cc,#0b1222cc);border-bot
 body.v2 header h1{font-weight:700;letter-spacing:.14em;font-size:18px}
 body.v2 a{color:var(--accent)}
 /* type scale */
-body.v2 .sec h2, body.v2 details.fold>summary h2{font:600 16px/1.3 Barlow,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink)}
-body.v2 .grp{font:600 11px/1 Barlow,sans-serif;letter-spacing:.16em;color:#6f7ea3;padding:28px 16px 8px}
-body.v2 .hm-card h4, body.v2 .hm-done .k{font:600 11px/1 Barlow,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#6f7ea3;margin:0 0 12px}
-body.v2 .hm-place{font:700 24px/1.15 "Barlow Condensed",sans-serif;letter-spacing:.01em}
+body.v2 .sec h2, body.v2 details.fold>summary h2{font:600 16px/1.3 Saira Semi Condensed,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink)}
+body.v2 .grp{font:600 11px/1 Saira Semi Condensed,sans-serif;letter-spacing:.16em;color:#6f7ea3;padding:28px 16px 8px}
+body.v2 .hm-card h4, body.v2 .hm-done .k{font:600 11px/1 Saira Semi Condensed,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#6f7ea3;margin:0 0 12px}
+body.v2 .hm-place{font:700 24px/1.15 Saira Extra Condensed,sans-serif;letter-spacing:.01em}
 body.v2 .racc b{font-size:52px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 body.v2 .now-main .t, body.v2 .ans .big b, body.v2 .rctl .t{font-variant-numeric:tabular-nums}
 /* surfaces instead of boxes */
@@ -748,8 +748,8 @@ body.v2 .rsel select, body.v2 .rctl{border-color:#ffffff1a}
 /* the answer card: quiet when calm, unmistakable when it matters */
 body.v2 #answer{background:transparent;padding:12px 12px 4px}
 body.v2 .ans{border:0;border-radius:22px;padding:18px;background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--tc) 26%,transparent),transparent 60%),var(--card);box-shadow:inset 0 1px 0 var(--hair),inset 4px 0 0 var(--tc),0 14px 34px -20px #000}
-body.v2 .ans .k{font:600 11px/1 Barlow,sans-serif;letter-spacing:.16em}
-body.v2 .ans .m{font:700 26px/1.15 "Barlow Condensed",sans-serif;margin-top:6px}
+body.v2 .ans .k{font:600 11px/1 Saira Semi Condensed,sans-serif;letter-spacing:.16em}
+body.v2 .ans .m{font:700 26px/1.15 Saira Extra Condensed,sans-serif;margin-top:6px}
 body.v2 .ans .s{font-size:14px}
 body.v2 .ans.quiet, body.v2 .ans.info, body.v2 .ans.blue, body.v2 .ans.green{--tc:#6f7ea3;background:var(--card);box-shadow:inset 0 1px 0 var(--hair)}
 body.v2 .ans.green{--tc:var(--good)}
@@ -761,10 +761,10 @@ body.v2:has(.ans.orange) header{border-bottom-color:#ff8a1f88}
 /* right and wrong are not danger colors: teal for a hit, plain for a miss */
 body.v2 .bw>div{background:#ffffff0a;border-top:0;border-radius:14px;box-shadow:inset 0 2px 0 var(--c)}
 body.v2 #yday .oc.miss, body.v2 .ptc.dn{background:#ffffff12;color:#c9d6f5}
-body.v2 .rcpt .q{font:600 17px/1.3 Barlow,sans-serif} body.v2 .rcpt .q em{color:var(--good)}
+body.v2 .rcpt .q{font:600 17px/1.3 Saira Semi Condensed,sans-serif} body.v2 .rcpt .q em{color:var(--good)}
 body.v2 .racc{gap:14px;align-items:center} body.v2 .racc b{flex:none}
 body.v2 .sc-row .r{border-radius:999px;padding:2px 9px} .r.ok{background:#5fd3c926;color:#5fd3c9}
-.vd{display:inline-block;flex:none;padding:1px 9px;border-radius:999px;font:700 11.5px/1.6 Barlow,sans-serif;margin-right:7px;white-space:nowrap}
+.vd{display:inline-block;flex:none;padding:1px 9px;border-radius:999px;font:700 11.5px/1.6 Saira Semi Condensed,sans-serif;margin-right:7px;white-space:nowrap}
 .vd.good{background:#5fd3c926;color:#5fd3c9}.vd.fair{background:#ffffff1a;color:#eef3ff}.vd.bad{color:#eef3ff;box-shadow:inset 0 0 0 1.5px #8e9cbc}
 body.v2 .racc2{margin-top:-4px} body.v2 .racc2 b{color:#8e9cbc;font-size:40px}
 .vdrow{display:flex;flex-wrap:wrap;gap:6px 0;margin:2px 0 12px}
@@ -778,12 +778,12 @@ body.v2 .rcpt .q em.fair{color:var(--ink)} body.v2 .rcpt .q em.bad{color:#9aa8c7
 .wk .t{display:grid;grid-template-columns:28px 1fr 28px;align-items:center;gap:6px;font-variant-numeric:tabular-nums;font-size:14px}.wk .t i{font-style:normal;color:var(--mute);text-align:right}.wk .t b{font-weight:600}
 .wk .bar{position:relative;height:5px;border-radius:3px;background:#ffffff14}.wk .bar u{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#58b4ff,#eef3ff)}
 body .legend[open]{background:#101829fa;width:min(270px,74vw);max-height:min(62vh,460px);overflow-y:auto;-webkit-overflow-scrolling:touch}
-.legend .kg{font:600 10.5px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#6f7ea3;margin:10px 0 4px}
+.legend .kg{font:600 10.5px/1 Saira Semi Condensed,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#6f7ea3;margin:10px 0 4px}
 .legend .kr{display:grid;grid-template-columns:34px 1fr;gap:8px;align-items:center;padding:5px 0;font-size:12px;line-height:1.35;color:var(--mute)}
 .legend .kr b{display:block;color:var(--ink);font-size:12.5px;font-weight:600}
 .legend .ks{display:flex;align-items:center;justify-content:center;min-height:22px}.legend .ks i{display:inline-flex;margin:0;flex:none;vertical-align:0;width:auto;height:auto;border-radius:0}
 .legend .kall{display:block;width:100%;min-height:36px;margin:8px 0 4px;font-size:12.5px}.legend .kf{font-size:11.5px;color:#6f7ea3;padding:2px 0 4px}
-.rlbl{position:absolute;transform:translate(-50%,-50%);padding:2px 8px;border-radius:9px;font:700 11px/1.3 Barlow,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 1px 4px #0008}
+.rlbl{position:absolute;transform:translate(-50%,-50%);padding:2px 8px;border-radius:9px;font:700 11px/1.3 Saira Semi Condensed,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:0 1px 4px #0008}
 .rlbl.t{background:#3a1430;color:#ffb3dc;border:1px solid #ff6fb8}.rlbl.c{background:#0f1a14;color:#bfe6c8;border:1px solid #5aa36a}
 /* motion = live */
 body.v2 .rctl .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px;vertical-align:1px;animation:livePulse 2.4s ease-in-out infinite}
@@ -792,27 +792,27 @@ body.v2 .ans.red .big b, body.v2 .ans.orange .big b{animation:liveNum 2.4s ease-
 @keyframes liveNum{50%{opacity:.72}}
 @media (prefers-reduced-motion:reduce){body.v2 .rctl .t::before, body.v2 .ans .big b{animation:none}}
 /* ---------- full-screen radar (Advanced) ---------- */
-.fropen{position:absolute;right:10px;bottom:26px;z-index:1000;min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid #2f3f63;background:#0f1729ee;color:#eef3ff;font:700 14px Barlow,sans-serif;display:none;align-items:center;gap:8px}
+.fropen{position:absolute;right:10px;bottom:26px;z-index:1000;min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid #2f3f63;background:#0f1729ee;color:#eef3ff;font:700 14px Saira Semi Condensed,sans-serif;display:none;align-items:center;gap:8px}
 body.view-pro .fropen{display:flex}
-#fr{position:fixed;inset:0;z-index:5000;background:#0a0e14;color:#eef3ff;font:500 14px/1.35 Barlow,sans-serif;overscroll-behavior:none}#fr[hidden],#fr [hidden]{display:none!important}
-#fr button,#fr select{font-family:Barlow,sans-serif;color:#eef3ff}
+#fr{position:fixed;inset:0;z-index:5000;background:#0a0e14;color:#eef3ff;font:500 14px/1.35 Saira Semi Condensed,sans-serif;overscroll-behavior:none}#fr[hidden],#fr [hidden]{display:none!important}
+#fr button,#fr select{font-family:Saira Semi Condensed,sans-serif;color:#eef3ff}
 #frMap{position:absolute;inset:0;background:#0a0e14}
 .fr-top{position:absolute;z-index:1000;top:max(12px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;max-width:560px}
 #fr .fr-top>button{width:46px;min-width:46px;height:46px;padding:0;border-radius:13px;background:#0f1729;border:1px solid #233150;font-size:19px;display:grid;place-items:center}
 .fr-site{position:relative;flex:1;min-width:0;height:46px;border-radius:13px;background:#0f1729f2;border:1px solid #233150;padding:0 12px;display:flex;align-items:center;gap:9px}
-.fr-site>span{min-width:0;flex:1}.fr-site b{display:block;font:700 19px/1 "Barlow Condensed",sans-serif}.fr-site small{display:block;margin-top:2px;color:#a9b6d3;font-size:12.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr-site>span{min-width:0;flex:1}.fr-site b{display:block;font:700 19px/1 Saira Extra Condensed,sans-serif}.fr-site small{display:block;margin-top:2px;color:#a9b6d3;font-size:12.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fr-site em{font-style:normal;font-weight:700;font-size:11.5px;border-radius:5px;padding:2px 6px;background:#5fd3c9;color:#0b1222;white-space:nowrap}.fr-site em.old{background:#ffc56b}.fr-site em.sat{background:#9cc8ff}
 .fr-site i{font-style:normal;color:#a9b6d3;font-size:12px}.fr-site select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
 .fr-site:focus-within{border-color:#4fb3ff}
 .fr-note{position:absolute;z-index:999;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));max-width:560px;display:grid;gap:6px;pointer-events:none}
 .fr-note div{border-radius:11px;padding:8px 12px;font-weight:600;background:#0f1729f2;border:1px solid #33456f}.fr-note .tor{background:#c4122f;border-color:#ff8093;color:#fff;font-size:15.5px;font-weight:700}.fr-note .svr{background:#7a4a00;border-color:#ffc56b;color:#fff}
 .fr-tip{position:absolute;z-index:998;width:max-content;max-width:min(250px,64vw);background:#0b1222f7;border:1px solid #ffffff40;border-radius:12px;padding:8px 34px 9px 11px;box-shadow:0 6px 20px #0008}
-.fr-tip b{display:block;font:700 24px/1.05 "Barlow Condensed",sans-serif}.fr-tip span{display:block;font-size:13.5px;color:#d5dff5;margin-top:2px}.fr-tip small{display:block;font-size:12px;color:#a9b6d3;margin-top:4px}
+.fr-tip b{display:block;font:700 24px/1.05 Saira Extra Condensed,sans-serif}.fr-tip span{display:block;font-size:13.5px;color:#d5dff5;margin-top:2px}.fr-tip small{display:block;font-size:12px;color:#a9b6d3;margin-top:4px}
 #fr .fr-tip button{position:absolute;top:0;right:0;width:36px;height:36px;min-height:0;padding:0;border:0;background:none;color:#a9b6d3;font-size:14px}
 .fr-x{pointer-events:none}
 .fr-bot{position:absolute;z-index:1000;left:0;right:0;bottom:0;margin:auto;max-width:560px;padding:12px max(12px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#0b1020f5;border:1px solid #233150;border-width:1px 0 0;border-radius:18px 18px 0 0}
 .fr-key{display:flex;align-items:center;gap:9px;font-size:12.5px;color:#a9b6d3;margin-bottom:10px}.fr-key div{flex:1;height:9px;border-radius:5px}
-.seachip{position:absolute;left:10px;bottom:26px;z-index:999;max-width:46%;padding:5px 9px;border-radius:10px;background:#0f1729e6;border:1px solid #2f3f63;color:#c9dcff;font:600 12px/1.25 Barlow,sans-serif;pointer-events:none}.seachip[hidden]{display:none}.seachip.old{color:#ffc56b;border-color:#ffc56b88}
+.seachip{position:absolute;left:10px;bottom:26px;z-index:999;max-width:46%;padding:5px 9px;border-radius:10px;background:#0f1729e6;border:1px solid #2f3f63;color:#c9dcff;font:600 12px/1.25 Saira Semi Condensed,sans-serif;pointer-events:none}.seachip[hidden]{display:none}.seachip.old{color:#ffc56b;border-color:#ffc56b88}
 .fr-hatch{margin:-4px 0 10px;font-size:12.5px;line-height:1.3;color:#b9c8e6}
 .fr-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:10px}
 #fr .fr-seg button{height:52px;border-radius:13px;border:1px solid #233150;background:#141e34;padding:0 4px;font-weight:700;font-size:15.5px;line-height:1.1}.fr-seg small{display:block;font-weight:500;font-size:12px;color:#a9b6d3;margin-top:3px}
@@ -822,14 +822,94 @@ body.view-pro .fropen{display:flex}
 .fr-when{min-width:76px;text-align:right;font-weight:700;font-size:14px;line-height:1.15;font-variant-numeric:tabular-nums}.fr-when small{display:block;font-weight:500;font-size:12px;color:#a9b6d3}
 #fr .leaflet-control-attribution{display:none}
 @media(max-height:480px){.fr-bot{padding-top:8px}.fr-key{margin-bottom:6px}#fr .fr-seg button{height:40px}.fr-seg small{display:none}.fr-seg{margin-bottom:6px}}
+/* ================= Storm Relief (Dec 2026) =================
+   The top of Basic is the storm itself: live radar or satellite, lit like a landscape (relief.js), with one giant headline and one giant number.
+   Near-black page, flat surfaces, no glow or gradients on chrome. Color still means danger; blue is still what you can tap. */
+body.v2{--bg:#05070f;--panel:#080c17;--card:#0e1422;--card2:#141c2e;--line:#1d2536;--hair:#ffffff0d;--ink:#f3f7ff;--mute:#9fb0c8;--accent:#8fc6ff;--good:#5fd3c9;background:var(--bg);position:relative}
+body.v2 button,body.v2 input,body.v2 select{font-family:Saira Semi Condensed,sans-serif}
+body.v2 header{position:relative;z-index:20;background:transparent;border-bottom:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+body.v2 header h1{font:600 17px/1 Saira Semi Condensed,sans-serif;letter-spacing:0;white-space:nowrap}body.v2.view-home header{flex-wrap:nowrap}
+body.v2:has(.ans.red) header,body.v2:has(.ans.orange) header{border-bottom-color:transparent}
+#srchBtn{display:none}body.v2.view-home #srchBtn{display:flex;align-items:center;gap:7px;margin-left:auto;flex:0 1 auto;min-width:0;min-height:44px;padding:0 14px;border-radius:22px;border:0;background:#0e1422d9;color:var(--ink);font-size:14.5px;font-weight:600}
+#srchBtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#srchBtn svg{flex:none;color:var(--accent)}
+body.v2.view-home #clock,body.v2.view-home header .sp{display:none}
+body.v2.view-home #hmSearch{display:none;position:relative;z-index:30;background:transparent}body.v2.view-home.srch-open #hmSearch{display:block}
+/* page tabs: a bar at the bottom on phones, in the header on wide screens */
+body.v2 .views{background:transparent;padding:0;border-radius:0;gap:0}
+body.v2 .views button,body.v2.view-home .views button.on{border-radius:0;background:transparent;box-shadow:none;color:var(--mute);font-size:15px;font-weight:500}
+body.v2 .views button:hover{background:transparent;color:var(--ink)}
+body.v2 .views button.on,body.v2.view-home .views button.on{background:transparent!important;color:var(--ink)!important;font-weight:600;box-shadow:inset 0 -3px 0 var(--tab,var(--accent))}
+body.v2:has(.ans.yellow){--tab:#ffd84d}body.v2:has(.ans.orange){--tab:#ff7a2f}body.v2:has(.ans.red){--tab:#ff3b5c}
+@media(max-width:860px){
+  body.v2{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  body.v2 .views{position:fixed;left:0;right:0;bottom:0;z-index:2000;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#05070f;border-top:1px solid var(--line);padding:0 max(6px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px,env(safe-area-inset-left))}
+  body.v2 .views button{min-height:60px;padding:0}
+  body.v2 .views button.on,body.v2.view-home .views button.on{box-shadow:inset 0 3px 0 var(--tab,var(--accent))}
+}
+/* the landscape */
+#relief{display:none;position:absolute;left:0;right:0;top:0;overflow:hidden;z-index:0;pointer-events:none}
+body.v2.view-home.has-relief #relief{display:block}
+#reliefCv,#reliefMk{position:absolute;left:0;top:0;display:block}#reliefCv{opacity:0;transition:opacity .7s}#relief.on #reliefCv{opacity:1}
+#relief::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#05070fd9 0,#05070f59 74px,transparent 130px,transparent calc(100% - 90px),#05070f 100%),radial-gradient(330px 230px at 40px 150px,#05070fcc 30%,transparent 100%)}
+#reliefMk{z-index:2;font:600 13px Saira Semi Condensed,sans-serif}#reliefMk text{fill:#fff;paint-order:stroke;stroke:#05070f;stroke-width:3px;stroke-linejoin:round}#reliefMk .c{font-weight:500;fill:#c9d5e8}
+body.v2.view-home[data-sky="severe"],body.v2.view-home[data-sky="warn"],body.v2.view-home[data-sky="watch"],body.v2.view-home[data-sky="storm"],body.v2.view-home.has-relief[data-sky]{background-image:none;background-color:#05070f}
+body.v2.view-home[data-sky]{background-size:100% 760px}
+/* the top card, open on the page instead of boxed */
+body.v2.view-home #answer{position:relative;z-index:1;padding:0 20px 8px;max-width:760px}
+body.v2.view-home .ans,body.v2.view-home .ans.quiet,body.v2.view-home .ans.info,body.v2.view-home .ans.blue,body.v2.view-home .ans.green,body.v2.view-home .ans.red,body.v2.view-home .ans.orange{display:flex;flex-direction:column;padding:0;border-radius:0;background:none;box-shadow:none;animation:none;overflow:visible}
+body.v2.view-home .ans .row1,body.v2.view-home .ans .tx{display:contents}
+body.v2.view-home .ans.orange{--tc:#ff7a2f}
+body.v2.view-home .ans .k{order:1;margin-top:14px;font:600 15px/1.3 Saira Semi Condensed,sans-serif;letter-spacing:0;text-transform:none;max-width:300px}
+body.v2.view-home .ans.calm .k,body.v2.view-home .ans.quiet .k,body.v2.view-home .ans.info .k,body.v2.view-home .ans.blue .k{color:#c9d5e8}
+body.v2.view-home .ans .m,body.v2.view-home .ans.calm .m,body.v2.view-home .ans.red .m,body.v2.view-home .ans.quiet .m,body.v2.view-home .ans.info .m,body.v2.view-home .ans.blue .m,body.v2.view-home .ans.green .m{order:2;margin:6px 0 0;font:800 50px/.95 Saira Extra Condensed,sans-serif;letter-spacing:0;text-transform:uppercase;max-width:300px;text-wrap:balance}
+body.v2.view-home .ans.kbig .k{font:800 54px/.93 Saira Extra Condensed,sans-serif;text-transform:uppercase;color:var(--ink);max-width:250px;text-wrap:balance}
+body.v2.view-home .ans.kbig .m{margin-top:9px;font:500 16px/1.35 Saira Semi Condensed,sans-serif;text-transform:none;color:#d5dff0;max-width:230px}
+body.v2.view-home .ans .big{order:3;display:flex;align-items:flex-end;gap:12px;margin-top:26px;text-align:left;white-space:normal}
+body.v2.view-home.has-relief .ans .big{margin-top:var(--gap,230px)}
+body.v2.view-home .ans .big b{font:800 148px/.76 Saira Extra Condensed,sans-serif;letter-spacing:-.01em}
+body.v2.view-home .ans .big b.wd{font-size:104px}
+body.v2.view-home .ans .big small{font:600 22px/1 Saira Semi Condensed,sans-serif;margin:0 8px 0 5px}
+body.v2.view-home .ans .big .lbl{margin:0 0 2px;max-width:128px;font:600 16px/1.25 Saira Semi Condensed,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink)}
+body.v2.view-home .ans .big b.tmp{color:var(--t,var(--ink))}body.v2.view-home .ans .big>.ico{display:none}
+body.v2.view-home .ans .s{order:5;margin-top:14px;font-size:16px;line-height:1.42;color:#c9d5e8}
+body.v2.view-home .ans .do{order:4;margin-top:18px;padding:0;border-radius:0;background:none;font-size:17px;line-height:1.35;font-weight:600}
+body.v2.view-home .ans.wrn .do{padding:14px 16px;border-radius:14px;background:var(--tc);color:#160505;font-weight:700}body.v2.view-home .ans.red.wrn .do{background:#d8112f;color:#fff}
+.cells{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-bottom:10px}.cells i{height:13px;background:#1f283b}.cells i.on{background:var(--tc)}
+/* now strip: a line, not a box */
+body.v2.view-home #answer .nowbar,body.v2.view-home #answer .nowbar.wet{position:relative;margin:2px 0 0;padding:0;border-radius:0;background:none;box-shadow:none;gap:8px}
+body.v2.view-home #answer .nowbar .ico{width:22px;height:22px}body.v2.view-home #answer .nowbar .nt{font-size:24px;color:var(--ink)}
+body.v2.view-home #answer .nowbar .nw{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px}body.v2.view-home #answer .nowbar .nw b{font-size:15px;font-weight:600}body.v2.view-home #answer .nowbar .nw small{font-size:13.5px;color:#c9d5e8}
+body.v2.view-home #answer .ans + .nowbar{margin-top:16px}
+/* timers: three columns, no boxes */
+body.v2.view-home .tmrs{gap:0;margin-top:20px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+body.v2.view-home .tmr,body.v2.view-home .tmr.zero{border:0;border-radius:0;background:none;text-align:left;padding:12px 8px 12px 12px;border-left:1px solid var(--line)}body.v2.view-home .tmr:first-child{border-left:0;padding-left:0}
+body.v2.view-home .tmr .l{font-size:13.5px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute)!important}
+body.v2.view-home .tmr .v{font:700 34px/1.05 Saira Extra Condensed,sans-serif;color:var(--tc);margin:3px 0 2px}body.v2.view-home .tmr.zero .v{color:#5f6f8c}
+body.v2.view-home .tmr .n{font-size:13px;color:#c9d5e8}
+body.v2.view-home .tnote{margin:10px 0 0}
+body.v2.view-home .since,body.v2.view-home .itip{margin-top:14px}
+/* the rest of the page: flat, quiet surfaces with real headings */
+body.v2.view-home .wrap{position:relative;z-index:1}
+body.v2 .hm-card,body.v2 .hm-done,body.v2 .tgt,body.v2 details.sec.fold,body.v2 details.sec.fold[open]{border-radius:18px;background:var(--card);box-shadow:none}
+body.v2 #home .hm-card h4,body.v2 .hm-card h4,body.v2 .hm-done .k{font:600 17px/1.25 Saira Semi Condensed,sans-serif;letter-spacing:0;text-transform:none;background:none;-webkit-text-fill-color:currentColor;color:var(--ink);margin-bottom:10px}
+body.v2 #home .hm-card h4::before{content:"";display:inline-block;width:4px;height:15px;margin-right:9px;vertical-align:-2px;background:var(--hc,var(--accent))}
+body.v2 .grp{font:600 15px/1 Saira Semi Condensed,sans-serif;letter-spacing:0;color:var(--mute);text-transform:none}
+body.v2 .hm-place{font:700 30px/1.05 Saira Extra Condensed,sans-serif}
+body.v2 #hmNow .hm-card .now-main .t{font-family:Saira Extra Condensed,sans-serif;font-weight:800}
+/* one simple warning on screen */
+body.focus.view-home .ans .m{font-size:64px!important;max-width:none!important}body.focus.view-home.has-relief .ans .big{margin-top:24px}body.focus.view-home #relief{display:none!important}
+@media(min-width:861px){body.v2.view-home .ans .k,body.v2.view-home .ans .m,body.v2.view-home .ans.kbig .k{max-width:420px!important}body.v2.view-home.has-relief .ans .big{margin-top:120px}}
+@media(max-width:350px){body.v2.view-home .ans .big b{font-size:112px}body.v2.view-home .ans.kbig .k,body.v2.view-home .ans:not(.kbig) .m{font-size:44px!important}}
 </style>
 </head>
 <body>
+<div id="relief" aria-hidden="true"><canvas id="reliefCv"></canvas><svg id="reliefMk"></svg></div>
 <header>
   <img class="logo v2-inline" src="icons/icon-192.png?v=2" alt="" width="26" height="26">
   <h1>STORMLINE</h1>
   <div class="views" role="group" aria-label="Page"><button type="button" data-view="home">Basic</button><button type="button" data-view="pro">Advanced</button><button type="button" data-view="photo">Photo</button><button type="button" data-view="about">About</button></div>
   <span class="sub" id="clock">Loading…</span>
+  <button type="button" id="srchBtn" class="home-only" aria-expanded="false" aria-controls="hmSearch"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span id="srchPlace">Search</span></button>
   <span class="sp"></span>
   <button id="locBtn" type="button" class="pro-only">My location</button>
   <button id="runBtn" type="button" class="pro-only">Fresh rescan</button>
@@ -976,6 +1056,7 @@ body.view-pro .fropen{display:flex}
 <script src="rank-core.js?v=20261205c"></script>
 <script src="scan-core.js?v=20261206b"></script>
 <script src="sea-next.js?v=20261223a"></script>
+<script src="relief.js?v=20261223a"></script>
 <script src="bzip.js?v=20261206a"></script>
 <script src="l3-core.js?v=20261206e"></script>
 <script>
@@ -1612,7 +1693,7 @@ function renderAllFinds(){
   const upd = lastCouplets.summary?.updated ? fmtTime(new Date(lastCouplets.summary.updated)) : "";
   const pc = p => { const x = Math.round(p * 100); return x < 1 ? "<1%" : `~${x}%`; }, onceOpen = !!el.querySelector("details[open]");
   const vBtn = f => `<button type="button" class="vfind" data-ll="${f.lat},${f.lon}" data-s="${esc(f.site)}" style="display:block;width:100%;text-align:left;margin:5px 0 0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:${f.p >= 0.3 ? "#ff2d5522" : "transparent"};color:var(--ink);font-size:13.5px"><b>${pc(f.p)}</b> tornado chance · ${Math.round(f.vrot)} kt rotation · ${esc(f.place || "")}${cplSolid(f) ? "" : ` · K${esc(f.site)}`}<br><span style="color:var(--mute);font-size:12px">${f.warn === "tor" ? "inside a tornado warning · " : f.warn === "svr" ? "severe warning, tornado possible · " : ""}seen ${esc(fmtTime(new Date(f.t)))}${f.n > 1 ? ` · ${f.n} scans` : ""} · tap to show on map</span></button>`;
-  el.innerHTML = `<h4 style="margin:14px 0 4px;font:700 14px Barlow,sans-serif">Every radar with a find${by.size ? ` · ${live.length} on ${by.size} radar${by.size === 1 ? "" : "s"}` : ""}</h4>` + (by.size
+  el.innerHTML = `<h4 style="margin:14px 0 4px;font:700 14px Saira Semi Condensed,sans-serif">Every radar with a find${by.size ? ` · ${live.length} on ${by.size} radar${by.size === 1 ? "" : "s"}` : ""}</h4>` + (by.size
     ? [...by.entries()].map(([site, fs]) => `<div class="item" style="padding:6px 0"><b>K${esc(site)}${vSite === site ? " (this radar)" : ""}</b>` + fs.slice(0, 6).map(vBtn).join("") + `</div>`).join("")
     : `<p class="why" style="font-size:13px;color:var(--mute);margin:0">${once.length ? "No rotation that has held up or is inside a warning." : "No rotation on any scanned radar in the last 20 minutes."}</p>`)
     + (once.length ? `<details class="hm-sx"${onceOpen ? " open" : ""}><summary>${once.length} weaker or brief (usually nothing)</summary><div>${once.slice(0, 20).map(vBtn).join("")}</div></details>` : "")
@@ -1730,27 +1811,27 @@ function coupletSnap(o){
     const W = 1080, H = 740, Y = 128, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
     const col = o.col || (o.pct >= 50 ? "#ff3b5c" : o.pct >= 34 ? "#ff8a1f" : "#ffd84d");
     g.fillStyle = "#0b1020"; g.fillRect(0, 0, W, H); g.fillStyle = col; g.fillRect(0, 0, 12, 112);
-    g.fillStyle = "#eef3ff"; g.font = "700 48px 'Barlow Condensed', sans-serif"; g.fillText(o.head || `${o.title} · ~${o.pct}% tornado chance`, 32, 56);
-    g.fillStyle = "#94a3c4"; g.font = "500 27px Barlow, sans-serif"; g.fillText(`K${o.site} · ${o.when} · ${o.place}`, 32, 96);
+    g.fillStyle = "#eef3ff"; g.font = "700 48px Saira Extra Condensed, sans-serif"; g.fillText(o.head || `${o.title} · ~${o.pct}% tornado chance`, 32, 56);
+    g.fillStyle = "#94a3c4"; g.font = "500 27px Saira Semi Condensed, sans-serif"; g.fillText(`K${o.site} · ${o.when} · ${o.place}`, 32, 96);
     const pane = (img, x, label) => {
       const toPx = (la, lo) => { const [mx, my] = mercXY(la, lo); return [x + (mx - (cx - half)) / (2 * half) * N, Y + ((cy + half) - my) / (2 * half) * N]; };
       g.save(); g.beginPath(); g.roundRect(x, Y, N, N, 16); g.clip(); g.fillStyle = "#121a2e"; g.fillRect(x, Y, N, N); g.drawImage(img, x, Y, N, N);
       lyr.warn.eachLayer(l => { const f = l.feature; if(!f?.geometry) return; const rings = f.geometry.type === "Polygon" ? [f.geometry.coordinates[0]] : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates.map(q => q[0]) : [];
         g.strokeStyle = f.properties.phenomena === "TO" ? "#ff3b5c" : "#ffd84d"; g.lineWidth = 4;
         for(const r of rings){ g.beginPath(); r.forEach(([lo, la], j) => { const [px, py] = toPx(la, lo); j ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath(); g.stroke(); } });
-      g.font = "600 21px Barlow, sans-serif"; g.lineJoin = "round";
+      g.font = "600 21px Saira Semi Condensed, sans-serif"; g.lineJoin = "round";
       for(const t of picks){ const [px, py] = toPx(t[3], t[4]); g.fillStyle = "#eef3ff"; g.beginPath(); g.arc(px, py, 4.5, 0, 7); g.fill();
         g.lineWidth = 5; g.strokeStyle = "#0b1020d0"; g.strokeText(t[0], px + 8, py - 7); g.fillText(t[0], px + 8, py - 7); }
       const ppk = N / (2 * HALF_KM), r = Math.max(16, (o.km || 3) / 2 * ppk + 12);
       g.strokeStyle = "#fff"; g.lineWidth = 3; g.setLineDash([9, 6]); g.beginPath(); g.arc(x + N / 2, Y + N / 2, r, 0, 7); g.stroke(); g.setLineDash([]);
-      const sb = 5 * 1.609 * ppk; g.fillStyle = "#eef3ff"; g.fillRect(x + 18, Y + N - 24, sb, 5); g.font = "700 19px Barlow, sans-serif"; g.fillText("5 mi", x + 18, Y + N - 34);
-      g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Barlow, sans-serif"; g.fillText(label, x + 25, Y + 38);
+      const sb = 5 * 1.609 * ppk; g.fillStyle = "#eef3ff"; g.fillRect(x + 18, Y + N - 24, sb, 5); g.font = "700 19px Saira Semi Condensed, sans-serif"; g.fillText("5 mi", x + 18, Y + N - 34);
+      g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Saira Semi Condensed, sans-serif"; g.fillText(label, x + 25, Y + 38);
       g.restore();
     };
     pane(rc, 14, "REFLECTIVITY"); pane(vel, W - 14 - N, "VELOCITY");
-    g.fillStyle = "#eef3ff"; g.font = "600 26px Barlow, sans-serif";
+    g.fillStyle = "#eef3ff"; g.font = "600 26px Saira Semi Condensed, sans-serif";
     g.fillText(o.foot || `Rotation ~${o.vrot} kt${o.ft ? ` · beam ~${Math.round(o.ft / 100) * 100} ft up` : ""} · ${o.warn === "TO" ? "inside a tornado warning" : o.warn === "SV" ? "inside a severe t-storm warning" : "no warning covers it"}`, 32, Y + N + 50);
-    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("STORMLINE", W - 32, Y + N + 50); g.textAlign = "left";
+    g.fillStyle = "#7aa2ff"; g.font = "700 24px Saira Extra Condensed, sans-serif"; g.textAlign = "right"; g.fillText("STORMLINE", W - 32, Y + N + 50); g.textAlign = "left";
     return c.toDataURL("image/jpeg", 0.86);
   })();
   snapCache.set(key, job); job.catch(() => snapCache.delete(key));
@@ -2131,7 +2212,7 @@ let keyRiskTxt = "SPC tornado risk (darker = higher odds)", keyAll = false;
 function keyHTML(scope){
   const has = q => !!document.querySelector(q), cnt = (l, f) => { let n = 0; l.eachLayer(x => { if(!f || f(x)) n++; }); return n; }, on = l => map.hasLayer(l) && cnt(l) > 0;
   const sw = inner => `<span class="ks">${inner}</span>`, dot = (bg, extra = "") => sw(`<i style="width:11px;height:11px;border-radius:50%;background:${bg};border:1.5px solid #0b1222;${extra}"></i>`);
-  const ring = (c, txt = "") => sw(`<i style="width:20px;height:20px;border-radius:50%;border:2.5px solid ${c};display:flex;align-items:center;justify-content:center;font:700 10px Barlow,sans-serif;color:#fff">${txt}</i>`);
+  const ring = (c, txt = "") => sw(`<i style="width:20px;height:20px;border-radius:50%;border:2.5px solid ${c};display:flex;align-items:center;justify-content:center;font:700 10px Saira Semi Condensed,sans-serif;color:#fff">${txt}</i>`);
   const box = (bg, bd) => sw(`<i style="width:16px;height:11px;border-radius:2px;background:${bg};border:${bd || "0"}"></i>`);
   const G = [];
   if(scope === "v"){ // the velocity map: numbered rings only
@@ -2162,7 +2243,7 @@ function keyHTML(scope){
       [on(lyr.watch), sw(`<i style="width:16px;height:11px;border:2px dashed #ff3b30;border-radius:2px"></i>`), "Watch", "Dashed red outline is a tornado watch, dashed blue a severe thunderstorm watch: conditions are right, nothing is confirmed yet. Warnings are the filled shapes."],
       [on(lyr.torn), box("#ff4fa399", "1px solid #ff6fb8"), keyRiskTxt.replace(/ \(.*\)$/, ""), "From the Storm Prediction Center. Darker means higher odds."]]]);
     G.push(["Other marks", [
-      [has("#map .pin"), sw(`<i class="pin" style="width:20px;height:20px;font:700 11px/16px Barlow,sans-serif;transform:none">1</i>`), "Ranked target", "Today's chase targets in rank order. Tap for the reasons."],
+      [has("#map .pin"), sw(`<i class="pin" style="width:20px;height:20px;font:700 11px/16px Saira Semi Condensed,sans-serif;transform:none">1</i>`), "Ranked target", "Today's chase targets in rank order. Tap for the reasons."],
       [!!seaMap, sw(`<i style="width:22px;height:16px;border-radius:4px;background:repeating-linear-gradient(135deg,#3f9be8 0 3px,#24598a 3px 5px)"></i>`), "Offshore storms (satellite)", "Hatched, past the dashed line where radar can't see: rain in blue, possible strong storms in orange, likely ones in pink. Estimated from satellite: storms can be 5 to 10 miles off, and more than half of small ones don't show."],
       [has("#map .rsite"), sw(`<i class="rsite" style="position:static;transform:none">KGWX</i>`), "Radar site", "Tap one to lock the map to that radar."],
       [on(seaLyr), sw(`<i style="width:6px;height:6px;border-radius:50%;background:#fff36b"></i><i style="width:6px;height:6px;border-radius:50%;background:#e0a82e;margin-left:3px"></i>`), "Lightning", "Satellite-detected flashes in the last 10 minutes. Brighter is newer."],
@@ -3424,18 +3505,18 @@ function pastSnap(o){
       if(picks.length < 6 && picks.every(q => Math.hypot((q[3] - t[0][3]) * kLat, (q[4] - t[0][4]) * kLon) > 6)) picks.push(t[0]);
     const W = 1080, H = 740, Y = 128, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
     g.fillStyle = "#0b1020"; g.fillRect(0, 0, W, H); g.fillStyle = o.col || "#ff8a1f"; g.fillRect(0, 0, 12, 112);
-    g.fillStyle = "#eef3ff"; g.font = "700 46px 'Barlow Condensed', sans-serif"; g.fillText(o.head, 32, 56);
-    g.fillStyle = "#94a3c4"; g.font = "500 27px Barlow, sans-serif"; g.fillText(`K${o.site} · ${fmtTime(new Date(tS || tB))} ${new Date(t0).toLocaleDateString([], {month: "short", day: "numeric"})} · ${o.place}`, 32, 96);
+    g.fillStyle = "#eef3ff"; g.font = "700 46px Saira Extra Condensed, sans-serif"; g.fillText(o.head, 32, 56);
+    g.fillStyle = "#94a3c4"; g.font = "500 27px Saira Semi Condensed, sans-serif"; g.fillText(`K${o.site} · ${fmtTime(new Date(tS || tB))} ${new Date(t0).toLocaleDateString([], {month: "short", day: "numeric"})} · ${o.place}`, 32, 96);
     const pane = (img, x, label) => { g.save(); g.beginPath(); g.roundRect(x, Y, N, N, 16); g.clip(); g.drawImage(img, x, Y);
       const toPx = (la, lo) => { const [mx, my] = px(la, lo); return [x + (mx - (cx - half)) / (2 * half) * N, Y + (my - (cy - half)) / (2 * half) * N]; };
-      g.font = "600 21px Barlow, sans-serif"; g.lineJoin = "round";
+      g.font = "600 21px Saira Semi Condensed, sans-serif"; g.lineJoin = "round";
       for(const t of picks){ const [qx, qy] = toPx(t[3], t[4]); g.fillStyle = "#eef3ff"; g.beginPath(); g.arc(qx, qy, 4.5, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = "#0b1020d0"; g.strokeText(t[0], qx + 8, qy - 7); g.fillText(t[0], qx + 8, qy - 7); }
       const ppk = N / (2 * HALF_KM); g.strokeStyle = "#fff"; g.lineWidth = 3; g.setLineDash([9, 6]); g.beginPath(); g.arc(x + N / 2, Y + N / 2, 4 * ppk, 0, 7); g.stroke(); g.setLineDash([]);
-      const sb = 5 * 1.609 * ppk; g.fillStyle = "#eef3ff"; g.fillRect(x + 18, Y + N - 24, sb, 5); g.font = "700 19px Barlow, sans-serif"; g.fillText("5 mi", x + 18, Y + N - 34);
-      g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Barlow, sans-serif"; g.fillText(label, x + 25, Y + 38); g.restore(); };
+      const sb = 5 * 1.609 * ppk; g.fillStyle = "#eef3ff"; g.fillRect(x + 18, Y + N - 24, sb, 5); g.font = "700 19px Saira Semi Condensed, sans-serif"; g.fillText("5 mi", x + 18, Y + N - 34);
+      g.fillStyle = "#0b1020d0"; g.beginPath(); g.roundRect(x + 12, Y + 12, label.length * 13.5 + 26, 38, 10); g.fill(); g.fillStyle = "#eef3ff"; g.font = "700 21px Saira Semi Condensed, sans-serif"; g.fillText(label, x + 25, Y + 38); g.restore(); };
     pane(rc, 14, tB ? "REFLECTIVITY" : "REFLECTIVITY: NOT ARCHIVED"); pane(vel, W - 14 - N, tS ? "VELOCITY" : "VELOCITY: NOT ARCHIVED");
-    g.fillStyle = "#eef3ff"; g.font = "600 26px Barlow, sans-serif"; g.fillText(o.foot, 32, Y + N + 50);
-    g.fillStyle = "#7aa2ff"; g.font = "700 24px 'Barlow Condensed', sans-serif"; g.textAlign = "right"; g.fillText("STORMLINE", W - 32, Y + N + 50); g.textAlign = "left";
+    g.fillStyle = "#eef3ff"; g.font = "600 26px Saira Semi Condensed, sans-serif"; g.fillText(o.foot, 32, Y + N + 50);
+    g.fillStyle = "#7aa2ff"; g.font = "700 24px Saira Extra Condensed, sans-serif"; g.textAlign = "right"; g.fillText("STORMLINE", W - 32, Y + N + 50); g.textAlign = "left";
     return c.toDataURL("image/jpeg", 0.86);
   })();
   pastSnapCache.set(key, job); job.catch(() => pastSnapCache.delete(key)); return job;
@@ -3620,14 +3701,14 @@ async function shareReceipt(r, A){
   const t = ms => new Date(ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
   g.fillStyle = "#0b1020"; g.fillRect(0, 0, 1080, 1080);
   g.fillStyle = "#141e34"; g.beginPath(); g.roundRect(60, 60, 960, 960, 40); g.fill();
-  g.fillStyle = "#7aa2ff"; g.font = "700 40px 'Barlow Condensed', sans-serif"; g.fillText("STORMLINE · STORM TIMER RECEIPT", 120, 170);
-  g.fillStyle = "#eef3ff"; g.font = "700 104px 'Barlow Condensed', sans-serif"; g.fillText(`We said ${t(r.predArrive)}.`, 120, 380);
+  g.fillStyle = "#7aa2ff"; g.font = "700 40px Saira Extra Condensed, sans-serif"; g.fillText("STORMLINE · STORM TIMER RECEIPT", 120, 170);
+  g.fillStyle = "#eef3ff"; g.font = "700 104px Saira Extra Condensed, sans-serif"; g.fillText(`We said ${t(r.predArrive)}.`, 120, 380);
   g.fillStyle = "#5fd3c9"; g.fillText(`It arrived ${t(r.actArrive)}.`, 120, 510);
   const m = Math.round((r.actArrive - r.predArrive) / 60e3);
-  g.fillStyle = "#94a3c4"; g.font = "500 44px Barlow, sans-serif"; g.fillText(`${m === 0 ? "Right on time" : Math.abs(m) + " min " + (m > 0 ? "later" : "earlier")} · near ${r.place}`, 120, 610);
-  const H = timerHead(timerData); if(H.came){ g.fillStyle = "#5fd3c9"; g.font = "700 120px 'Barlow Condensed', sans-serif"; g.fillText(`${Math.round(H.on / H.came * 100)}%`, 120, 820);
-    g.fillStyle = "#94a3c4"; g.font = "500 38px Barlow, sans-serif"; g.fillText(`of storms that came were on time`, 400, 790); g.fillText(`(${H.on} of ${H.came}; ${H.never} more never came)`, 400, 840); }
-  g.fillStyle = "#7aa2ff"; g.font = "600 34px Barlow, sans-serif"; g.fillText("koreyamos-tech.github.io/Stormmap", 120, 960);
+  g.fillStyle = "#94a3c4"; g.font = "500 44px Saira Semi Condensed, sans-serif"; g.fillText(`${m === 0 ? "Right on time" : Math.abs(m) + " min " + (m > 0 ? "later" : "earlier")} · near ${r.place}`, 120, 610);
+  const H = timerHead(timerData); if(H.came){ g.fillStyle = "#5fd3c9"; g.font = "700 120px Saira Extra Condensed, sans-serif"; g.fillText(`${Math.round(H.on / H.came * 100)}%`, 120, 820);
+    g.fillStyle = "#94a3c4"; g.font = "500 38px Saira Semi Condensed, sans-serif"; g.fillText(`of storms that came were on time`, 400, 790); g.fillText(`(${H.on} of ${H.came}; ${H.never} more never came)`, 400, 840); }
+  g.fillStyle = "#7aa2ff"; g.font = "600 34px Saira Semi Condensed, sans-serif"; g.fillText("koreyamos-tech.github.io/Stormmap", 120, 960);
   const blob = await new Promise(res => c.toBlob(res, "image/png")), file = new File([blob], "storm-receipt.png", {type: "image/png"});
   if(navigator.canShare?.({files: [file]})) return navigator.share({files: [file], text: `We said ${t(r.predArrive)}. It arrived ${t(r.actArrive)}.`});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "storm-receipt.png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -3846,7 +3927,7 @@ $("hmLoc").addEventListener("click", () => {
     if(my !== seq) return; const want = !zip && q.includes(",") ? q.split(",")[1].trim().slice(0, 2) : null; if(want && want.length === 2) far = far.filter(r => r.st === want);
     const both = [...far.slice(0, 5)]; for(const r of near) if(both.length < 8 && !both.some(o => kmBetween(o.ll, r.ll) < 15)) both.push(r);
     show(both, "No US place found. Try a nearby town or a ZIP code."); }
-  function pick(r){ if(!r) return; inp.value = ""; close(); inp.blur(); setHome(r.ll[0], r.ll[1], "spot"); scrollTo({top: 0, behavior: "smooth"}); }
+  function pick(r){ if(!r) return; inp.value = ""; close(); inp.blur(); document.body.classList.remove("srch-open"); $("srchBtn").setAttribute("aria-expanded", "false"); setHome(r.ll[0], r.ll[1], "spot"); scrollTo({top: 0, behavior: "smooth"}); }
   inp.addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(run, /^\d+$/.test(inp.value.trim()) ? 350 : 150); });
   inp.addEventListener("keydown", e => { if(e.key === "Escape"){ inp.value = ""; close(); } else if(e.key === "Enter"){ e.preventDefault(); if(found.length) pick(found[0]); else { clearTimeout(tmr); run(); } } });
   res.addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if(b) pick(found[+b.dataset.i]); });
@@ -3933,13 +4014,14 @@ function seaStatus(r, {clock, tmr, noWarn, firstStorm}){
   const back = r.p60 >= 0.2 ? ` There's about a ${T(r.p60)} chance more comes within the hour.` : "";
   // With lightning here: the all clear comes 30 minutes after it moves off, or 30 after the last flash if it's leaving now.
   const cl = r.here && !r.end.open ? (soon(w[0]) ? Math.max(r.clearAt || 0, now + M) : w[0] + 30 * M) : null;
+  const cells = p => `<span class="cells" aria-hidden="true">${Array.from({length: 10}, (_, i) => `<i${i < Math.round(p * 10) ? ' class="on"' : ""}></i>`).join("")}</span>`;
   let top;
   if(lv === "now") top = ansHTML("orange", "Lightning within 10 miles", "Storm at your spot now", `Last flash around ${lastAt}. ${r.end.open ? "It could go on for more than an hour." : `It most likely moves off ${span(w)}, so don't expect the all clear before about ${clock(cl)}.`} ${noWarn}`, cl ? cd(cl, "big") : "<b>1</b><small>hr+</small>", "to all clear, or longer", "Stay inside. The all clear is 30 minutes after the last lightning within 10 miles, and every new flash starts that over.");
-  else if(lv === "likely") top = ansHTML(w[0] - now < 30 * M ? "orange" : "yellow", "Storm on the way", "Lightning likely within 10 miles", `Most likely ${span(w)}. About ${T(r.p60)} storms like this get here within the hour.${rainToo} ${noWarn}`, big(w[0]), "at the earliest", soon(w[0]) ? "Head inside now, and tie down loose things if there's time." : `Start wrapping up outside, and be ready to go in by ${clock(w[0])}.`);
+  else if(lv === "likely") top = ansHTML(w[0] - now < 30 * M ? "orange" : "yellow", "Storm on the way", "Lightning likely within 10 miles", `${cells(r.p60)}Most likely ${span(w)}. About ${T(r.p60)} storms like this get here within the hour.${rainToo} ${noWarn}`, big(w[0]), "at the earliest", soon(w[0]) ? "Head inside now, and tie down loose things if there's time." : `Start wrapping up outside, and be ready to go in by ${clock(w[0])}.`);
   else if(lv === "wait") top = r.clearAt > now + 30e3 ? ansHTML("yellow", "Waiting for the all clear", `Last lightning around ${lastAt}`, `The all clear is 30 minutes without any within 10 miles. A new flash starts it over.${back}${rainToo} ${noWarn}`, cd(r.clearAt, "big"), "to all clear", "Stay inside until the clock runs out.")
     : ansHTML("yellow", "Almost clear", "Waiting on the newest satellite data", `The 30 minutes are up, but the last lightning check was at ${clock(r.t)}. The app calls the all clear once it has seen all 30 minutes stay quiet.${back} ${noWarn}`, ico("eye"), "", "Stay inside a little longer.");
   else if(lv === "cleared") top = ansHTML("green", "All clear", "30 minutes without lightning", `The last flash within 10 miles was around ${lastAt}. About ${T(Math.max(0.2, r.p60))} times, more comes within the hour.${rainToo}${later} ${noWarn}`, ico("shield"), "");
-  else if(lv === "could") top = ansHTML("yellow", "Storm could reach you", `About a ${T(r.p60)} chance in the next hour`, `If lightning comes within 10 miles, it's most likely ${span(w)}.${rainToo} ${noWarn}`, big(w[0]), "at the earliest", "Keep an eye on this, and be ready to go in.");
+  else if(lv === "could") top = ansHTML("yellow", "Storm could reach you", `About a ${T(r.p60)} chance in the next hour`, `${cells(r.p60)}If lightning comes within 10 miles, it's most likely ${span(w)}.${rainToo} ${noWarn}`, big(w[0]), "at the earliest", "Keep an eye on this, and be ready to go in.");
   else if(lv === "rain") top = ansHTML("yellow", r.s0 >= 0.7 ? "Strong storm likely close by" : "Strong storm possibly close by", "Heavy rain and gusty wind, little lightning", `About a ${T(r.s0)} chance a strong storm is within 5 miles now, with no lightning within 10 miles. ${noWarn}`, ico("rain"), "", "Lightning can start without warning, so stay close to shelter.");
   else if(lv === "rainsoon") top = ansHTML("yellow", "Storm could reach you", "Heavy rain possible, little lightning so far", `About a ${T(r.strong.p)} chance of a strong storm within 5 miles in the next hour, most likely ${span(ws)}. ${noWarn}`, big(ws[0]), "at the earliest", "Be ready to go in if you hear thunder.");
   else if(lv === "some") top = ansHTML("quiet", "Storms in the area", "Nothing on top of you right now", `About a ${T(Math.max(r.p60, 0))} chance of lightning within 10 miles in the next hour.${later} ${noWarn}`.replace("About a less", "Less"), ico("eye"), "", "");
@@ -4145,7 +4227,7 @@ async function renderRecap(lat, lon){
   el.querySelector("button")?.addEventListener("click", async e => { try { if(navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); e.currentTarget.textContent = "Copied"; } } catch {} });
 }
 // One short paragraph a person can read in ten seconds: today's weather, then the next event worth planning around.
-function briefHTML({wx, sea, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}){
+function briefHTML({wx, sea, passing, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}){
   const D = wx?.daily; if(!D) return "";
   const word = c => c >= 95 ? "thunderstorms" : c >= 85 ? "snow showers" : c >= 80 ? "rain showers" : c >= 71 ? "snow" : c === 66 || c === 67 || c === 56 || c === 57 ? "freezing rain" : c >= 61 ? "rain" : c >= 51 ? "drizzle" : c >= 45 ? "fog" : c === 3 ? "cloudy skies" : c >= 1 ? "some clouds" : "clear skies";
   const dayName = i => i === 0 ? "today" : i === 1 ? "tomorrow" : new Date(D.time[i] + "T12:00").toLocaleDateString([], {weekday: "long"});
@@ -4156,9 +4238,10 @@ function briefHTML({wx, sea, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, 
   else if(sea === "likely" || sea === "could" || sea === "rainsoon") s.push(`A storm ${sea === "likely" ? "will likely" : "could"} reach you in the next hour or so.`);
   else if(scan?.over) s.push("A storm is over you now.");
   else if(scan?.next && scan.next.arrive - Date.now() < 3*3600e3) s.push(`Radar shows a storm reaching you around ${clock(scan.next.arrive)}.`);
+  else if(passing) s.push(`A storm ${passing.clip ? "is headed your way, around" : "should pass close by, around"} ${clock(passing.clip ? passing.arrive : passing.at)}.`);
   if(n1) s.push(`The severe storm risk ${tonight} is ${n1} of 5: ${SHORT[lv1].replace(/\.$/, "").replace(/^./, c => c.toLowerCase())}.`);
   else if(lv1 === 2) s.push(`Any thunderstorms ${tonight} aren't expected to be severe.`);
-  else if(!scan?.over && !scan?.next && !scanErr && D.weather_code[0] < 51) s.push("Nothing on radar is headed your way.");
+  else if(!scan?.over && !scan?.next && !passing && !scanErr && D.weather_code[0] < 51) s.push("Nothing on radar is headed your way.");
   // The next big thing: severe risk on a later day first, then the first rough-weather day in the 7-day forecast.
   let nx = null, col = "#7aa2ff";
   if(twa || swa) { nx = `A ${twa ? "tornado" : "severe thunderstorm"} watch is in effect now: conditions are right for dangerous storms in the next few hours. Keep your phone charged and know where you'd shelter.`; col = "#ff8a1f"; }
@@ -4389,13 +4472,13 @@ async function renderHomeV2(moved){
   for(const id of ["hmOther", "hmNow", "hmHours", "hmReports", "hmRibbon", "hmWear"]) if(!homeLoc) $(id).innerHTML = "";
   if(!homeLoc){
     ansHome = ansHTML("info", "Start here", "Where are you?", "This page tells you in plain words if severe weather is coming to your spot, when, and what to do.", ico("eye"), "", "Tap Use my location below, or tap your spot on the map."); showAnswer();
-    $("hmPlace").textContent = "Not set yet"; $("hmLoc").textContent = "Use my location"; renderSpots();
+    $("hmPlace").textContent = "Not set yet"; $("srchPlace").textContent = "Search"; $("hmLoc").textContent = "Use my location"; renderSpots();
     $("hmBanner").innerHTML = "";
     $("hmStorm").innerHTML = ""; $("hmDays").innerHTML = ""; renderLearn(0); renderReady(false); return;
   }
   const [lat, lon] = homeLoc, towns = await townsReady, pl = RankCore.describePlace(towns, lat, lon);
   $("hmPlace").textContent = pl.place; $("hmLoc").textContent = "Update location"; $("hmTip").textContent = pl.county; renderSpots();
-  $("clock").textContent = `${pl.place} · updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
+  $("clock").textContent = `${pl.place} · updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`; $("srchPlace").textContent = pl.place;
   L.circleMarker(homeLoc, {radius: 8, color: "#fff", weight: 3, fillColor: "#4fb3ff", fillOpacity: 1}).bindTooltip("Your spot").addTo(homeLyr);
   if(moved || !homeCentered){ homeCentered = true; map.setView(homeLoc, Math.max(map.getZoom(), 8), {animate: false}); }
   const seq = ++homeSeq;
@@ -4533,6 +4616,7 @@ async function renderHomeV2(moved){
   else if(scan?.passed && Date.now() - scan.passed.at < 30*60e3) top = ansHTML("green", "All clear", "The storm has passed", "Nothing else lined up toward you on radar. " + noWarn, ico("shield"), "");
   else top = ansHTML("calm", `Low risk ${tonight}`, "No severe weather expected", rainNote + esc(SHORT[lv1] || SHORT[0]) + " " + noWarn, ico("shield"), "");
   $("hmBanner").innerHTML = ""; // the status card now lives in the top card
+  relief.arrow = scan?.next && scan.next.arrive - Date.now() < 3*3600e3 ? scan.next.core : passing ? [passing.c.lat, passing.c.lon] : null; reliefLoad(sat);
   if(scan?.next && scan.next.arrive - Date.now() < 3*3600e3){ const col = lvCol(dNext);
     L.polyline([scan.next.core, homeLoc], {color: col, weight: 3, dashArray: "6 6", opacity: .9, interactive: false}).addTo(homeLyr);
     L.circleMarker(scan.next.core, {radius: 6, color: "#0b1020", weight: 2, fillColor: col, fillOpacity: 1}).bindTooltip(win ? `Arrives ${winShort}` : `Arrives ~${clock(scan.next.arrive)}`, {permanent: true, direction: "top", className: "pathtip"}).addTo(homeLyr); }
@@ -4619,7 +4703,7 @@ async function renderHomeV2(moved){
     } else $("hmWeek").innerHTML = "";
   } else { $("hmNow").innerHTML = ""; $("hmHours").innerHTML = ""; $("hmWeek").innerHTML = ""; $("hmWords").innerHTML = ""; $("hmTomorrow").innerHTML = ""; $("hmWear").innerHTML = ""; }
   // 4b) Next 12 hours at a glance: one color bar
-  $("hmRibbon").innerHTML = ribbonHTML({wx, scan, sat, seaLv: sea?.lv, sea: sea?.rib, dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf, meter: meterHTML(lv1, `Severe storm risk ${tonight}`)});
+  $("hmRibbon").innerHTML = ribbonHTML({wx, scan, sat, seaLv: sea?.lv, sea: sea?.rib || (passing?.clip ? [[passing.arrive, passing.leave, 3]] : []), dOver, dNext, tw, sw, otherWarn, twa, swa, lv1, endOf, meter: meterHTML(lv1, `Severe storm risk ${tonight}`)});
   const dayLv = {}, dayValid = {};
   // 5) Next three days as cards
   let hours = []; try { hours = await stormHours(lat, lon); } catch {}
@@ -4648,7 +4732,7 @@ async function renderHomeV2(moved){
   renderTruth();
   renderRecap(lat, lon);
   // 5b) Today in plain words, and the next thing that could affect you
-  try { $("hmBrief").innerHTML = briefHTML({wx, sea: sea?.lv, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}); } catch(e){ console.error("brief", e); $("hmBrief").innerHTML = ""; }
+  try { $("hmBrief").innerHTML = briefHTML({wx, sea: sea?.lv, passing, lv1, dayLv, scan, scanErr, tw, sw, otherWarn, twa, swa, tonight, clock, hours}); } catch(e){ console.error("brief", e); $("hmBrief").innerHTML = ""; }
   // 6) Storm reports near you (last 6 hours)
   const REP = {"TORNADO": ["tornado", "#ff4f6d", "Tornado"], "FUNNEL CLOUD": ["tornado", "#ff8fa3", "Funnel cloud"], "HAIL": ["hail", "#4fb3ff", "Hail"], "TSTM WND DMG": ["wind", "#ffb020", "Wind damage"], "TSTM WND GST": ["wind", "#ffd166", "Strong gust"], "NON-TSTM WND DMG": ["wind", "#ffd166", "Wind damage"]};
   const reps = lsrFeed.map(f => { const p = f.properties, [plon, plat] = f.geometry.coordinates, d = kmBetween([lat, lon], [plat, plon]);
@@ -4739,10 +4823,83 @@ function sincePro(cur){
 // The 3-second answer: one sentence and one big number at the top of each page (preview design).
 let nextHold = null;
 let ansHome = "", ansPro = "", focusOn = false, focusOff = null; // focus: a warning hides everything but the instruction and countdown
+// ---------- Storm relief: the live picture behind the top card on Basic (relief.js draws it) ----------
+// Radar out to where the storms are (75, 150 or 300 miles to each side, whichever first has any), or the satellite picture past radar's
+// reach. Nothing out there: no picture, and the temperature is the big number instead. It never decides anything; the card's words do.
+const relief = {key: "", spot: "", arrow: null, d: null, busy: false, tiles: new Map(), stamp: 0};
+const HERO_CY = 600, HERO_H = 800; // screen pixels: where the spot sits in the drawing, and its height
+document.body.classList.toggle("has-relief", (() => { try { return localStorage.getItem("tb-relief") === "1"; } catch { return false; } })()); // keep last time's layout until this one is known
+async function reliefTile(z, x, y, stamp){
+  if(relief.stamp !== stamp){ relief.stamp = stamp; relief.tiles.clear(); } const k = z + "/" + x + "/" + y;
+  if(!relief.tiles.has(k)) relief.tiles.set(k, radarIO.fetchBytes(`${ScanCore.TILE}/${k}.png?_=${stamp}`).then(b => ScanCore.decodeTile(b, radarIO.inflate, LUT)).catch(() => { relief.tiles.delete(k); return null; }));
+  return relief.tiles.get(k); }
+// Radar values (0-15) for a box around the spot: miles west/east, north and south.
+async function reliefRadar(z, la, lo, we, n, s, stamp){
+  await lutReady; if(!LUT) await loadLUT(); if(!LUT) return null;
+  const dLa = m => m * 1.609 / 111.2, dLo = we * 1.609 / (111.2 * Math.cos(la * Math.PI / 180)), [x0, y0] = ScanCore.pixelOf(la + dLa(n), lo - dLo, z), [x1, y1] = ScanCore.pixelOf(la - dLa(s), lo + dLo, z), T = new Map(), jobs = []; let bad = 0;
+  for(let y = Math.floor(y0 / 256); y <= Math.floor(y1 / 256); y++) for(let x = Math.floor(x0 / 256); x <= Math.floor(x1 / 256); x++) jobs.push(reliefTile(z, x, y, stamp).then(t => { if(t) T.set(x + y * 65536, t.dbz); else bad++; }));
+  await within(Promise.all(jobs), 15000); if(bad || T.size < jobs.length) return null; // part of the radar is missing: no picture rather than one with a hole that looks clear
+  const at = (x, y) => { const t = T.get((x >> 8) + (y >> 8) * 65536); return t ? t[(y & 255) * 256 + (x & 255)] : 0; }, n2 = 256 * 2 ** z; let la1 = null, py = 0;
+  return (a, o) => { if(a !== la1){ la1 = a; py = ScanCore.pixelOf(a, o, z)[1] - .5; } const px = (o + 180) / 360 * n2 - .5, i = Math.floor(px), j = Math.floor(py), u = px - i, w = py - j;
+    return Relief.level((at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - w) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * w); }; }
+function reliefSat(g, f){ return (a, o) => { const y = (a - g.la0) / g.d, x = (o - g.lo0) / g.d, j = Math.floor(y), i = Math.floor(x); if(j < 0 || i < 0 || j >= g.ny - 1 || i >= g.nx - 1) return 0; const u = x - i, w = y - j, q = j * g.nx + i; return (f.v[q] * (1 - u) + f.v[q + 1] * u) * (1 - w) + (f.v[q + g.nx] * (1 - u) + f.v[q + g.nx + 1] * u) * w; }; }
+async function reliefLoad(sat){
+  if(typeof Relief === "undefined" || !homeLoc || !canRadar || view !== "home") return reliefPlace(); const [la, lo] = homeLoc, spot = la + "," + lo, stamp = Math.floor(Date.now() / 300000);
+  if(spot !== relief.spot){ relief.spot = spot; relief.d = null; $("relief").classList.remove("on"); }
+  const g = la < 34 && la > 15 && lo > -101 && lo < -76 ? (await seaLoad(), seaFresh()) : null, f = g && g.frames[g.frames.length - 1], key = [spot, stamp, f?.t, sat, relief.arrow, innerWidth].join("|");
+  if(relief.key === key || relief.busy) return reliefPlace(); relief.busy = true;
+  try {
+    const wantRadar = !sat || !g || seaKm(g, la, lo) < 700, sampler = async (z, m) => { // radar near land, satellite past its reach
+      const rad = wantRadar ? await reliefRadar(z, la, lo, m * 1.05, m * 1.7, m * .9, stamp).catch(() => null) : null, sa = f ? reliefSat(g, f) : null; if(!rad && !(sat && sa)) return null;
+      return (a, o) => sa && seaIn(g, a, o) && seaKm(g, a, o) > (SEA_NEAR + SEA_FAR) / 2 ? sa(a, o) : rad ? rad(a, o) : 0; };
+    const wide = await sampler(5, 300); if(!wide) { relief.d = null; relief.key = ""; return; }
+    // How far out to look: the closest view with a real patch of rain in it (about 200 square miles, so radar clutter doesn't count).
+    let half = 0, south = false; const kx = 111.2 * Math.cos(la * Math.PI / 180);
+    for(const h of [75, 150, 300]){ const st = h / 18.75; let n = 0, no = 0, so = 0; for(let y = -h * .85; y <= h * 1.6; y += st) for(let x = -h; x <= h; x += st) if(wide(la + y * 1.609 / 111.2, lo + x * 1.609 / kx) >= 6){ n++; if(y > h * .1) no++; else if(y < -h * .1) so++; }
+      if(n * st * st >= 200){ half = h; south = so > no * 1.5; break; } }
+    if(relief.arrow){ const y = (relief.arrow[0] - la) * 111.2 / 1.609, x = (relief.arrow[1] - lo) * kx / 1.609; half = [75, 150, 300].find(h => h >= (half || 75) && Math.abs(x) < h * .95 && y < h * 1.5 && y > -h * .75) || half; if(Math.abs(y) > 8) south = y < -Math.abs(x) * .35; }
+    if(spot !== (homeLoc || []).join(",")) return;
+    if(!half){ relief.d = {none: true}; relief.key = key; return; }
+    const samp = await sampler(half === 75 ? 7 : half === 150 ? 6 : 5, half); if(!samp || spot !== (homeLoc || []).join(",")) return;
+    const W = Math.round(document.documentElement.clientWidth), px = W > 700 ? 1 : 1.25, cx = W > 860 ? W * .66 : W / 2, ppm = Math.min(W, 520) / 2 / half, lift = south ? 185 : 74;
+    const w = Math.round(W * px), h = Math.round(HERO_H * px), v = Relief.field(w, h, {la, lo, cx: cx * px, cy: HERO_CY * px, km: 1.609 / ppm / px}, samp), out = Relief.paint(v, w, h, px, sat ? Math.max(1.5, 6 * 75 / half) : 1.4), cv = $("reliefCv");
+    cv.width = w; cv.height = h; cv.style.width = W + "px"; cv.style.height = HERO_H + "px"; cv.getContext("2d").putImageData(new ImageData(out, w, h), 0, 0);
+    let when = null; if(!sat) when = await (await readerNow())?.at; const best = sat && f ? seaNearest(g, f, la, lo, half * 1.6) : null, mv = best && seaN.g ? SeaNext.motion(seaN.g.mv, best.la, best.lo) : null;
+    relief.d = {W, cx, ppm, half, lift, cap: `${sat ? "Satellite estimate" : "Radar"}${sat ? " " + shortTime(f.t) : when ? " " + shortTime(when) : ""}`, from: relief.arrow || (mv ? [best.la, best.lo] : null), mv: relief.arrow ? null : mv}; relief.key = key; $("relief").classList.add("on");
+  } catch(e){ console.warn("relief", e); relief.d = null; } finally { relief.busy = false; reliefPlace(); } }
+const shortTime = t => new Date(t).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+// Lines the drawing up with the card: it ends just under the top of the big number, and the spot sits a little above that.
+function reliefPlace(){
+  const d = relief.d, on = !!(d && !d.none), body = document.body; if(d){ body.classList.toggle("has-relief", on); try { localStorage.setItem("tb-relief", on ? "1" : "0"); } catch {} }
+  if(view !== "home") return; const big = document.querySelector("#answer .big"), box = $("relief"); if(!on || !big) return;
+  // The gap for the picture: as tall as it can be with the big number still on the first screen.
+  const was = parseFloat(getComputedStyle(big).marginTop) || 0, r0 = big.getBoundingClientRect(), nav = innerWidth <= 860 ? 60 : 0, room = innerHeight - nav - 20 - (r0.top + scrollY - was) - r0.height - (document.querySelector("#answer .do")?.offsetHeight + 18 || 0);
+  body.style.setProperty("--gap", Math.round(Math.max(innerHeight < 700 ? (d.lift > 100 ? 230 : 120) : d.lift > 100 ? 270 : 170, Math.min(d.lift > 100 ? 370 : 300, room))) + "px"); const H = Math.round(big.getBoundingClientRect().top + scrollY + 16), sy = H - d.lift; if(H < 150) return;
+  box.style.height = H + "px"; $("reliefCv").style.top = (sy - HERO_CY) + "px";
+  const R = d.half === 75 ? 10 : d.half === 150 ? 25 : 50, r = R * d.ppm, kx = 111.2 * Math.cos(homeLoc[0] * Math.PI / 180), pt = ll => [d.cx + (ll[1] - homeLoc[1]) * kx / 1.609 * d.ppm, sy - (ll[0] - homeLoc[0]) * 111.2 / 1.609 * d.ppm]; let arrow = "";
+  if(d.from){ const [x, y] = pt(d.from); let ex, ey; if(d.mv){ const a = d.mv.to * Math.PI / 180; ex = x + Math.sin(a) * 72; ey = y - Math.cos(a) * 72; if(Math.hypot(d.cx - x, sy - y) < r + 6) ex = null; } else { const L = Math.hypot(d.cx - x, sy - y) || 1; ex = d.cx - (d.cx - x) / L * (r + 7); ey = sy - (sy - y) / L * (r + 7); if(L < r + 34) ex = null; }
+    if(ex != null){ const a = Math.atan2(ey - y, ex - x), hd = q => `${(ex - 11 * Math.cos(a + q)).toFixed(1)} ${(ey - 11 * Math.sin(a + q)).toFixed(1)}`; arrow = `<path d="M${x.toFixed(1)} ${y.toFixed(1)}L${(ex - 8 * Math.cos(a)).toFixed(1)} ${(ey - 8 * Math.sin(a)).toFixed(1)}" stroke="#fff" stroke-width="2" stroke-dasharray="5 5" fill="none"/><path d="M${ex.toFixed(1)} ${ey.toFixed(1)}L${hd(.5)}L${hd(-.5)}Z" fill="#fff"/>`; } }
+  const m = $("reliefMk"); m.setAttribute("width", d.W); m.setAttribute("height", H);
+  m.innerHTML = `${arrow}<circle cx="${d.cx}" cy="${sy}" r="${r.toFixed(1)}" fill="none" stroke="#fff" stroke-width="1.5"/><circle cx="${d.cx}" cy="${sy}" r="5.5" fill="#fff"/><text x="${d.cx + r + 7}" y="${sy + 1}">You</text><text class="c" x="${d.cx + r + 7}" y="${sy + 17}">${R} mi ring</text><text class="c" x="${d.W - 14}" y="${H - 24}" text-anchor="end">${d.cap}</text>`;
+}
+// On quiet days there is nothing to count down to, so the big number is the temperature, and the strip above folds into it.
+function heroShape(){
+  const el = $("answer"), ans = el.querySelector(".ans"), big = ans?.querySelector(".big"), bar = el.querySelector(".nowbar"); if(view !== "home" || !big) return;
+  if(!big.querySelector("b")){ const t = bar?.querySelector(".nt")?.textContent, w = bar?.querySelector(".nw");
+    if(t){ big.innerHTML = `<b class="tmp" style="--t:${esc(getComputedStyle(bar).getPropertyValue("--tc").trim() || "#f3f7ff")}">${esc(t)}</b><span class="lbl">${esc(w.querySelector("b")?.textContent || "")}<br>${esc((w.querySelector("small")?.textContent || "").split(" · ")[0].replace("Feels", "feels"))}</span>`; bar.remove(); }
+    else big.style.display = "none"; }
+  for(const b of big.querySelectorAll("b:not(.tmp)")) b.classList.toggle("wd", /[A-Z]{2}/.test(b.textContent));
+  reliefPlace();
+}
+let heroT = 0; addEventListener("resize", () => { clearTimeout(heroT); heroT = setTimeout(() => { if(view === "home"){ reliefPlace(); if(relief.d && relief.d.W !== document.documentElement.clientWidth) reliefLoad(seaOnly()); } }, 250); });
+document.fonts?.ready.then(() => reliefPlace());
+$("srchBtn").addEventListener("click", () => { const o = document.body.classList.toggle("srch-open"); $("srchBtn").setAttribute("aria-expanded", o); if(o) $("srchIn").focus(); reliefPlace(); });
 function showAnswer(){ if(!V2) return; const h = view !== "home" ? ansPro : ansHome, el = $("answer");
   const was = document.body.classList.contains("focus"), f = view === "home" && focusOn; document.body.classList.toggle("focus", f); if(was && !f) setTimeout(() => map.invalidateSize(), 60);
-  el.setAttribute("aria-live", /class="ans (red|orange)/.test(h) ? "assertive" : "polite"); el.innerHTML = h; }
-const ansHTML = (tone, kicker, main, sub, big, lbl, act) => `<div class="ans ${tone}"><div class="row1"><div class="tx"><div class="k">${kicker}</div><div class="m">${main}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div><div class="big">${big}${lbl ? `<span class="lbl">${lbl}</span>` : ""}</div></div>${act ? `<div class="do">${act}</div>` : ""}</div>`;
+  el.setAttribute("aria-live", /class="ans (red|orange)/.test(h) ? "assertive" : "polite"); el.innerHTML = h; heroShape(); }
+// The headline is the giant line: the event itself ("Storm on the way") or, for everything else, the plain-language line under it.
+const HEAD_K = /^(Storms? |Lightning within|Strong storm|Waiting for|Almost clear|All clear)/;
+const ansHTML = (tone, kicker, main, sub, big, lbl, act) => `<div class="ans ${tone}${HEAD_K.test(kicker) ? " kbig" : ""}${/ warning/i.test(kicker) ? " wrn" : ""}"><div class="row1"><div class="tx"><div class="k">${kicker}</div><div class="m">${main}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div><div class="big">${big}${lbl ? `<span class="lbl">${lbl}</span>` : ""}</div></div>${act ? `<div class="do">${act}</div>` : ""}</div>`;
 $("answer").addEventListener("click", e => {
   const sx = e.target.closest(".since-x");
   if(sx){ const box = sx.closest(".since"); sinceGone[box.dataset.k] = true; sinceHTML[box.dataset.k] = ""; box.remove(); return; }
