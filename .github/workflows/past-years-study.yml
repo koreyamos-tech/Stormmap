@@ -10,19 +10,25 @@ permissions:
   contents: write
 
 jobs:
-  live:
+  seq:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: offshore-radar
+          ref: main
+      - uses: actions/checkout@v4
+        with:
+          path: s
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 -m pip install -q --disable-pip-version-check numpy requests scipy h5py
+      - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests scipy h5py
+      - run: python3 s/study/sea/seq.py ${{ matrix.shard }} seq-${{ matrix.shard }}.npz 9
       - run: |
-          for i in $(seq 90 -5 5); do python3 scripts/sea.py data/gulf.json $(date -u -d "-$i min" +%Y-%m-%dT%H:%M:%S) || true; done
-          time python3 scripts/sea.py; python3 -c "import json;j=json.load(open('data/gulf.json'));t=[f['t'] for f in j['frames']];print('[sea] frames',len(t),'minutes back',[round((t[-1]-x)/6e4) for x in t])"
-          mkdir o && cp data/gulf.json /tmp/*.json o/ && cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
-          cp ../scripts/sea-model.npz . && git add -A && git commit -qm "Offshore live trial (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
+          mkdir o && mv seq-*.npz o/ && cd o && git init -q -b offshore-seq-${{ matrix.shard }} && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          git add -A && git commit -qm "Offshore sequences (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-seq-${{ matrix.shard }}
