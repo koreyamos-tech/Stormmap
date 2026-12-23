@@ -161,14 +161,31 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     d1: d.d1 ? { top: d.d1.top.slice(0, 5).map(({ grid, ...p }) => p), real1: d.d1.real1, baseline: d.d1.baseline || null, frozenAt: d.d1.frozenAt } : null,
     d2: d.d2 ? { top1: d.d2.top[0] || null, baseline: d.d2.baseline || null } : null }));
   writeFileSync(FILE, JSON.stringify(sc));
-  try { dayReport(sc, cp, RankCore); } catch (e) { console.log(`[scorecard] day report failed: ${e.message}`); }
+  const next = await sinceReport(sc, getJSON, now).catch(e => { console.log(`[scorecard] reports since the last storm day failed: ${e.message}`); return null; });
+  try { dayReport(sc, cp, RankCore, next); } catch (e) { console.log(`[scorecard] day report failed: ${e.message}`); }
   if (lgDirty) { for (const k of Object.keys(LG).sort().slice(0, -150)) delete LG[k]; writeFileSync("data/learn-grid.json", JSON.stringify(LG)); }
+}
+
+// What has been reported since the storm day the report covers (report.json next). A storm day ends at 6 AM Central and its report
+// starts at 7 AM, so overnight the newest report is a day behind: on Dec 23, 2026 it said "0 tornadoes" (Dec 21) hours after a
+// deadly one near Evadale and Buna, TX. The page shows this at the top. Yesterday if it has no report yet, otherwise today so far.
+// Counts are reports, not separate tornadoes. Re-read every 10 minutes; if it can't be read, the last counts are kept with their time.
+async function sinceReport(sc, getJSON, now) {
+  const dayOf = ms => new Date(ms - 12 * H).toISOString().slice(0, 10), done = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).map(([k]) => k).sort().pop(); if (!done) return null;
+  const today = dayOf(now), yest = dayOf(now - 24 * H), key = yest > done ? yest : today; if (key <= done) return null;
+  const old = read("data/report.json")?.next, same = old && old.date === key ? old : null, start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H, ended = now >= end;
+  if (same && same.ended === ended && now - Date.parse(same.asOf) < 10 * 60e3) return same;
+  try {
+    const gj = await getJSON(`https://mesonet.agron.iastate.edu/geojson/lsr.geojson?sts=${key}T12:00Z&ets=${new Date(Math.min(now, end)).toISOString().slice(0, 16)}Z`);
+    const reps = gj.features.map(f => f.properties).filter(isSevere), tor = reps.filter(p => p.typetext === "TORNADO").sort((a, b) => Date.parse(b.valid) - Date.parse(a.valid));
+    return { date: key, ended, asOf: new Date(now).toISOString(), tornado: tor.length, severe: reps.length - tor.length, tor: tor.slice(0, 5).map(p => ({ city: p.city, st: p.state, t: Date.parse(p.valid) })) };
+  } catch (e) { if (same) return { ...same, ended }; throw e; }
 }
 
 // The previous storm day, side by side with what the app said: written to data/report.json for the app's "Yesterday" report.
 // Covers the newest verified day: the morning's top 5 and what happened near each, every couplet flagged over 33% (graded when over 50%) and whether a
 // tornado followed, every reported tornado and whether the app had flagged that storm, and the storm timers graded that day.
-function dayReport(sc, cp, RankCore) {
+function dayReport(sc, cp, RankCore, next = null) {
   const ent = Object.entries(sc.days).filter(([, d]) => d.verifiedAt).sort((a, b) => a[0] < b[0] ? 1 : -1)[0]; if (!ent) return;
   const [key, day] = ent, start = Date.parse(key + "T12:00:00Z"), end = start + 24 * H, inDay = t => t >= start && t < end;
   // `place` names where the storm was first seen; `lat`/`lon` are where it peaked. When those are 10+ mi apart, also name the peak spot
@@ -221,7 +238,7 @@ function dayReport(sc, cp, RankCore) {
     if (n("unwatched")) P.push(`${n("unwatched")} ${n("unwatched") === 1 ? "was" : "were"} on a radar the app wasn't watching`);
     S.push(`Of ${pl(T, "reported tornado", "reported tornadoes")}, ${P.length > 1 ? P.slice(0, -1).join(", ") + " and " + P[P.length - 1] : P[0]}.`); }
   if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived${whyTxt})` : ""}.${timers.came ? ` Of the ${timers.came} that came, ${timers.warned} waited for the countdown (arrived after it ended, or within 2 minutes of its end).` : ""}`);
-  writeFileSync("data/report.json", JSON.stringify({ date: key, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
+  writeFileSync("data/report.json", JSON.stringify({ date: key, next, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
     targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, severe: day.sevInfo || [], timers }));
 }
 

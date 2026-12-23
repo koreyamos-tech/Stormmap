@@ -215,23 +215,27 @@ export function fitEdge(study, wasOn = false) {
 // Levels: high = 85% or better, medium = 65 to 85%, low = under 65%.
 export function fitConf2(done, wasOn = false, LEVELS = [0.65, 0.85], at = p => p.actArrive) {
   const rows = done.filter(p => !p.gapArrive && p.predArrive && (p.actArrive || p.status === "noshow") && p.maxDbz != null && p.mph != null)
-    .map(p => ({ made: p.made, x: ScanCore.confX(((p.rawArrive ?? p.predArrive) - p.made) / 60e3, p.maxDbz, p.mph * 1.609), y: p.actArrive && Math.abs(at(p) - p.predArrive) <= 10 * 60e3 ? 1 : 0, old: p.confRaw ?? p.confP })).sort((a, b) => a.made - b.made);
+    .map(p => ({ made: p.made, x: ScanCore.confX(((p.rawArrive ?? p.predArrive) - p.made) / 60e3, p.maxDbz, p.mph * 1.609), y: p.actArrive && Math.abs(at(p) - p.predArrive) <= 10 * 60e3 ? 1 : 0, old: p.confRaw ?? p.confP,
+      day: new Date(p.made - 12 * 3600e3).toISOString().slice(0, 10), came: !!p.actArrive, early: !!p.actArrive && at(p) < p.predArrive - 6 * 60e3 })).sort((a, b) => a.made - b.made); // early: 2+ min before a single time's countdown would end (4 min ahead of the rain)
   const sig = z => 1 / (1 + Math.exp(-z)), dot = (w, x) => w.reduce((t, v, i) => t + v * x[i], 0);
   const fit = xs => { const k = xs[0].x.length, w = new Array(k).fill(0), n = xs.length;
     for (let it = 0; it < 1500; it++) { const g = new Array(k).fill(0); for (const r of xs) { const e = sig(dot(w, r.x)) - r.y; for (let j = 0; j < k; j++) g[j] += e * r.x[j]; }
       for (let j = 0; j < k; j++) w[j] -= 0.08 * (g[j] + (j ? 0.5 * w[j] : 0)) / n; } // a little shrinkage on everything but the baseline
     return w; };
-  const res = { n: rows.length, need: 100, levels: LEVELS, active: false }; if (rows.length < res.need) return res;
+  const res = { n: rows.length, need: 100, levels: LEVELS, highOk: false, active: false }; if (rows.length < res.need) return res;
   res.w = fit(rows).map(v => +v.toFixed(3));
   let bm = 0, bc = 0, bo = 0; const lv = { high: [0, 0], medium: [0, 0], low: [0, 0] }, held = [];
   for (let k = 0; k < 4; k++) { const tr = rows.filter((_, i) => i % 4 !== k), w = fit(tr), base = tr.reduce((t, r) => t + r.y, 0) / tr.length;
-    for (const r of rows.filter((_, i) => i % 4 === k)) { const q = sig(dot(w, r.x)); held.push([q, r.y]);
+    for (const r of rows.filter((_, i) => i % 4 === k)) { const q = sig(dot(w, r.x)); held.push([q, r.y, r]);
       bm += (q - r.y) ** 2; bc += (base - r.y) ** 2; bo += ((r.old ?? base) - r.y) ** 2; } }
   // "High" has to earn its name: on held-back timers, calls at or above the high line must land within 10 minutes at least 85%
-  // of the time (checked on 10 or more). If they don't, or there are too few to show it, the line is raised, up to 0.95, where
-  // almost nothing is called high. Until timers prove they can be that sure, they are shown as windows instead of single times.
-  let hiCut = 0.95;
-  for (const c of [0.85, 0.87, 0.89, 0.91, 0.93].filter(c => c >= LEVELS[1])) { const g = held.filter(([q]) => q >= c); if (g.length >= 10 && g.filter(([, y]) => y).length / g.length >= 0.85) { hiCut = c; break; } }
+  // of the time (checked on 10 or more), on at least 3 storm days, and no more than 5% of the storms that came may beat the
+  // countdown by 2+ minutes: a high call is shown as one time, with no early edge to protect people. Otherwise nothing is called
+  // high (a line of 1.01 can't be reached) and every call is shown as a window. On Dec 22, 2026 "high" switched on from that one
+  // day's timers (the list holds the newest 400, all from that day): 92 of 99 landed within 10 minutes, but 21 beat the countdown.
+  let hiCut = 1.01;
+  for (const c of [0.85, 0.87, 0.89, 0.91, 0.93, 0.95].filter(c => c >= LEVELS[1])) { const g = held.filter(([q]) => q >= c), came = g.filter(([, , r]) => r.came);
+    if (g.length >= 10 && g.filter(([, y]) => y).length / g.length >= 0.85 && new Set(g.map(([, , r]) => r.day)).size >= 3 && came.filter(([, , r]) => r.early).length <= 0.05 * came.length) { hiCut = c; res.highOk = true; break; } }
   res.levels = [LEVELS[0], hiCut];
   for (const [q, y] of held) { const L = q >= hiCut ? "high" : q >= LEVELS[0] ? "medium" : "low"; lv[L][0]++; lv[L][1] += y; }
   res.cv = { model: +(bm / rows.length).toFixed(4), constant: +(bc / rows.length).toFixed(4), old: +(bo / rows.length).toFixed(4) };
@@ -323,7 +327,7 @@ export function updateLearn({ now = Date.now() } = {}) {
     : `Storm arrival timers, second correction: collecting (${bs.n[0]} and ${bs.n[1]} of 20 graded storms in each group).`);
   const cf = out.timer.conf, worst = cf && [...cf.bins].filter(b => b.n >= 5).sort((x, y) => Math.abs(y.now - y.said) - Math.abs(x.now - x.said))[0];
   const c2 = out.timer.conf2, hb = c2?.held, sh = L => hb[L].n ? `${L} ${hb[L].hits} of ${hb[L].n}` : `${L} none`;
-  if (c2) N.push(c2.active ? `Timer confidence: now the measured chance that a call lands within 10 minutes, worked out from how far away the storm is, how strong its core is and how fast it is moving (${c2.n} graded timers). ${c2.levels?.[1] > 0.93 ? "No kind of call has yet proven it lands within 10 minutes 85% of the time, so nothing is called high and every countdown is shown as a window" : `High means ${Math.round((c2.levels?.[1] ?? 0.85) * 100)}% or better`}, medium 65% and up, low under 65%. On timers held back for testing, calls landed within 10 minutes: ${["high", "medium", "low"].map(sh).join(", ")}.`
+  if (c2) N.push(c2.active ? `Timer confidence: now the measured chance that a call lands within 10 minutes, worked out from how far away the storm is, how strong its core is and how fast it is moving (${c2.n} graded timers). ${c2.levels?.[1] > 0.93 ? "No kind of call has yet proven, over 3 or more storm days, that it lands within 10 minutes 85% of the time without storms beating the countdown, so nothing is called high and every countdown is shown as a window" : `High means ${Math.round((c2.levels?.[1] ?? 0.85) * 100)}% or better`}, medium 65% and up, low under 65%. On timers held back for testing, calls landed within 10 minutes: ${["high", "medium", "low"].map(sh).join(", ")}.`
     : c2.cv ? `Timer confidence: a learned version was tested on ${c2.n} graded timers but didn't beat the current labels on held-back timers, so the current labels stay.`
     : `Timer confidence: collecting (${c2.n} of ${c2.need} graded timers before a learned version is tested).`);
   if (cf && !(c2 && c2.active)) N.push(cf.active && worst ? `Timer confidence: timers that said about ${Math.round(worst.said * 100)}% sure landed within 10 minutes ${worst.hits} of ${worst.n} times, so that level is now stated as about ${Math.round(worst.now * 100)}%. Every level was re-fit to what really happened (${cf.n} graded timers), and the re-fit scored better on timers held back for testing.`

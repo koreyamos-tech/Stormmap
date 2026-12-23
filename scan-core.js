@@ -218,7 +218,8 @@
     const pre = p, E = T && T.edge && T.edge.active ? T.edge : null;
     if (E && n.path && E.all < 0.95) { const ns = n.path.ctr ? E.center : E.edge; p = Math.max(0.05, Math.min(p, p * (1 - ns) / (1 - E.all))); // only ever lowered: "high" has to be earned (scripts/learn.mjs fitConf2)
       if (!n.path.ctr) why.push("headed for the edge of this spot, could slide just past"); }
-    const level = p >= cut[1] ? "high" : p >= cut[0] ? "medium" : "low";
+    // "High" (one time, no early edge) only while the learning says it has been proven (scripts/learn.mjs fitConf2 highOk).
+    const hiOk = !(T && T.conf2 && T.conf2.highOk === false), level = hiOk && p >= cut[1] ? "high" : p >= cut[0] ? "medium" : "low";
     // Anything short of high confidence gets a window, earliest to latest likely arrival, learned from how far off calls at that
     // level have really been (scripts/learn.mjs fitWindow). Only a high-confidence call is shown as a single time.
     let window = null;
