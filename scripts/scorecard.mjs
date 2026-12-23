@@ -65,7 +65,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now(), mod
 
   // Wind profile, cloud base and upper-air ingredients for every saved spot, once a day: the ranking formula doesn't use them yet, but
   // the learning can only test what was saved (scripts/learn.mjs). If the model server doesn't answer: up to 12 tries, 10+ minutes apart
-  // (each asks for a lot), and never right after a ranking (modelFree false): that uses up the server's calls for the minute, so on Dec 23, 2026 every try was refused.
+  // (each asks for a lot), and never right after a ranking (modelFree false): that uses up the server's calls for the minute (refused on Dec 23, 2026).
   { const key = new Date(now).toISOString().slice(0, 10), G = LG[key], hr = new Date(now).getUTCHours();
     if (modelFree && G && !G.x && hr >= 13 && hr < 20 && G.rows.some(r => r[13] != null) && (G.xTry || 0) < 12 && now - (G.xAt || 0) >= 10 * 60e3) try {
       G.xTry = (G.xTry || 0) + 1; G.xAt = now; lgDirty = true;
