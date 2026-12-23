@@ -155,19 +155,21 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 
 ## Offshore timers (Dec 23, 2026)
 - Until this, Basic at a deepwater spot ran the radar timers, which could say "No storms headed for your spot" where no radar can see. Past 215 km (135 mi) from every radar
-  the status card, timers, ribbon and alerts now run on the satellite (`seaOnly`, `seaStatus` in index.html). From 130 to 215 km radar's timers go first, and the satellite takes
-  over when they show nothing or can't be read.
+  the status card, timers, ribbon and alerts now run on the satellite (`seaOnly`, `seaStatus` in index.html). From 130 to 215 km (water only) radar's timers go first, and the satellite takes
+  over when lightning is within 10 miles, or radar shows nothing or can't be read.
 - **"Here" means lightning within 10 miles**, seen directly by the satellite. The all clear is 30 minutes without any. `scripts/sea.py coming()` writes `data/gulf-next.json` each pass:
   minutes since the last flash, the chance of lightning within 10 miles by 10 to 90 minutes, the chance it's gone by then, and the chance of a strong storm (35+ dBZ within 5 miles).
   `sea-next.js` (shared with the alerts server, UMD, no dependencies) turns that into windows and words.
 - Fitted on 90 four-hour stretches (branch `past-years-study`, `study/sea/seq.py`, `seqfl.py`, `next.py`), tested on storm days it hadn't seen: chances matched what happened; storms that
   came landed in the window about 2 in 3 times, 12-15% earlier. **More than half of lightning arrivals came when the 1-hour chance was still under 20%**: storms build fast out there, and the page says so.
-  A live check over 100 minutes on Dec 23: of spots given 50-70%, 77% got lightning within the hour; 70%+, 96%; under 5%, almost none; 76% of arrivals inside the window. One storm system, so don't quote it as the record.
+  A replay of the live job over 100 minutes of Dec 23's storms: of spots given 50-70%, 77% got lightning within the hour; 70%+, 96%; under 5%, almost none; 76% of arrivals inside the window. One storm system, so don't quote it as the record.
 - What was tried first: moving storms along their track like the radar timers do. Lightning timed that way came 2 in 3 times but flagged only about 10% of arrivals; strong storms from
   the satellite picture landed within 10 minutes 17% of the time (35% even using radar's own picture). That's why it's chances and windows, not one time.
 - Changing `track`, `next_feats` or `picture` in `sea_core.py` means refitting `sea-next.npz`. Offshore timers aren't graded.
-- Alerts: `seaAlerts` in `worker/src/index.js`, one per storm (30-minute chance 50%+, or lightning already within 10 miles) and one all clear. They follow the Storm countdowns switch and quiet
-  hours, and skip the 3-per-12-hours cap.
+- **Never count unseen minutes as quiet.** `SeaNext.look` calls the all clear only when the file itself shows 30 quiet minutes, chances never drop as a file ages, and lost lightning files
+  don't count as quiet (`lost` in `sea.py`). A review found the first version doing all three. After an all clear, lightning is back within the hour about 1 time in 5, and the page says so.
+- Alerts (`seaAlerts` in `worker/src/index.js`): a heads-up at a 30-minute chance of 50%+, one when lightning is within 10 miles, one all clear, and one if the data stops mid-storm. About 5 in 6 storms
+  first reach the phone as "Lightning within 10 miles". They follow the Storm countdowns switch and quiet hours, and skip the 3-per-12-hours cap. A new storm always gets its own alert.
 
 ## Testing
 - The cloud workspace usually can't reach weather APIs or CDNs. Test the page in headless Chromium (Playwright is

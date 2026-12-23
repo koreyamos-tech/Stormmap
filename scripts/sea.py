@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import sea_core 
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "data/gulf.json"; UTC = dt.timezone.utc
 now = dt.datetime.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else dt.datetime.now(UTC).replace(tzinfo=None)
-G, KEEP, SLOT, MODEL = "https://noaa-goes19.s3.amazonaws.com/", 85, 10, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sea-model.npz"); NEXT = MODEL.replace("sea-model", "sea-next"); NEXTOUT = OUT.replace("gulf", "gulf-next")
+G, KEEP, SLOT, MODEL = "https://noaa-goes19.s3.amazonaws.com/", 85, 10, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sea-model.npz"); NEXT = MODEL.replace("sea-model", "sea-next"); NEXTOUT = os.path.join(os.path.dirname(OUT), "gulf-next.json")
 M = lambda n: dt.timedelta(minutes=n); ms = lambda t: int(t.replace(tzinfo=UTC).timestamp() * 1000)
 S = requests.Session(); S.headers["User-Agent"] = "Stormline (github.com/koreyamos-tech/Stormmap)"; S.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=12))
 def get(u, **k):
@@ -49,7 +49,7 @@ def flashes(a, b, need):  # [lat, lon, minutes before b] of every flash in the f
     with cf.ThreadPoolExecutor(12) as ex: KEPT.update({nm(q): v for q, v in zip(todo, ex.map(one, todo)) if v is not None})
     have = [q for q in k if nm(q) in KEPT]
     if len(have) < need: raise RuntimeError(f"only {len(have)} lightning files, {need} needed")
-    return np.concatenate([np.c_[KEPT[nm(q)].T, np.full(KEPT[nm(q)].shape[1], (b - T(q)).total_seconds() / 60 - 1 / 6)] for q in have]) if have else np.zeros((0, 3)), T(have[-1])
+    return np.concatenate([np.c_[KEPT[nm(q)].T, np.full(KEPT[nm(q)].shape[1], (b - T(q)).total_seconds() / 60 - 1 / 6)] for q in have]) if have else np.zeros((0, 3)), [T(q) for q in have]
 def count(F, a, b):  # flashes per box, a to b minutes back
     F = F[(F[:, 2] >= a) & (F[:, 2] < b)]; g = np.zeros((sc.NY, sc.NX)); j, i = np.rint((F[:, 0] - sc.LA0) / sc.D).astype(int), np.rint((F[:, 1] - sc.LO0) / sc.D).astype(int)
     ok = (j >= 0) & (j < sc.NY) & (i >= 0) & (i < sc.NX); np.add.at(g, (j[ok], i[ok]), 1); return g
@@ -85,22 +85,25 @@ def save(p, j): json.dump(j, open(p + ".new", "w"), separators=(",", ":")); os.r
 HL, HE, HS, STEP = (10, 20, 30, 45, 60, 90), (10, 20, 30, 45, 60, 80), (20, 40, 60, 90), 2  # minutes ahead; every 2nd box (about 5.5 miles)
 def coming():
     if not frames: raise RuntimeError("no storm picture yet")
-    F, last = flashes(now - M(46), now, 90); t = last + dt.timedelta(seconds=20); F[:, 2] -= (now - t).total_seconds() / 60  # minutes before the newest lightning
+    F, seen = flashes(now - M(46), now, 90); t = seen[-1] + dt.timedelta(seconds=20); F[:, 2] -= (now - t).total_seconds() / 60  # minutes before the newest lightning
     try: np.savez(CACHE, **{k: v for k, v in KEPT.items() if k >= f"{now - M(60):%Y%j%H%M}"})
     except OSError: pass
     Z = [((f["t"] - ms(t)) / 60e3, unpack(f["z"]).reshape(sc.NY, sc.NX).copy()) for f in frames]; [np.putmask(z, z < 4, 0) for _, z in Z]; late = -Z[-1][0]
     if late > 25 or (now - t).total_seconds() > 600: raise RuntimeError(f"the picture is {late:.0f} min older than the lightning, which is {(now - t).total_seconds() / 60:.0f} min old")
-    z2 = [f for f in Z[:-1] if abs(Z[-1][0] - f[0] - 20) <= 7]
-    if not z2: raise RuntimeError("no picture from 20 minutes earlier")
+    z2 = min((f for f in Z[:-1] if abs(Z[-1][0] - f[0] - 20) <= 7), key=lambda f: abs(Z[-1][0] - f[0] - 20), default=None)
+    if z2 is None: raise RuntimeError("no picture from 20 minutes earlier")
     mv = sc.track(Z); f1, f0 = count(F, -1, 10), count(F, 10, 20)
     lit = np.full((sc.NY, sc.NX), -99.0); j, i = np.rint((F[:, 0] - sc.LA0) / sc.D).astype(int), np.rint((F[:, 1] - sc.LO0) / sc.D).astype(int); ok = (j >= 0) & (j < sc.NY) & (i >= 0) & (i < sc.NX); np.maximum.at(lit, (j[ok], i[ok]), -F[ok, 2])
-    ago = np.clip(np.ceil(-ndimage.maximum_filter(lit, footprint=sc.disk(sc.R10))), 0, 60)[::STEP, ::STEP]  # minutes since the last flash within 10 miles (60: none lately)
-    sites = [s for s in json.load(open("data/nexrad.json"))["sites"] if 14 < s[1] < 35 and -102 < s[2] < -75]; kx = np.cos(np.radians(sc.la)); far = np.min([np.hypot(sc.la - a, (sc.lo - o) * kx) for _, a, o in sites], 0)[::STEP, ::STEP] * 111.2 >= 125
-    J, I = np.nonzero(far); X = sc.next_feats(Z[-1][1], z2[0][1], f1, f0, mv, J * STEP, I * STEP, late); m = dict(np.load(NEXT)); near = ago[J, I] <= 10
+    ago = np.clip(np.ceil(-ndimage.maximum_filter(lit, footprint=sc.disk(sc.R10))), 0, 60)  # minutes since the last flash within 10 miles (60: none lately)
+    back = np.array([(t - q).total_seconds() / 60 for q in seen]); hole = [(b, a - b - 1 / 3) for a, b in zip(back[:-1], back[1:]) if a - b > 1]  # stretches with no lightning files: they don't count as quiet
+    lost = np.zeros(61); [lost.__setitem__(slice(int(np.ceil(b)), None), lost[int(np.ceil(b)):] + g) for b, g in hole]; ago = np.where(ago < 60, np.maximum(0, np.floor(ago - lost[ago.astype(int)])), 60); full, ago = ago, ago[::STEP, ::STEP]
+    sites = [s for s in json.load(open("data/nexrad.json"))["sites"] if 14 < s[1] < 35 and -102 < s[2] < -75]; kx = np.cos(np.radians(sc.la)); m = dict(np.load(NEXT)); sea = np.unpackbits(m["water"])[:sc.NY * sc.NX].reshape(sc.NY, sc.NX)[::STEP, ::STEP] > 0
+    km = np.min([np.hypot(sc.la - a, (sc.lo - o) * kx) for _, a, o in sites], 0)[::STEP, ::STEP] * 111.2; far = np.where(km >= 215, 2, np.where((km >= 130) & sea, 1, 0))  # 2: past radar's reach. 1: open water where radar sees only tall storms
+    J, I = np.nonzero(far); X = sc.next_feats(Z[-1][1], z2[1], f1, f0, mv, J * STEP, I * STEP, late); near = ago[J, I] <= 10
     def chance(k, who): v = np.zeros(len(J)); v[who] = sc.predict(m, k, X[who]); g = np.zeros(far.shape); g[J, I] = v; return g
     busy = (X[:, 0] < 200) | (X[:, 2] < 130) | near; at_ = lambda fs: np.maximum.accumulate(np.stack(fs), 0); pc = pack50
     c = at_([chance(f"L{a}", busy & ~near) + chance(f"E{b}", near) for a, b in zip(HL, HE)]); s0 = chance("S0", busy); s = at_([chance(f"S{h}", busy) for h in HS])
-    save(NEXTOUT, {"made": ms(now), "t": ms(t), "pic": frames[-1]["t"], "la0": sc.LA0, "lo0": sc.LO0, "d": sc.D * STEP, "ny": far.shape[0], "nx": far.shape[1], "hl": HL, "he": HE, "hs": HS, "ok": rle(far), "ago": rle(ago), "c": [pc(g) for g in c], "s0": pc(s0), "s": [pc(g) for g in s],
+    save(NEXTOUT, {"made": ms(now), "t": ms(t), "pic": frames[-1]["t"], "la0": sc.LA0, "lo0": sc.LO0, "d": sc.D * STEP, "ny": far.shape[0], "nx": far.shape[1], "hl": HL, "he": HE, "hs": HS, "ok": rle(far), "ago": rle(full), "anx": sc.NX, "any": sc.NY, "step": STEP, "c": [pc(g) for g in c], "s0": pc(s0), "s": [pc(g) for g in s],
                    "mv": {"la0": 18, "lo0": -98.5, "d": 1.5, "u": np.rint(mv[..., 0]).astype(int).tolist(), "v": np.rint(mv[..., 1]).astype(int).tolist()}})
     print(f"[sea] next: lightning up to {t:%H:%M}Z, picture {late:.0f} min older; {int(near.sum())} of {len(J)} spots have lightning within 10 miles, {int((c[4] >= 0.5)[ago > 10].sum())} more are likely to within the hour; {os.path.getsize(NEXTOUT) // 1024} KB")
 

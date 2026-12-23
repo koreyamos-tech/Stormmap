@@ -109,28 +109,37 @@ await t("couplet alerts: nearest first, from where the rotation is now, and ones
 });
 // ---- offshore (satellite lightning) ----
 const M = 60e3, look = o => ({ here: false, ago: null, last: null, clearAt: null, p30: 0, p60: 0, p90: 0, start: { from: now + 12 * M, to: now + 40 * M }, end: null, s0: 0, strong: { p: 0 }, ...o });
-const hit = (at, ago) => look({ here: true, ago, last: at - ago * M, clearAt: at - ago * M + 30 * M, end: { open: false, from: at + 10 * M, to: at + 40 * M } });
-await t("offshore: one alert per storm, then one all clear", async () => {
-  const s = sub("sea"), sent = {}, titles = [];
-  const step = async (min, r) => { const at = now + min * M, q = W.seaAlerts(r(at), s, sent, at).map(m => [s, m]); titles.push(...q.map(x => x[1].title.slice(0, 9))); await W.sendAll(run(), q, sent, {}, at, async () => 201); };
-  await step(0, () => look({ p30: 0.3 })); assert.equal(titles.length, 0);
-  await step(2, () => look({ p30: 0.6 })); assert.deepEqual(titles, ["Storm lik"]);
-  for (let m = 4; m < 160; m += 4) await step(m, at => hit(at, 3)); assert.equal(titles.length, 1); // the storm sits there for hours: no repeats
-  await step(170, at => look({ ago: 14, last: at - 14 * M, clearAt: at + 16 * M, p30: 0.6 })); assert.equal(titles.length, 1);
-  await step(190, at => look({ ago: 33, last: at - 33 * M })); assert.deepEqual(titles, ["Storm lik", "All clear"]);
-  await step(194, at => look({ ago: 37, last: at - 37 * M })); assert.equal(titles.length, 2);
-  await step(230, at => hit(at, 2)); assert.deepEqual(titles.slice(2), ["Lightning"]); // a new storm
+const hit = (at, ago = 2) => look({ here: true, ago, last: at - ago * M, clearAt: at - ago * M + 30 * M, end: { open: false, from: at + 10 * M, to: at + 40 * M } });
+const quiet = (at, ago) => look({ ago: ago < 60 ? ago : null, last: ago < 60 ? at - ago * M : null, clearAt: ago < 30 ? at + (30 - ago) * M : null });
+// one phone, checked at the given minutes; returns [minute, kind] of every push delivered
+const watch = (id, prefs = {}) => { const s = sub(id, prefs), sent = {}, got = []; return { sent, got, step: async (min, r, status = 201) => { const at = now + min * M, v = typeof r === "function" ? r(at) : r, q = W.seaAlerts(v, s, sent, at).map(m => [s, m]), x = await W.sendAll(run(), q, sent, {}, at, async () => status); W.seaSeen(v, s, sent, at); if (x.pushed) got.push([min, q[0][1].key.slice(4, 5)]); } }; };
+await t("offshore: a heads-up, one alert when lightning is here, one all clear, however long it sits there", async () => {
+  const w = watch("s1"); await w.step(0, look({ p30: 0.3 })); await w.step(2, look({ p30: 0.6 })); await w.step(4, look({ p30: 0.6 }));
+  for (let m = 10; m < 700; m += 2) await w.step(m, at => hit(at)); await w.step(712, at => quiet(at, 14)); await w.step(728, at => quiet(at, 30)); await w.step(732, at => quiet(at, 34));
+  assert.deepEqual(w.got, [[2, "l"], [10, "a"], [728, "c"]]);
 });
-await t("offshore: a storm that never came gets no all clear, and the setting turns it all off", async () => {
-  const s = sub("sea2"), sent = {}; await W.sendAll(run(), W.seaAlerts(look({ p30: 0.7 }), s, sent, now).map(m => [s, m]), sent, {}, now, async () => 201);
-  assert.equal(W.seaAlerts(look({}), s, sent, now + 60 * M).length, 0);
-  assert.equal(W.seaAlerts(hit(now, 1), sub("x", { timers: false }), {}, now).length, 0); assert.equal(W.seaAlerts(null, s, {}, now).length, 0);
+await t("offshore: a false alarm never hides real lightning later", async () => {
+  const w = watch("s2"); await w.step(0, look({ p30: 0.7 })); await w.step(60, look({})); await w.step(100, at => hit(at)); assert.deepEqual(w.got, [[0, "l"], [100, "a"]]);
 });
-await t("offshore: quiet hours hold it back, and it goes out after they end if lightning is still there; no 3-a-day cap", async () => {
-  const s = sub("sea3", { quiet: [13, 15] }), sent = {}; let n = 0; const go = async at => { const q = W.seaAlerts(hit(at, 1), s, sent, at).map(m => [s, m]); n += (await W.sendAll(run(), q, sent, {}, at, async () => 201)).pushed; };
-  await go(now); assert.equal(n, 0); await go(now + 65 * M); assert.equal(n, 1); await go(now + 69 * M); assert.equal(n, 1);
-  const r = sub("sea4"), se = {}; let k = 0; for (let i = 0; i < 5; i++) { const at = now + i * 120 * M; for (const x of [hit(at, 1), look({ ago: 32, last: at + 8 * M })]) { const a2 = x.here ? at : at + 40 * M; k += (await W.sendAll(run(), W.seaAlerts(x, r, se, a2).map(m => [r, m]), se, {}, a2, async () => 201)).pushed; } }
-  assert.equal(k, 10);
+await t("offshore: an all clear lost to quiet hours or an outage never hides the next storm", async () => {
+  const w = watch("s3"); await w.step(0, at => hit(at)); for (let m = 2; m < 40; m += 2) await w.step(m, at => hit(at)); await w.step(240, at => hit(at)); assert.deepEqual(w.got, [[0, "a"], [240, "a"]]);
+  const q = watch("s4", { quiet: [15, 16] }); await q.step(0, at => hit(at)); await q.step(65, at => quiet(at, 63)); await q.step(300, at => hit(at)); assert.deepEqual(q.got, [[0, "a"], [300, "a"]]);
+});
+await t("offshore: a push that fails is made again, and quiet hours only hold it back", async () => {
+  const w = watch("s5"); await w.step(0, at => hit(at), 503); await w.step(2, at => hit(at)); assert.deepEqual(w.got, [[2, "a"]]);
+  const q = watch("s6", { quiet: [13, 15] }); await q.step(0, at => hit(at)); await q.step(65, at => hit(at)); await q.step(67, at => hit(at)); assert.deepEqual(q.got, [[65, "a"]]); // 2 PM Central, then 3:05
+});
+await t("offshore: data stops in a storm: one push says so, no all clear; with no storm, silence", async () => {
+  const w = watch("s7"); await w.step(0, at => hit(at)); await w.step(30, null); await w.step(40, null); assert.deepEqual(w.got, [[0, "a"], [30, "x"]]);
+  const q = watch("s8"); await q.step(0, null); assert.equal(q.got.length, 0); const off = watch("s9", { timers: false }); await off.step(0, at => hit(at)); assert.equal(off.got.length, 0);
+});
+const SeaNext = (await import("../../sea-next.js")).default;
+await t("offshore: minutes nobody has seen never count as quiet, and chances never fall as the file ages", async () => {
+  const rle = a => { const o = []; for (const v of a) o.push(v, 1); return btoa(String.fromCharCode(...o)); }, one = v => rle([v, v, v, v]);
+  const file = (ago, c) => SeaNext.decode({ t: now, la0: 27, lo0: -90, d: 0.08, ny: 2, nx: 2, hl: [10, 20, 30, 45, 60, 90], he: [10, 20, 30, 45, 60, 80], hs: [20, 40, 60, 90], ok: one(2), ago: rle(Array(16).fill(ago)), any: 4, anx: 4, step: 2, c: c.map(one), s0: one(0), s: [0, 0, 0, 0].map(one), mv: null });
+  const g = file(14, [0, 0, 0, 0, 0, 0]); assert.equal(SeaNext.level(SeaNext.look(g, 27.03, -89.97, now + 4 * M)), "wait"); assert.equal(SeaNext.level(SeaNext.look(g, 27.03, -89.97, now + 24 * M)), "wait"); assert.equal(SeaNext.look(g, 27.03, -89.97, now + 26 * M), null);
+  assert.equal(SeaNext.level(SeaNext.look(file(31, [0, 0, 0, 0, 0, 0]), 27, -90, now)), "cleared");
+  const h = file(60, [5, 15, 35, 38, 40, 42]); let p = 0; for (let m = 0; m < 25; m++) { const r = SeaNext.look(h, 27, -90, now + m * M); assert.ok(r.p30 >= p - 1e-9 && SeaNext.level(r) === "likely"); p = r.p30; }
 });
 
 console.log(`\n${pass} checks passed`);
