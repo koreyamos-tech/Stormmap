@@ -38,9 +38,20 @@ def predict(m, k, X):
         out += v[i][n]
     return 1 / (1 + np.exp(-out))
 
+def level(p, c):
+    """Three chances and their cuts to one number per box: 5 and up is rain, 10 and up a strong storm, 13 and up an intense one."""
+    a, b, d = (np.clip(q, 0, 1) for q in p)
+    v = np.where(a < c[0], 4.4 * a / c[0], 5 + 4.4 * np.minimum(1, b / c[1])); v = np.where(b >= c[1], 10 + 2.4 * np.minimum(1, d / c[2]), v)
+    return np.where(d >= c[2], 13 + 2 * np.clip((d - c[2]) / (1 - c[2]), 0, 1), v)
+
+def tidy(v, fl):
+    """Drops stray specks: rain areas under 4 boxes (about 30 square miles) with no lightning within 10 miles."""
+    n, k = N.label(v >= 5, np.ones((3, 3)))
+    if not k: return v
+    ix = np.arange(1, k + 1); small = N.sum_labels(np.ones_like(n), n, ix) < 4; dark = N.maximum(N.maximum_filter(fl, 9), n, ix) == 0
+    return np.where(np.r_[False, small & dark][n], np.minimum(v, 4), v)
+
 def picture(m, T, P, W, V, fl):
-    """0 to 15 per box: 5 and up is rain, 10 and up a strong storm, 13 and up an intense one. Cut so each covers about as much sea as on real radar."""
-    go = maybe(T, fl); X = feats(T, P, W, V, fl)[go]; p = [predict(m, k, X) for k in range(3)] if len(X) else [np.zeros(0)] * 3; c = m["cut"]
-    a, b, d = (np.clip(q, 0, 1) for q in p); up = lambda q, c: np.clip((q - c) / (1 - c), 0, 1)
-    v = np.where(a < c[0], 4.4 * a / c[0], 5 + 4.4 * np.minimum(1, b / c[1])); v = np.where(b >= c[1], 10 + 2.4 * np.minimum(1, d / c[2]), v); v = np.where(d >= c[2], 13 + 2 * up(d, c[2]), v)
-    out = np.zeros(T.shape); out[go] = v; return out
+    go = maybe(T, fl); X = feats(T, P, W, V, fl)[go]; out = np.zeros(T.shape)
+    if len(X): out[go] = level([predict(m, k, X) for k in range(3)], m["cut"])
+    return tidy(out, fl)

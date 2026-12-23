@@ -103,6 +103,9 @@ jobs:
       - name: Install the forecast model reader
         continue-on-error: true
         run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests && python3 -c "import eccodes"
+      - name: Install the readers for the offshore storm picture (scripts/sea.py; skipped without them)
+        continue-on-error: true
+        run: python3 -m pip install -q --disable-pip-version-check numpy requests scipy h5py
       - name: Rank targets, update scorecards, scan couplets
         env:
           STORE_DIR: store

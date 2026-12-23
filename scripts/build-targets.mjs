@@ -9,7 +9,7 @@
 import { createRequire } from "node:module";
 import { writeFileSync, mkdirSync, readFileSync, copyFileSync, existsSync } from "node:fs";
 import { inflateSync } from "node:zlib";
-import { execFileSync } from "node:child_process";
+import { execFileSync, execFile } from "node:child_process";
 import dns from "node:dns";
 
 dns.setDefaultResultOrder("ipv4first"); // runners have no IPv6 route; don't let it stall connections
@@ -52,7 +52,7 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "couplet-shadow.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json", "streams.json", "timer-study.json", "storms.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "couplet-shadow.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json", "streams.json", "timer-study.json", "storms.json", "gulf.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
 // What past storm days taught the app: applied to every ranking, couplet chance and timer this job makes.
 function useLearn() { try { const l = JSON.parse(readFileSync("data/learn.json", "utf8")); RankCore.setLearn(l); ScanCore.setLearn(l); } catch { } }
@@ -79,6 +79,14 @@ let stormsTry = 0;
 function storms() {
   if (Date.now() - stormsTry > 9 * 60e3) { stormsTry = Date.now(); try { log("storms", execFileSync("python3", ["scripts/storms.py"], { stdio: "pipe", timeout: 45e3 }).toString().trim().replace("[storms] ", "")); } catch (e) { log("storms", `skipped: ${(String(e.stderr || "").trim() || e.message).split("\n").pop()}`); } }
   try { return JSON.parse(readFileSync("data/storms.json", "utf8")); } catch { return null; }
+}
+
+// The offshore storm picture (data/gulf.json, scripts/sea.py), once a pass. It runs beside everything else, so a slow satellite archive never holds
+// up the couplet scan or the timers; whatever is ready is saved with the pass.
+let seaRun = null;
+function sea() {
+  if (!seaRun) seaRun = new Promise(done => execFile("python3", ["scripts/sea.py"], { timeout: 90e3 }, (e, out, err) => { log("sea", String(e ? "skipped: " + (String(err || "").trim() || e.message).split("\n").pop() : out).trim().replace("[sea] ", "")); done(); })).finally(() => { seaRun = null; });
+  return seaRun;
 }
 
 // ---------- rankings ----------
@@ -146,13 +154,13 @@ async function arrivals() { try { log("arrivals", JSON.stringify(await updateArr
 
 // ---------- one full pass, then keep scanning couplets ----------
 const t0 = Date.now(), RUN = (+process.env.RUN_MINUTES || 0) * 60e3, EVERY = 4 * 60e3;
-await rankings(); await scorecard(); let lastScan = Date.now(); await couplets(); await streams(); await timers(); await arrivals(); learn(); await offshore();
+sea(); await rankings(); await scorecard(); let lastScan = Date.now(); await couplets(); await streams(); await timers(); await arrivals(); learn(); await offshore();
 publish("Update targets, scorecard, couplets and timer grades");
 for (let k = 1; RUN && t0 + k * EVERY + 60e3 < t0 + RUN; k++) {
   const next = Math.max(t0 + k * EVERY, lastScan + 3 * 60e3); // keep scans at least 3 min apart even if a pass ran long
   if (next + 60e3 > t0 + RUN) break;
   await sleep(Math.max(0, next - Date.now()));
-  lastScan = Date.now(); await couplets(); await streams(); await timers();
+  sea(); lastScan = Date.now(); await couplets(); await streams(); await timers();
   await rankings(); // only rebuilds what's stale or failed
   await scorecard(); await arrivals(); learn(); await offshore();
   publish("Update couplets and any stale rankings");
