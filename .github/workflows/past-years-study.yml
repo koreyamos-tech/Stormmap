@@ -4,23 +4,22 @@ name: Past years study
 on:
   push:
     branches: [past-years-study]
-    paths: ["study/trial.mjs", ".github/workflows/past-years-study.yml"]
+    paths: ["study/offshore.py", ".github/workflows/past-years-study.yml"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  trial:
+  offshore:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          ref: profiles-rate-limit
-      - uses: actions/checkout@v4
-        with:
-          path: s
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node s/study/trial.mjs
+          python-version: "3.12"
+      - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests h5py
+      - run: python3 study/offshore.py
+      - run: |
+          mkdir o && mv gulf.npz o/ && cd o && git init -q -b offshore-files && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          git add -A && git commit -qm "Gulf satellite and radar samples (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-files
