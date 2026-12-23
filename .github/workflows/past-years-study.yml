@@ -28,3 +28,4 @@ jobs:
           echo "== now"; time python3 scripts/sea.py; cp data/gulf*.json o/
           cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
           git add -A && git commit -qm "Offshore timers live trial (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
+# rerun 2
