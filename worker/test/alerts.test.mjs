@@ -91,4 +91,14 @@ await t("made-up sign-ups: removed after 3 days if no push was ever accepted; re
   assert.deepEqual(drop, ["fake"]); assert.deepEqual(prove.sort(), ["alerted", "slot2"]);
 });
 
+await t("arrival timers: every spot near a storm is checked, nearest storm first; the overflow takes turns", async () => {
+  const L = n => Array.from({ length: n }, (_, i) => ({ id: "s" + i })), d = s => 150 - +s.id.slice(1) % 150;
+  const few = W.pickSpots(L(90), d, now); assert.equal(few.length, 90); assert.equal(few[0].id, "s89"); // the old limit was 4
+  const many = L(400), D = s => +s.id.slice(1) / 3, seen = new Set();
+  for (let r = 0; r < 12; r++) { const p = W.pickSpots(many, D, now + r * 120e3); assert.equal(p.length, W.SCAN_MAX); assert.equal(new Set(p).size, W.SCAN_MAX);
+    for (let i = 0; i < W.SCAN_NEAR; i++) assert.equal(p[i].id, "s" + i); p.forEach(x => seen.add(x.id)); }
+  assert.equal(seen.size, 400); // nobody is left out for long
+  const all = new Set(); for (let r = 0; r < 8; r++) W.pickSpots(many, () => null, now + r * 120e3).forEach(x => all.add(x.id)); // backup radar: distances unknown
+  assert.equal(all.size, 400);
+});
 console.log(`\n${pass} checks passed`);
