@@ -3196,7 +3196,7 @@ setInterval(() => { if(view === "photo") loadSunset(); }, 30*60e3);
 // ---------- Photo page: sunset where you are right now (Photo settings) ----------
 // The card above follows the home spot when one is saved; this one always uses the phone's own location.
 let ssLoc = null, ssAt = 0, ssRes = null, ssKey = "", ssFetched = 0, ssBusy = false, ssMsg = "";
-function ssUseHere(ll){ ssLoc = ll; ssAt = Date.now(); userLoc = ll; hereLoc = [+ll[0].toFixed(4), +ll[1].toFixed(4)]; try { localStorage.setItem("tb-here", JSON.stringify(hereLoc)); } catch {}
+function ssUseHere(ll){ ssLoc = ll; ssAt = Date.now(); userLoc = ll; hereLoc = [+ll[0].toFixed(4), +ll[1].toFixed(4)]; try { localStorage.setItem("tb-here", JSON.stringify(hereLoc)); localStorage.setItem("tb-here-at", Date.now()); } catch {}
   lyr.me.clearLayers(); L.circleMarker(ll, {radius:7, color:"#fff", weight:2, fillColor:"#3fb6ff", fillOpacity:1}).bindPopup("You").addTo(lyr.me);
   $("locBtn").textContent = "Location on"; }
 function ssLocate(){ if(!navigator.geolocation){ ssMsg = "This phone can't share its location."; return ssDraw(); }
@@ -3754,8 +3754,9 @@ function renderSpots(){
 }
 // The phone is offshore but the page is showing somewhere on land: one tap switches it. Only from a location the phone already shares.
 function seaNudge(){
-  const el = $("hmAway"); if(!el) return; const me = userLoc || hereLoc, off = me && nexrad && homeLoc && me[0] >= 17 && me[0] <= 31.5 && me[1] >= -98.5 && me[1] <= -79 && !nexrad.some(n => kmBetween(me, [n.lat, n.lon]) < 130) && kmBetween(me, homeLoc) > 80;
-  el.innerHTML = off ? `<div class="sphome"><b>You look to be offshore.</b> This page is showing ${esc($("hmPlace").textContent || "another place")}. <button type="button" data-s="here">Show storms where I am</button></div>` : "";
+  const el = $("hmAway"); if(!el) return; let at = 0; try { at = +localStorage.getItem("tb-here-at") || 0; } catch {} // an old fix says nothing about where the phone is today
+  const me = userLoc || (Date.now() - at < 12 * 3600e3 ? hereLoc : null), off = me && nexrad && homeLoc && me[0] >= 17 && me[0] <= 31.5 && me[1] >= -98.5 && me[1] <= -79 && !nexrad.some(n => kmBetween(me, [n.lat, n.lon]) < 130) && kmBetween(me, homeLoc) > 80;
+  el.innerHTML = off ? `<div class="sphome"><b>You look to be offshore.</b> This page is showing ${esc($("hmPlace").textContent || "another place")}. <button type="button" data-s="away">Show storms where I am</button></div>` : "";
 }
 setInterval(() => { if(view === "home" && places.length && !document.hidden) placesStatus(); }, 2*60e3 + 5e3);
 document.addEventListener("click", async e => { const b = e.target.closest("#hmSpots [data-p]"); if(!b) return; const a = b.dataset.p, p = places.find(x => x.id === b.dataset.pid);
@@ -3781,7 +3782,7 @@ function useHere(quiet){
   if(!navigator.geolocation){ if(!quiet) $("hmTip").textContent = "This device can't share its location. Tap the map to pick a spot instead."; return; }
   if(!quiet) $("hmTip").textContent = "Finding you…";
   navigator.geolocation.getCurrentPosition(p => { const ll = [+p.coords.latitude.toFixed(4), +p.coords.longitude.toFixed(4)], moved = !hereLoc || kmBetween(hereLoc, ll) > 1;
-      hereLoc = ll; try { localStorage.setItem("tb-here", JSON.stringify(ll)); } catch {}
+      hereLoc = ll; try { localStorage.setItem("tb-here", JSON.stringify(ll)); localStorage.setItem("tb-here-at", Date.now()); } catch {}
       if(moved && alertPrefs.where?.here) syncAlerts().then(() => renderAlerts()).catch(() => {}); // alerts for "current location" follow you each time the app sees a new place
       seaNudge();
       if(quiet && (spotMode !== "here" || (homeLoc && kmBetween(homeLoc, ll) < 1))) return;
@@ -3790,6 +3791,7 @@ function useHere(quiet){
 }
 document.addEventListener("click", e => { const b = e.target.closest("#hmSpots [data-s]"); if(!b) return; const a = b.dataset.s;
   if(a === "here") return useHere();
+  if(a === "away"){ const me = userLoc || hereLoc; if(me) setHome(me[0], me[1], "here"); return; }
   if(a === "house"){ if(house) setHome(house[0], house[1], "house"); else $("hmTip").textContent = "No home saved yet. Show your home (use your location while you're there, or tap it on the map), then tap “Set this spot as my home”."; return; }
   if(a === "set" && homeLoc){ house = [...homeLoc]; spotMode = "house"; try { localStorage.setItem("tb-house", JSON.stringify(house)); localStorage.setItem("tb-spotmode", spotMode); } catch {}
     houseWx = {at: 0, k: "", html: ""}; renderSpots(); $("hmTip").textContent = "Saved as your home. Alerts will watch this spot."; syncAlerts().then(() => renderAlerts()).catch(() => {}); } });
@@ -3814,7 +3816,7 @@ map.on("click", e => {
 $("hmLoc").addEventListener("click", () => {
   if(!navigator.geolocation){ $("hmTip").textContent = "Your browser can't share location. Tap the map instead."; return; }
   $("hmLoc").textContent = "Finding you…";
-  navigator.geolocation.getCurrentPosition(p => { $("hmLoc").textContent = "Update location"; hereLoc = [+p.coords.latitude.toFixed(4), +p.coords.longitude.toFixed(4)]; try { localStorage.setItem("tb-here", JSON.stringify(hereLoc)); } catch {} setHome(p.coords.latitude, p.coords.longitude, "here"); },
+  navigator.geolocation.getCurrentPosition(p => { $("hmLoc").textContent = "Update location"; hereLoc = [+p.coords.latitude.toFixed(4), +p.coords.longitude.toFixed(4)]; try { localStorage.setItem("tb-here", JSON.stringify(hereLoc)); localStorage.setItem("tb-here-at", Date.now()); } catch {} setHome(p.coords.latitude, p.coords.longitude, "here"); },
     () => { $("hmLoc").textContent = "Use my location"; $("hmTip").textContent = "Location is blocked. Tap the map to pick your spot instead."; }, {enableHighAccuracy: true, timeout: 10000});
 });
 // Weather search (top of Basic): a city, town or ZIP code shows that place, the same as tapping it on the map. Towns come from
@@ -3965,7 +3967,7 @@ function renderSea(){
   else txt = "No lightning within 100 miles of you.";
   card("Storms near you (satellite)", `<div class="storm2">${comp}<div class="t">${txt}</div></div>${bars}${rain ? `<p style="margin:10px 0 0">${rain}</p>` : ""}`, `Lightning is from the GOES weather satellite as of ${esc(as)} (${Math.round(ageMin)} min ago).`);
 }
-nexradReady.then(() => loadSea());
+nexradReady.then(() => { loadSea(); seaNudge(); });
 async function renderHome(moved){ torList();
   loadSea();
   if(view !== "home") return;
@@ -4481,7 +4483,7 @@ async function renderHomeV2(moved){
   const watchPoly = (() => { let w = null; lyr.watch.eachLayer(l => { const f = l.feature, p = f.properties; if(w && w.type === "TOR") return;
     if(p.expire && Date.parse(p.expire) < Date.now()) return; let inside = false; try { inside = inGeom(lon, lat, f.geometry); } catch {} if(inside && (!w || p.type === "TOR")) w = p; }); return w; })();
   const wEnd = twa ? endOf(twa) : swa ? endOf(swa) : watchPoly ? Date.parse(watchPoly.expire) : null, wType = twa || watchPoly?.type === "TOR" ? "tornado" : swa || watchPoly ? "severe thunderstorm" : null;
-  const noWarn = (alertsFailed ? "Warnings couldn't be checked right now." : "No warnings for your spot.") + (wType ? ` You're inside a ${wType} watch${wEnd ? ` until ${clock(wEnd)}` : ""}, so a warning could still be issued.` : "");
+  const noWarn = (alertsFailed ? "Warnings couldn't be checked right now." : otherWarn ? `${esc(otherWarn.event)} in effect for your spot${tail(otherWarn)}.` : "No warnings for your spot.") + (wType ? ` You're inside a ${wType} watch${wEnd ? ` until ${clock(wEnd)}` : ""}, so a warning could still be issued.` : "");
   const danger = ds => dangerLine(ds) ? "Biggest danger: " + esc(dangerLine(ds).replace(/^./, c => c.toLowerCase())) : plainStorm(ds) === "Lightning" ? "Thunderstorm with lightning" : "Heavy rain and lightning";
   let firstStorm = null;
   if(wx && wx.hourly){ const off = (wx.utc_offset_seconds || 0) * 1000, i = wx.hourly.weather_code.findIndex(c => c >= 95); if(i >= 0) firstStorm = Math.max(Date.now(), Date.parse(wx.hourly.time[i] + ":00Z") - off); }
