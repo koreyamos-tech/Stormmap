@@ -31,8 +31,8 @@ function picksFrom(t, RankCore, now) {
   const top = RankCore.pickBy(cands, "chase").map((p, i) => slim(p, i + 1));
   const realTop = RankCore.pickBy(cands, "realChase")[0];
   // Everything the ranking saw for its 12 candidates, kept so the app can learn from how the day really went.
-  const feat = cands.map(p => ({ lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2), tor: p.tor ? p.tor.any : null, mul: p.tor?.mul ?? 1, chase: +p.chase.toFixed(2), base: +(p.base ?? p.score).toFixed(2), mode: p.radar?.mode || null }));
-  return { issue: t.issue, frozenAt: new Date(now).toISOString(), window: t.window, top, real1: realTop ? slim(realTop, 1) : null, grid: t.grid || [], feat, gridF: t.gridF || [] };
+  const feat = cands.map(p => ({ lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2), tor: p.tor ? p.tor.any : null, mul: p.tor?.mul ?? 1, ...(p.torP != null ? { f: 2 } : {}), chase: +p.chase.toFixed(2), base: +(p.base ?? p.score).toFixed(2), mode: p.radar?.mode || null }));
+  return { issue: t.issue, frozenAt: new Date(now).toISOString(), window: t.window, top, real1: realTop ? slim(realTop, 1) : null, grid: t.grid || [], feat, gridF: t.gridF || [], f: t.f || 1 };
 }
 
 const DMG_RE = /roof|home|house|building|structure|barn|mobile|overturn|destroy|collaps/i;
@@ -60,7 +60,7 @@ export async function updateScorecard({ RankCore, getJSON, now = Date.now() }) {
     const fresh = Date.parse(d1.window[0]) >= start && Date.parse(d1.generated || 0) >= start; // today's board, not one left over from before 12Z
     const day = (hr >= 13 && hr < 17 && morning && fresh) ? (sc.days[key] ||= {}) : {};
     if (!day.d1 && hr >= 13 && hr < 17 && morning && fresh) { day.d1 = picksFrom(d1, RankCore, now);
-      if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false }; lgDirty = true; } delete day.d1.gridF; /* learning samples live in their own file */ console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
+      if (day.d1.gridF.length) { LG[key] = { rows: day.d1.gridF, hit: null, final: false, f: day.d1.f }; lgDirty = true; } delete day.d1.gridF; /* learning samples live in their own file */ console.log(`[scorecard] froze the morning Day 1 board for ${key}`); }
   }
 
   // Wind profile, cloud base and upper-air ingredients for every saved spot, once a day: the ranking formula doesn't use them yet, but

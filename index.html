@@ -2505,7 +2505,8 @@ async function rankTargets(force){
   const runDay = curDay, prog = $("tProg"); prog.style.width = "0";
   try {
     const towns = await townsReady;
-    const res = await RankCore.computeTargets({cat, torn, prob, watches, towns, getJSON, day: runDay, radarIO: canRadar && runDay === 1 ? radarIO : null, onStatus: t => { if(curDay === runDay) $("tStatus").textContent = t; }, onProg: f => prog.style.width = (f*85) + "%"});
+    const storms = runDay === 1 ? await getJSON(PRE_BASE + "data/storms.json?t=" + Date.now()).catch(() => null) : null; // the HRRR's simulated storms, for the pick formula
+    const res = await RankCore.computeTargets({cat, torn, prob, watches, towns, getJSON, storms, day: runDay, radarIO: canRadar && runDay === 1 ? radarIO : null, onStatus: t => { if(curDay === runDay) $("tStatus").textContent = t; }, onProg: f => prog.style.width = (f*85) + "%"});
     prog.style.width = "100%";
     if(runDay !== curDay) return;
     if(res.none) return showNone();
@@ -2529,6 +2530,7 @@ function reasons(t){
   r.push(h ? `${M} peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${h.shr6} kt 0–6 km shear, ${h.srh1} m²/s² 0–1 km SRH, ${Math.round(t.tdF)}°F dewpoints`
     : `${M} peaks around ${fmtHour(t.time)}: ${Math.round(t.cape).toLocaleString()} J/kg CAPE, ${Math.round(t.dsh)} kt deep shear, ${Math.round(t.lsh)} kt low-level shear, ${Math.round(t.tdF)}°F dewpoints`);
   r.push(`Right-moving storms head ${h ? h.rmDir : t.rmDir} at about ${h ? h.rmSpd : Math.round(t.rmSpd)} kt`);
+  if(t.uh >= 20) r.push(`The HRRR's own simulated storms ${t.uh >= 75 ? "rotate strongly" : t.uh >= 33 ? "rotate" : "rotate weakly"} near here (0–3 km updraft helicity up to ${t.uh} m²/s²)`);
   if(t.inTorWatch) r.push("Already inside a tornado watch");
   if(t.src === "gfs") w.push("Peak is past the HRRR's 48-hour range, so this uses the GFS only (coarse, treat it as a rough look)");
   if(t.agree){ const a = t.agree, txt = `Model check at peak: HRRR ${a.hrrr} vs GFS ${a.gfs} environment score`;
@@ -2602,7 +2604,7 @@ function torBlock(t){
     <p class="torQ">If one touches down, how strong:</p>
     <div class="torBar">${bar.map(([n, v, c]) => `<i style="width:${Math.max(v, 1.5)}%;background:${c}"></i>`).join("")}</div>
     <div class="torKey">${bar.map(([n, v, c]) => `<span><i style="background:${c}"></i>${n} <b>${o10(v)}</b></span>`).join("")}</div>
-    <p class="torNote">${esc(most)}. Built from ${t.tpEst ? `SPC's Day 3 ${o10(t.sevP)} any-severe area (Day 3 has no tornado lines, so I start from about a fifth of it, ~${t.tp ? o10(t.tp) : "under " + o10(1)})` : `SPC's ${t.tp ? o10(t.tp) : "under " + o10(2)} tornado odds`}${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : curDay === 1 ? "no radar yet" : "no radar (future day)"}. My estimate, not an official forecast.</p></div>`;
+    <p class="torNote">${esc(most)}. ${t.torP != null ? `The chance of any tornado comes from ${RankCore.PAST?.days.toLocaleString() || "1,538"} past storm-risk days: how often one hit near spots with this SPC risk, environment and simulated storm rotation${t.radar ? ", adjusted for live radar" : ""}. Strength is from the HRRR significant tornado parameter` : `Built from ${t.tpEst ? `SPC's Day 3 ${o10(t.sevP)} any-severe area (Day 3 has no tornado lines, so I start from about a fifth of it, ~${t.tp ? o10(t.tp) : "under " + o10(1)})` : `SPC's ${t.tp ? o10(t.tp) : "under " + o10(2)} tornado odds`}${t.sig ? " (hatched)" : ""}, the HRRR significant tornado parameter, and ${t.radar ? "live radar" : curDay === 1 ? "no radar yet" : "no radar (future day)"}`}. My estimate, not an official forecast.</p></div>`;
 }
 // Rank mode: overall (65% chase + 35% photo), chase only, or photo only.
 let proMode = (() => { try { const m = localStorage.getItem("tb-mode"); return m === "real" ? "real" : "chase"; } catch { return "chase"; } })();
@@ -2699,7 +2701,7 @@ function renderTargets(cands, keepView){
       ${t.tor ? sx("tor", "Tornado odds", `${pctTxt(t.tor.any)} · EF2+ ${pctTxt(t.tor.sig2)}`, torBlock(t)) : ""}
       ${h ? sx("hodo", "Hodograph", `SRH ${h.srh1} · ${h.shr6} kt`, hodoBlock(t)) : ""}
       ${t.photo ? sx("photo", "Photography", `${t.photo.score.toFixed(1)} · ${esc(t.photo.tag)}`, `<ul>${t.photo.notes.map(x => `<li>${esc(fmtNote(x))}</li>`).join("")}</ul>`) : ""}
-      ${sx("parts", "Score breakdown", sc.toFixed(1), `<div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.radar ? `<span class="chip">Radar part ${t.radar.used.toFixed(1)} (${Math.round(t.radarW * 100)}% weight)</span>` : ""}${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div><p class="torNote">${rankMode === "overall" && t.photo ? "Overall blends 65% chase, 35% photo. " : rankMode === "real" ? "Sorted by my realistic score. " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}</p>`)}
+      ${sx("parts", "Score breakdown", sc.toFixed(1), `<div class="chips"><span class="chip">SPC part ${t.spc.toFixed(1)}</span><span class="chip">Environment part ${t.env.toFixed(1)}</span>${t.uh != null ? `<span class="chip">Simulated rotation ${t.uh} m²/s²</span>` : ""}${t.radar ? `<span class="chip">Radar part ${t.radar.used.toFixed(1)} (${Math.round(t.radarW * 100)}% weight)</span>` : ""}${t.photo ? `<span class="chip ph">Photo ${t.photo.score.toFixed(1)}</span>` : ""}</div><p class="torNote">${rankMode === "overall" && t.photo ? "Overall blends 65% chase, 35% photo. " : rankMode === "real" ? "Sorted by my realistic score. " : ""}${t.lat.toFixed(2)}, ${t.lon.toFixed(2)}</p>`)}
       </div></div></div>`; }).join("");
   if(V2 && list.length > 3 && !$("targets").classList.contains("all")){ const more = document.createElement("button"); more.type = "button"; more.className = "showmore";
     more.textContent = `Show ${list.length - 3} more target${list.length - 3 > 1 ? "s" : ""}`; more.addEventListener("click", () => { $("targets").classList.add("all"); more.remove(); }); $("targets").append(more); }

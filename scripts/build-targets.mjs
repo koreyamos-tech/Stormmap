@@ -52,7 +52,7 @@ mkdirSync("data", { recursive: true });
 
 // ---------- saved state lives on the `data` branch ----------
 const STORE = process.env.STORE_DIR || null;
-const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "couplet-shadow.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json", "streams.json", "timer-study.json"];
+const FILES = ["targets.json", "targets-day2.json", "targets-day3.json", "scorecard.json", "couplets.json", "couplet-shadow.json", "timers.json", "learn.json", "learn-grid.json", "report.json", "offshore.json", "arrivals.json", "evolve.json", "streams.json", "timer-study.json", "storms.json"];
 if (STORE) for (const f of FILES) if (existsSync(`${STORE}/data/${f}`)) copyFileSync(`${STORE}/data/${f}`, `data/${f}`);
 // What past storm days taught the app: applied to every ranking, couplet chance and timer this job makes.
 function useLearn() { try { const l = JSON.parse(readFileSync("data/learn.json", "utf8")); RankCore.setLearn(l); ScanCore.setLearn(l); } catch { } }
@@ -73,6 +73,14 @@ function publish(msg) {
   }
 }
 
+// The HRRR's simulated storms for the pick formula (data/storms.json), whenever a newer run is out. Needs Python; without it (or if NOAA's archive
+// doesn't answer) the last file is used while it's under 7 hours old, then rankings go back to the old formula.
+let stormsTry = 0;
+function storms() {
+  if (Date.now() - stormsTry > 9 * 60e3) { stormsTry = Date.now(); try { log("storms", execFileSync("python3", ["scripts/storms.py"], { stdio: "pipe", timeout: 150e3 }).toString().trim().replace("[storms] ", "")); } catch (e) { log("storms", `skipped: ${String(e.stderr || e.message).trim().split("\n").pop()}`); } }
+  try { return JSON.parse(readFileSync("data/storms.json", "utf8")); } catch { return null; }
+}
+
 // ---------- rankings ----------
 const OUT = "https://www.spc.noaa.gov/products/outlook/";
 async function build(day, opts) {
@@ -82,9 +90,9 @@ async function build(day, opts) {
   // Applied by finalize only once learned (learn.mjs, fitCrowdTargets); until then it is logged for the scorecard to verify.
   if (day === 1 && opts.crowd) for (const p of result.cands || []) { const n = opts.crowd(p.lat, p.lon); if (n != null) { p.crowd = n; RankCore.finalize(p); } }
   const out = { generated: new Date().toISOString(), day, issue, window: result.window || (day === 1 ? [c.features[0]?.properties?.VALID_ISO, c.features[0]?.properties?.EXPIRE_ISO] : null),
-    scanned: result.scanned, none: !!result.none, grid: result.grid || [], gridF: result.gridF || [], cands: result.cands || [] };
+    scanned: result.scanned, none: !!result.none, grid: result.grid || [], gridF: result.gridF || [], cands: result.cands || [], f: result.f || 1, stormRun: result.stormRun || null };
   writeFileSync(file, JSON.stringify(out));
-  log(`day ${day}`, `wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue})`);
+  log(`day ${day}`, `wrote ${out.cands.length} candidates (scanned ${out.scanned}, outlook ${issue}${out.f === 2 ? `, simulated storms from ${out.stormRun}` : ""})`);
 }
 const age = f => { try { const j = JSON.parse(readFileSync(f, "utf8")); return { ms: Date.now() - Date.parse(j.generated), issue: j.issue }; } catch { return { ms: Infinity, issue: null }; } };
 
@@ -100,7 +108,7 @@ async function today() {
       if (feed?.prev) { const gj = await getJSON("https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson");
         const cells = gj.features.map(f => ({ ...f.properties, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] })).filter(c => c.max_dbz >= 50 || (parseInt(c.meso) || 0) >= 3 || (c.tvs && c.tvs !== "NONE"));
         crowd = (lat, lon) => crowdOnTarget(feed, cells, lat, lon, RankCore.kmBetween); } } catch (e) { log("day 1", `crowd check skipped: ${e.message}`); }
-    await build(1, { cat, torn, watches, radarIO, crowd });
+    await build(1, { cat, torn, watches, radarIO, crowd, storms: storms() });
     return true;
   } catch (e) { log("day 1", `failed: ${e.message} (will retry)`); return false; }
 }
