@@ -10,25 +10,21 @@ permissions:
   contents: write
 
 jobs:
-  seq:
+  live:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
-      - uses: actions/checkout@v4
-        with:
-          path: s
+          ref: offshore-timers
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python3 -m pip install -q --disable-pip-version-check numpy requests scipy h5py
-      - run: python3 s/study/sea/seqfl.py ${{ matrix.shard }} fl-${{ matrix.shard }}.npz
+      # one pass every 4 minutes from a cold start, the way the job runs, for the last 100 minutes, then the present
       - run: |
-          mkdir o && mv fl-*.npz o/ && cd o && git init -q -b offshore-fl-${{ matrix.shard }} && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
-          git add -A && git commit -qm "Offshore sequences (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-fl-${{ matrix.shard }}
+          mkdir o
+          for i in $(seq 100 -4 4); do n=$(date -u -d "-$i min" +%Y-%m-%dT%H:%M:%S); echo "== $n"; /usr/bin/time -f "%es %MKB" python3 scripts/sea.py data/gulf.json $n || true; cp data/gulf-next.json o/next-$i.json 2>/dev/null || true; done
+          echo "== now"; time python3 scripts/sea.py; cp data/gulf*.json o/
+          cd o && git init -q -b offshore-model && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          git add -A && git commit -qm "Offshore timers live trial (scratch)" && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" offshore-model
