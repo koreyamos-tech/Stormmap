@@ -1,35 +1,28 @@
 name: Past years study
 
-# Research only: runs from its own branch, changes nothing in the app or its data.
+# Research only: runs from its own branch, changes nothing in the app or its data. The spots were collected by run 51306821179 (study/collect.py).
 on:
   push:
     branches: [past-years-study]
-    paths: ["study/**", ".github/workflows/past-years-study.yml"]
+    paths: ["study/gather", ".github/workflows/past-years-study.yml"]
 
 permissions:
-  contents: read
-
-concurrency:
-  group: past-years-study
-  cancel-in-progress: true
+  contents: write
+  actions: read
 
 jobs:
-  collect:
+  gather:
     runs-on: ubuntu-latest
-    timeout-minutes: 345
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@v4
         with:
-          python-version: "3.12"
-      - run: pip install -q eccodes numpy requests shapely
-      - run: python study/collect.py ${{ matrix.shard }} 8 part-${{ matrix.shard }}.csv.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: part-${{ matrix.shard }}
-          path: part-${{ matrix.shard }}.csv.gz
-          retention-days: 30
+          pattern: part-*
+          path: parts
+          merge-multiple: true
+          run-id: 51306821179
+          github-token: ${{ github.token }}
+      - run: |
+          mkdir out && cd out && git init -q -b study-files && git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          ls -la ../parts && cp ../parts/*.csv.gz . && git add -A && git commit -qm "Past years study: collected spots (scratch)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" study-files
