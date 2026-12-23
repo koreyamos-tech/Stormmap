@@ -4,15 +4,19 @@ name: Past years study
 on:
   push:
     branches: [past-years-study]
-    paths: ["study/trial.mjs", "study/parity.py", ".github/workflows/past-years-study.yml"]
+    paths: ["study/uh_all.py", ".github/workflows/past-years-study.yml"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  trial:
+  rotation:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,15 +28,27 @@ jobs:
         with:
           ref: study-files
           path: parts
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python3 -m pip install -q --disable-pip-version-check eccodes==2.51.0 numpy requests
+      - run: python3 s/study/uh_all.py ${{ matrix.shard }} 8 uh-${{ matrix.shard }}.csv.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uh-${{ matrix.shard }}
+          path: uh-${{ matrix.shard }}.csv.gz
+          retention-days: 30
+  gather:
+    needs: rotation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: study-files
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: uh-*
+          merge-multiple: true
       - run: |
-          time python3 scripts/storms.py
-          time python3 scripts/storms.py
-          for d in 2023-03-31 2021-12-10 2026-04-15; do python3 scripts/storms.py /tmp/$d.json ${d}T13:50:00 && python3 s/study/parity.py /tmp/$d.json $d; done
-          node s/study/trial.mjs
+          git config user.name stormmap-bot && git config user.email stormmap-bot@users.noreply.github.com
+          git add uh-*.csv.gz && git commit -qm "Simulated rotation, every hour" && git push -q origin HEAD:study-files
