@@ -513,22 +513,45 @@ export async function backupPicture(run, spot, now) {
     return km(spot, [la, lo]) > 120 ? 0 : null; };
   return { cells: prods.flatMap(x => L3Core.stormCells(x.p, x.id)), dbzAt, at: Math.min(now, Math.max(...prods.map(x => x.p.time))), radars: prods.map(x => x.id) };
 }
+// Which spots get a radar scan this run. Until Dec 23, 2026 it was 4 a run, taken in turns, sized for the free plan: on a busy day a
+// spot could wait several runs, and an arrival alert only goes out 3 to 13 minutes ahead. Workers Paid allows 30 s of computing a run
+// (100 spots take about 0.2 s), so up to SCAN_MAX spots are checked, those nearest a real storm first. When there are more, the
+// nearest SCAN_NEAR always go and the rest take turns. Each spot's distance to its nearest 40+ dBZ storm is given (null = unknown).
+export const SCAN_MAX = 120, SCAN_NEAR = 80, SCAN_BATCH = 40, SCAN_MS = 80e3;
+export function pickSpots(list, distOf, now, max = SCAN_MAX, first = SCAN_NEAR) {
+  const all = list.map(s => [s, distOf(s)]).sort((a, b) => (a[1] ?? 0) - (b[1] ?? 0)).map(x => x[0]), known = list.some(s => distOf(s) != null);
+  if (!known) { const st = Math.floor(now / 120e3) * SCAN_BATCH % (all.length || 1); return [...all.slice(st), ...all.slice(0, st)].slice(0, max); } // backup radar is slower and may run out of time: start further along each run
+  if (all.length <= max) return all;
+  const keep = first, rest = all.slice(keep), take = max - keep, st = Math.floor(now / 120e3) * take % rest.length;
+  return [...all.slice(0, keep), ...rest.slice(st), ...rest.slice(0, st)].slice(0, max);
+}
 async function timerCheck(env) {
   const run = io(), subs = (await env.ALERTS.get("subs", "json")) || {}, now = Date.now();
   const list = Object.values(subs).filter(s => (s.prefs || {}).timers !== false); if (!list.length) return { timers: 0 };
   // Normal: IEM's storm cells and radar mosaic. If either is down or behind, each spot is checked from NOAA's own radar files instead.
   let cells = null, at = null, dbzAt = null, backup = false;
   try { cells = await loadCells(run); } catch { backup = true; }
-  // Only spots with a real storm (40+ dBZ) within 150 km need a radar scan. At most 4 a run (rotating) to fit the free plan's CPU budget.
-  let todo = backup ? list : list.filter(s => cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150));
+  // Only spots with a real storm (40+ dBZ) within 150 km need a radar scan, nearest storm first (pickSpots).
+  const strong = backup ? [] : cells.filter(c => c.max_dbz >= 40), dist = new Map();
+  if (!backup) for (const s of list) { let d = Infinity; for (const c of strong) { const k = km(s.spot, [c.lat, c.lon]); if (k < d) d = k; } dist.set(s, d); }
+  let todo = backup ? list : list.filter(s => dist.get(s) < 150);
   if (!todo.length) { await beat(env, "timer", now); return { timers: list.length, scanned: 0 }; }
-  if (todo.length > 4) { const st = Math.floor(now / 120e3) * 4 % todo.length; todo = todo.slice(st).concat(todo.slice(0, st)).slice(0, 4); }
+  const near = todo.length; todo = pickSpots(todo, s => dist.get(s) ?? null, now);
   if (!backup) { at = await radarTime(run, now); if (at) try { dbzAt = await radarReader(run, now); } catch { dbzAt = null; } if (!at || !dbzAt) backup = true; }
   await useLearn(run, now).catch(() => {});
   const sent = (await env.ALERTS.get(SENT.timer, "json")) || {}, vapid = await vapidKeys(env);
   const queue = []; let noted = false, onBackup = 0;
-  const iem = { cells, at, dbzAt };
+  const iem = { cells, at, dbzAt }, normal = !backup; let scanned = 0;
+  // Alerts go out after every batch, not at the end, so the spots nearest a storm (checked first) never wait for the rest.
+  const r = { pushed: 0, deferred: 0, changed: false, gone: [] };
+  const flush = async () => { const x = await sendAll(run, queue.splice(0), sent, vapid, now); r.pushed += x.pushed; r.deferred += x.deferred; r.changed ||= x.changed; r.gone.push(...x.gone); };
+  const flushMid = async () => { await flush(); if (r.changed) await saveSent(env, "timer", sent, now).catch(() => {}); }; // saved right away: a run cut short must not send the same alerts again
   for (const s of todo) {
+    if (Date.now() - now > SCAN_MS) { run.fail("timers", `out of time after ${scanned} of ${todo.length} spots`); break; } // never run into the next check
+    // A fresh radar reader every SCAN_BATCH spots: each keeps every picture it has read, and the server has 128 MB in all.
+    if (scanned && scanned % SCAN_BATCH === 0 && queue.length) await flushMid();
+    if (normal && scanned && scanned % SCAN_BATCH === 0) try { iem.dbzAt = await radarReader(run, now); } catch { }
+    scanned++;
     if (backup) { const b = await backupPicture(run, s.spot, now).catch(() => null); if (!b) continue;
       if (!b.cells.some(c => c.max_dbz >= 40 && km(s.spot, [c.lat, c.lon]) < 150)) continue;
       cells = b.cells; at = b.at; dbzAt = b.dbzAt; onBackup++; } else ({ cells, at, dbzAt } = iem);
@@ -546,11 +569,11 @@ async function timerCheck(env) {
     if (res.passed && now - res.passed.at <= 10 * 60e3) warnings = (await alertsFor(run, [s])).get(s.id);
     for (const m of timerAlerts(res, s, cells, sent, now, warnings)) queue.push([s, m]);
   }
-  const r = await sendAll(run, queue, sent, vapid, now);
+  await flush();
   await dropSubs(env, r.gone);
   if (r.changed || noted) await saveSent(env, "timer", sent, now);
   await beat(env, "timer", now);
-  return { timers: list.length, scanned: todo.length, backup: onBackup, pushed: r.pushed, deferred: r.deferred, fetches: run.n };
+  return { timers: list.length, scanned, waiting: near - scanned, backup: onBackup, pushed: r.pushed, deferred: r.deferred, fetches: run.n };
 }
 
 // Backup for report alerts: tornado reports from SPC's preliminary list for the storm day, shaped like IEM's reports.

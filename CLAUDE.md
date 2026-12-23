@@ -59,6 +59,8 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
   `learn.json timer.arrive`. Until Dec 19, 2026 that correction never filled (it was fit on method-1 timers only, which the
   grader doesn't make), so storms came at about 0.6 of the alert's time. It is now fit on every graded timer against
   `trackArrive` (saved since Dec 19; worked back from the measured speed for older ones).
+- Arrival alerts check up to 120 spots a run (`worker/src/index.js pickSpots`), nearest storm first, sent in batches of 40. It was
+  4 a run until Dec 23, 2026, a leftover from Cloudflare's free plan; the server is on Workers Paid.
 - **"High" confidence** (a single time, no early edge) also needs 3+ storm days on held-back timers and at most 5% of storms
   beating the countdown by 2+ min (`conf2.highOk`). On Dec 22, 2026 it switched on from that one day's timers and 21 of 99 high
   calls were beaten, against 0 of 286 shown as windows.
