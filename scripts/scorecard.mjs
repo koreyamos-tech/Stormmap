@@ -245,8 +245,15 @@ function dayReport(sc, cp, RankCore, next = null) {
   const whyN = k => TD[k] || 0, whyTxt = ["close", "passed", "faded"].some(whyN) ? `: ${[[whyN("close"), "slid past within 5 mi"], [whyN("passed"), "passed within 15 mi"], [whyN("faded"), "faded or turned well away"]].filter(x => x[0]).map(x => `${x[0]} ${x[1]}`).join(", ")}` : "";
   if (whyTxt) timers.why = { close: whyN("close"), passed: whyN("passed"), faded: whyN("faded") };
   const top = day.d1?.top || [], t1 = top[0], R = day.reports || { severe: 0, tornado: 0 }, fChecked = flagged.filter(f => f.checked && f.graded), fh = fChecked.filter(f => f.hit).length, caughtN = tornadoes.filter(t => t.caught).length;
+  // Tornadoes between midnight and 6 AM Central belong to the storm day before (6 AM to 6 AM), but people remember them by the calendar
+  // date. Carry them on this report so "0 tornadoes" for Wednesday is never read as "nothing happened Wednesday".
+  const cDay = t => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Chicago" }), prevKey = new Date(start - 24 * H).toISOString().slice(0, 10);
+  const earlyTor = (sc.days[prevKey]?.torInfo || []).filter(r => r.t < start && cDay(r.t) === key).sort((a, b) => a.t - b.t).map(r => ({ city: r.city, st: r.st, t: r.t, lat: r.lat, lon: r.lon }));
+  const early = earlyTor.length ? { date: prevKey, tor: earlyTor } : null;
   const S = [];
   S.push(R.severe ? `${R.tornado} tornado${R.tornado === 1 ? "" : "es"} and ${R.severe} severe report${R.severe === 1 ? "" : "s"} came in across the country.` : "No severe weather was reported anywhere.");
+  if (early) { const where = [...new Set(early.tor.map(r => `${String(r.city || "").replace(/^\d+ [NSEW]+ /i, "").replace(/\b([A-Z])([A-Z]+)/g, (m, a, b) => a + b.toLowerCase())}, ${r.st}`))], dn = d => new Date(d + "T18:00:00Z").toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+    S.push(`That count starts at 6 AM: ${early.tor.length} tornado report${early.tor.length === 1 ? "" : "s"} from before 6 AM ${dn(key)} (${where.slice(0, 3).join("; ")}${where.length > 3 ? " and more" : ""}) ${early.tor.length === 1 ? "is" : "are"} counted with ${dn(prevKey)}'s storm day.`); }
   const onT = p => p?.hit?.nearTorMi != null && p.hit.nearTorMi <= 50 && R.tornado, onS = p => p?.hit?.nearSevMi != null && p.hit.nearSevMi <= 50; // on target = within 50 mi
   if (t1?.hit) S.push(onT(t1) ? `The morning's #1 target, ${t1.place}, had a tornado within 50 miles (${t1.hit.nearTorMi} mi).` : top.some(onT) ? `A tornado was reported within 50 miles of a top-5 target, but not the #1 pick (${t1.place}).` : onS(t1) ? `The #1 target, ${t1.place}, had severe weather within 50 miles but no tornado.` : R.severe ? `Nothing severe was reported near the #1 target, ${t1.place}.` : `The #1 target was ${t1.place}; with nothing reported, there was nothing to hit.`);
   else S.push("No morning target board was frozen for this day, so targets weren't graded.");
@@ -260,7 +267,7 @@ function dayReport(sc, cp, RankCore, next = null) {
     if (n("unwatched")) P.push(`${n("unwatched")} ${n("unwatched") === 1 ? "was" : "were"} on a radar the app wasn't watching`);
     S.push(`Of ${pl(T, "reported tornado", "reported tornadoes")}, ${P.length > 1 ? P.slice(0, -1).join(", ") + " and " + P[P.length - 1] : P[0]}.`); }
   if (timers.graded) S.push(`Storm arrival times landed within 10 minutes ${timers.within10} of ${timers.graded} times${timers.noshow ? ` (${timers.noshow} storm${timers.noshow === 1 ? "" : "s"} never arrived${whyTxt})` : ""}.${timers.came ? ` Of the ${timers.came} that came, ${timers.warned} waited for the countdown (arrived after it ended, or within 2 minutes of its end).` : ""}`);
-  writeFileSync("data/report.json", JSON.stringify({ date: key, next, final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
+  writeFileSync("data/report.json", JSON.stringify({ date: key, next, ...(early ? { early } : {}), final: !!day.final, verifiedAt: day.verifiedAt, card: day.report || null, reports: R, summary: S.join(" "),
     targets: top.slice(0, 5).map(p => ({ rank: p.rank, place: p.place, county: p.county, lat: p.lat, lon: p.lon, score: p.overall, tor: p.tor, time: p.time, hit: p.hit || null, dest: p.dest || null, timing: p.timing || null })), baseline: day.d1?.baseline || null, flagged, tornadoes, severe: day.sevInfo || [], timers }));
 }
 
