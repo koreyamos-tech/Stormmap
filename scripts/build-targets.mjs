@@ -14,7 +14,7 @@ import dns from "node:dns";
 
 dns.setDefaultResultOrder("ipv4first"); // runners have no IPv6 route; don't let it stall connections
 const require = createRequire(import.meta.url);
-const RankCore = require("../rank-core.js");
+const RankCore = require("../rank-core.js"), Land = require("../land.js");
 const { updateScorecard } = await import("./scorecard.mjs");
 const { updateCouplets } = await import("./couplets.mjs");
 const { updateTimers } = await import("./timers.mjs");
@@ -95,7 +95,7 @@ let lastBuild = 0; // when the model server was last asked for a whole ranking
 async function build(day, opts) {
   lastBuild = Date.now();
   const c = opts.cat, issue = c.features[0]?.properties?.ISSUE_ISO || null, file = day === 1 ? "data/targets.json" : `data/targets-day${day}.json`;
-  const result = await RankCore.computeTargets({ ...opts, towns, getJSON, day, onStatus: s => log(`day ${day}`, s) });
+  const result = await RankCore.computeTargets({ ...opts, towns, onLand: (la, lo) => Land.near(la, lo, 4), getJSON, day, onStatus: s => log(`day ${day}`, s) });
   // Live Day 1 board only: chasers closing in on storms already going near each target (null when no strong storm is near).
   // Applied by finalize only once learned (learn.mjs, fitCrowdTargets); until then it is logged for the scorecard to verify.
   if (day === 1 && opts.crowd) for (const p of result.cands || []) { const n = opts.crowd(p.lat, p.lon); if (n != null) { p.crowd = n; RankCore.finalize(p); } }

@@ -1060,7 +1060,8 @@ body.focus.view-home .ans .m{font-size:64px;max-width:none!important}body.focus.
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
-<script src="rank-core.js?v=20261205c"></script>
+<script src="rank-core.js?v=20261224a"></script>
+<script src="land.js?v=20261224a"></script>
 <script src="scan-core.js?v=20261206b"></script>
 <script src="sea-next.js?v=20261223a"></script>
 <script src="relief.js?v=20261223a"></script>
@@ -2679,7 +2680,7 @@ async function rankTargets(force){
   try {
     const towns = await townsReady;
     const storms = runDay === 1 ? await getJSON(PRE_BASE + "data/storms.json?t=" + Date.now()).catch(() => null) : null; // the HRRR's simulated storms, for the pick formula
-    const res = await RankCore.computeTargets({cat, torn, prob, watches, towns, getJSON, storms, day: runDay, radarIO: canRadar && runDay === 1 ? radarIO : null, onStatus: t => { if(curDay === runDay) $("tStatus").textContent = t; }, onProg: f => prog.style.width = (f*85) + "%"});
+    const res = await RankCore.computeTargets({cat, torn, prob, watches, towns, onLand, getJSON, storms, day: runDay, radarIO: canRadar && runDay === 1 ? radarIO : null, onStatus: t => { if(curDay === runDay) $("tStatus").textContent = t; }, onProg: f => prog.style.width = (f*85) + "%"});
     prog.style.width = "100%";
     if(runDay !== curDay) return;
     if(res.none) return showNone();
@@ -2843,7 +2844,8 @@ function statGrid(t){
   const peakL = d > 45*60e3 ? `Peak · in ${cd(pk)}` : "Peak";
   return `<div class="stats"><div><b>${t.tor ? o10(t.tor.any) : "–"}</b><span>Tornado</span></div><div><b>${peakV}</b><span>${peakL}</span></div><div><b>${h ? h.srh1 : "–"}</b><span>SRH</span></div><div><b>${h ? h.shr6 + " kt" : "–"}</b><span>Shear</span></div></div>`;
 }
-function renderTargets(cands, keepView){
+function renderTargets(cands, keepView){ for(let i = cands.length - 1; i >= 0; i--) if(!onLand(cands[i].lat, cands[i].lon)) cands.splice(i, 1); // (in place: other code compares this very list) never a point out in the water, also not one from a board saved before land.js
+ 
   lastCands = cands; applyGeo(cands); if(view === "photo") renderWild(cands);
   const list = stablePick(cands);
   { const ln = $("lockNote"), n = boardNote; if(ln && n && list.length){ ln.classList.add("on");
@@ -3160,10 +3162,17 @@ setInterval(renderChase, 60e3);
 // Photo spot finder: a specific place to stand for one supercell. Looks 30 minutes ahead on the storm's inflow (right) side,
 // 6 to 8 miles from where the updraft will be, and picks open ground on a rise that sits on a road.
 const psCache = new Map();
+// Somewhere a person can stand: land in the lower 48, or within about 2.5 miles of it (barrier islands, piers). land.js missing (one load after an update): don't block anything.
+const onLand = (la, lo) => typeof Land === "undefined" || Land.near(la, lo, 4);
+// Can a storm be photographed from land? Within about 15 miles of it, now or half an hour from now on its track.
+const shootable = s => { if(typeof Land === "undefined") return true; const r = (s.drct + 180) % 360 * Math.PI / 180, d = (s.sknt || 0) * 1.852 * .5, a = offsetKm(s.lat, s.lon, d * Math.cos(r), d * Math.sin(r)); return Land.near(s.lat, s.lon, 24) || Land.near(a[0], a[1], 24); };
 async function photoSpot(s){
   const mvDir = (s.drct + 180) % 360, r = mvDir * Math.PI / 180, spd = (s.sknt || 0) * 1.852, age = Math.max(0, (Date.now() - Date.parse(s.valid)) / 3600e3), T = 0.5;
   const C = offsetKm(s.lat, s.lon, spd * (age + T) * Math.cos(r), spd * (age + T) * Math.sin(r)), when = Date.now() + T * 3600e3;
   const cand = []; for(const d of [10, 13]) for(const a of [60, 90, 120]){ const b = (mvDir + a) * Math.PI / 180; cand.push({d, a, ll: offsetKm(C[0], C[1], d * Math.cos(b), d * Math.sin(b))}); }
+  // Only places on land. If the storm is offshore, try farther toward the coast on every side of it, up to about 20 miles out.
+  let land = cand.filter(c => onLand(c.ll[0], c.ll[1])); if(!land.length) for(const d of [10, 16, 22, 28, 34]){ if(land.length >= 6) break; for(let a = 0; a < 360; a += 30){ const b = a * Math.PI / 180, ll = offsetKm(C[0], C[1], d * Math.cos(b), d * Math.sin(b)); if(onLand(ll[0], ll[1])) land.push({d, a: (a - mvDir + 360) % 360, ll}); } }
+  if(!land.length) throw Object.assign(new Error("over water"), {sea: true}); cand.splice(0, cand.length, ...land.slice(0, 6));
   const ring = (ll, km) => [[0, 0], [km, 0], [-km, 0], [0, km], [0, -km]].map(([n, e]) => offsetKm(ll[0], ll[1], n, e));
   const lcPts = cand.flatMap(c => ring(c.ll, 0.4)), elPts = cand.flatMap(c => ring(c.ll, 2));
   const [lc, el] = await Promise.all([
@@ -3175,14 +3184,15 @@ async function photoSpot(s){
     c.rise = e[0] - (e[1] + e[2] + e[3] + e[4]) / 4; c.score = c.open * 4 + Math.max(-1.5, Math.min(2, c.rise / 8)) - c.built * 2 - (c.wet ? 10 : 0) + (c.a === 90 ? 0.5 : 0); });
   const top = [...cand].sort((x, y) => y.score - x.score).slice(0, 3);
   for(const c of top){ try { const w = (await getJSONt(`${OSRM}/nearest/v1/driving/${c.ll[1].toFixed(5)},${c.ll[0].toFixed(5)}?number=1`, 8000)).waypoints[0]; c.road = w.name || "an unnamed road"; c.roadM = w.distance; c.at = [w.location[1], w.location[0]]; } catch {} }
-  const pick = top.find(c => c.at && c.roadM < 800) || top.filter(c => c.at).sort((x, y) => x.roadM - y.roadM)[0] || top[0];
+  const pick = top.find(c => c.at && c.roadM < 800) || top.filter(c => c.at && c.roadM < 5000).sort((x, y) => x.roadM - y.roadM)[0] || top[0]; if(!(pick.roadM < 5000)) pick.at = null; // a road 3+ miles away isn't this spot
   const at = pick.at || pick.ll, look = brgTo(at, C), dist = kmBetween(at, C);
   return {at, when, look, mi: Math.round(dist * 0.621), road: pick.road || null, onRoad: !!pick.at, open: pick.open, rise: Math.round(pick.rise * 3.28), place: scPlace({lat: at[0], lon: at[1]}), mvDir, geo: geoGet(at[0], at[1])};
 }
 function psHTML(p){
   const t = new Date(p.when).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), maps = /iPhone|iPad|Mac/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${p.at[0].toFixed(5)},${p.at[1].toFixed(5)}&dirflg=d` : `https://www.google.com/maps/dir/?api=1&destination=${p.at[0].toFixed(5)},${p.at[1].toFixed(5)}&travelmode=driving`;
+  const sx = Math.sin((p.mvDir - p.look) * Math.PI / 180), cross = sx > .4 ? "crossing left to right" : sx < -.4 ? "crossing right to left" : Math.cos((p.mvDir - p.look) * Math.PI / 180) > 0 ? "moving away from you" : "coming toward you";
   const ground = p.open >= 0.8 ? "open ground" : p.open >= 0.4 ? "partly open ground" : "mostly trees or buildings (best available nearby)";
-  return `<b>Photo spot: ${p.road ? esc(p.road) + ", " : ""}${esc(p.place)}</b><br>${ground.replace(/^./, c => c.toUpperCase())}${p.rise >= 10 ? `, about ${p.rise} ft above its surroundings` : p.rise <= -10 ? `, about ${-p.rise} ft below its surroundings` : ", level with its surroundings"}. Around ${esc(t)} the updraft should be about ${p.mi} mi to your <b>${dirName(p.look)}</b>, crossing left to right toward the ${dirName(p.mvDir)}. Be set up 10 minutes early and leave when rain or hail reaches you.
+  return `<b>Photo spot: ${p.road ? esc(p.road) + ", " : ""}${esc(p.place)}</b><br>${ground.replace(/^./, c => c.toUpperCase())}${p.rise >= 10 ? `, about ${p.rise} ft above its surroundings` : p.rise <= -10 ? `, about ${-p.rise} ft below its surroundings` : ", level with its surroundings"}. Around ${esc(t)} the updraft should be about ${p.mi} mi to your <b>${dirName(p.look)}</b>, ${cross} toward the ${dirName(p.mvDir)}. Be set up 10 minutes early and leave when rain or hail reaches you.
     <small>Picked from satellite land cover, elevation and the road map${p.onRoad ? "" : " (no road found close by, so check access)"}. A tree line or building right at the roadside can still block the view, and the storm may turn.</small>
     <div class="row"><button type="button" data-ps="map">Show spot on map</button><a href="${maps}" target="_blank" rel="noopener">Directions</a></div>`;
 }
@@ -3197,13 +3207,13 @@ function renderSupercells(){
   const bar = (v, col, word) => `<div class="scStr" style="--c:${col}"><b>${v.toFixed(1)}</b><span class="bar"><i style="width:${v * 10}%"></i></span>${word}</div>`;
   const fill = (id, list, how, item) => { const el = $(id); if(!el) return;
     el.className = list.length ? "" : "empty";
-    if(!list.length){ el.innerHTML = cellsReady ? (cellsBackup ? "No supercells on the radars nearest your spot and the middle of the map right now (backup mode: the usual storm feed is down)." : "No supercells on radar right now.") : "Loading…"; return; }
+    if(!list.length){ el.innerHTML = cellsReady ? (cellsBackup ? "No supercells on the radars nearest your spot and the middle of the map right now (backup mode: the usual storm feed is down)." : id === "scPhotoList" && supercells.length ? "No supercell can be photographed from land right now. The only ones on radar are out over open water." : "No supercells on radar right now.") : "Loading…"; return; }
     el.innerHTML = `<p class="scHow">${how}</p>` + list.slice(0, 12).map((o, i) => `<div class="item scItem" data-i="${i}">${item(o, i)}</div>`).join("") + (list.length > 12 ? `<div class="item status">+${list.length - 12} more on the map</div>` : "");
     el.querySelectorAll(".scItem").forEach(it => { const s = list[+it.dataset.i].s, key = s.nexrad + s.storm_id, box = it.querySelector(".psRes");
       it.querySelector('[data-a="map"]').addEventListener("click", () => goTo([s.lat, s.lon], "supercell"));
       it.querySelector('[data-a="icpt"]').addEventListener("click", () => { $("map").scrollIntoView({behavior: "smooth", block: "start"}); planIntercept(s); });
       it.querySelector('[data-a="spot"]')?.addEventListener("click", async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "Looking…"; box.hidden = false; box.textContent = "Checking the ground and roads ahead of this storm…";
-        try { const p = await photoSpot(s); psCache.set(key, p); box.innerHTML = psHTML(p); } catch { box.textContent = "Couldn't find a spot right now (the land-cover or road service didn't answer). Try again in a minute."; }
+        try { const p = await photoSpot(s); psCache.set(key, p); box.innerHTML = psHTML(p); } catch(err){ box.textContent = err?.sea ? "This storm is out over the water, and no land is close enough to shoot it from right now." : "Couldn't find a spot right now (the land-cover or road service didn't answer). Try again in a minute."; }
         b.disabled = false; b.textContent = "Find a photo spot"; });
       box?.addEventListener("click", e => { if(!e.target.closest('[data-ps="map"]')) return; const p = psCache.get(key); if(!p) return;
         L.marker(p.at, {icon: L.divIcon({className: "", html: '<div class="pin" style="background:#5fd3c9;box-shadow:0 0 0 2px #5fd3c9">◉</div>', iconSize: [28, 28], iconAnchor: [14, 14]})}).bindPopup("Photo spot").addTo(icptLyr);
@@ -3214,7 +3224,9 @@ function renderSupercells(){
       <div class="row"><button type="button" data-a="map">Show on map</button><button type="button" data-a="icpt">Plan intercept</button></div>`);
   // Photo page: best photo storm first, with the light, the ground and a place to stand
   if(view !== "photo") return;
-  fill("scPhotoList", all.map(o => ({...o, ph: scPhoto(o.s)})).sort((a, b) => b.ph.sc - a.ph.sc), `Ranked by photo value: light, how isolated the storm is, its speed, rain hiding it, and the ground under it.`,
+  const shoot = all.filter(o => shootable(o.s)), away = all.length - shoot.length, seaNote = away ? ` ${away} more ${away > 1 ? "are" : "is"} out over open water, too far from land to photograph.` : "";
+  setSum("scp", !cellsReady ? "" : shoot.length ? String(shoot.length) : "none");
+  fill("scPhotoList", shoot.map(o => ({...o, ph: scPhoto(o.s)})).sort((a, b) => b.ph.sc - a.ph.sc), `Ranked by photo value: light, how isolated the storm is, its speed, rain hiding it, and the ground under it.${seaNote}`,
     ({s, d, str, ph}, i) => { const key = s.nexrad + s.storm_id; return `${name(s, i)}${bar(ph.sc, ph.col, ph.label)}
       <small>${esc(ph.why.join("; "))}.${ph.side ? " " + esc(ph.side) : ""}</small>${ph.geo ? `<small>${esc(ph.geo.note.replace(/^Terrain: /, ""))}</small>` : ""}<small>Storm: strength ${str.toFixed(1)} · ${stats(s, d)}</small>
       <div class="row"><button type="button" data-a="spot">Find a photo spot</button><button type="button" data-a="map">Show on map</button><button type="button" data-a="icpt">Plan intercept</button></div>
@@ -3267,9 +3279,9 @@ function drawSunset(){
   for(const g of R.grid){ if(!g) continue;
     L.rectangle([[g.ll[0] - R.DLAT / 2, g.ll[1] - R.DLON / 2], [g.ll[0] + R.DLAT / 2, g.ll[1] + R.DLON / 2]], {stroke: false, fillColor: g.col, fillOpacity: g.sc >= 7.5 ? 0.45 : g.sc >= 6 ? 0.36 : g.sc >= 4 ? 0.24 : 0.12})
       .bindPopup(`<b>${g.label} · ${g.sc.toFixed(1)} / 10</b><br>Sunset ${esc(tm(g.t))} your time<br><small>${esc(g.why.join("; "))}.</small>`, {maxWidth: 260}).addTo(lyr.sunset); }
-  const best = R.grid.filter(g => g && kmBetween(c0, g.ll) < 320).sort((a, b) => b.sc - a.sc)[0], isToday = new Date(T.t).toDateString() === new Date().toDateString();
+  const best = R.grid.filter(g => g && kmBetween(c0, g.ll) < 320 && onLand(c0[0], c0[1]) && onLand(g.ll[0], g.ll[1])).sort((a, b) => b.sc - a.sc)[0], isToday = new Date(T.t).toDateString() === new Date().toDateString();
   const golden = sunAt(c0[0], c0[1], T.t, 6, false), blue = sunAt(c0[0], c0[1], T.t, -6, true);
-  const bestTxt = best && best.sc >= T.sc + 1 && kmBetween(c0, best.ll) > 50 ? `Better within reach: <b>${best.sc.toFixed(1)}</b> about ${Math.round(kmBetween(c0, best.ll) * 0.621)} mi ${dirName(brgTo(c0, best.ll))}${townsData ? ` (near ${esc(RankCore.describePlace(townsData, best.ll[0], best.ll[1]).place)})` : ""}.` : "Nothing clearly better within 200 miles.";
+  const bestTxt = best && best.sc >= T.sc + 1 && kmBetween(c0, best.ll) > 50 ? `Better within reach: <b>${best.sc.toFixed(1)}</b> about ${Math.round(kmBetween(c0, best.ll) * 0.621)} mi ${dirName(brgTo(c0, best.ll))}${townsData ? ` (near ${esc(RankCore.describePlace(townsData, best.ll[0], best.ll[1]).place)})` : ""}.` : onLand(c0[0], c0[1]) ? "Nothing clearly better within 200 miles." : "";
   el.innerHTML = `<div class="phCard" style="--c:${T.col}"><h4>Sunset ${isToday ? "tonight" : "next"} at your spot</h4>
     <div class="hd"><div><b>${T.label}</b><div class="sub" style="margin-top:2px">${new Date(T.t).toLocaleDateString([], {weekday: "long"})} · sun sets ${esc(tm(T.t))}</div></div><div class="big">${T.sc.toFixed(1)}<small>out of 10</small></div></div>
     <p>${esc(T.why.join("; ").replace(/^./, ch => ch.toUpperCase()))}.</p>

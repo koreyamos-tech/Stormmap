@@ -241,7 +241,7 @@
 
   // day 1 = today (next 12 h of HRRR). day 2/3 = SPC's Day 2/3 window, 10 AM–midnight Central, HRRR where it reaches, GFS after that,
   // and GFS as a second opinion on every target.
-  async function computeTargets({cat, torn, prob = null, watches = [], towns = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now(), day = 1, storms = null}) {
+  async function computeTargets({cat, torn, prob = null, watches = [], towns = null, onLand = null, getJSON, radarIO = null, onStatus, onProg, now = Date.now(), day = 1, storms = null}) {
     let pool = cat.features.filter(f => f.properties.DN >= 4);
     if (!pool.length) pool = cat.features.filter(f => f.properties.DN === 3);
     if (!pool.length) return {picks: [], scanned: 0, none: true};
@@ -254,6 +254,8 @@
     // Skip open water (Gulf, lakes): no town within ~25 km means nowhere to chase from.
     if (towns && towns.towns) pts = pts.filter(p => { const c = Math.cos(p.lat * Math.PI / 180);
       for (const t of towns.towns) { const dy = t[3] - p.lat, dx = (t[4] - p.lon) * c; if (dy * dy + dx * dx < 0.05) return true; } return false; });
+    // A coastal town can be 10 miles from a point that is still out in the water (13 mi off Suwannee, FL was a target on Dec 23, 2026), so the point has to be on land too.
+    if (onLand) pts = pts.filter(p => onLand(p.lat, p.lon));
     const hourStart = now - (now % 3600000);
     const p0 = cat.features[0]?.properties || {};
     const win = day === 1 ? [hourStart, hourStart + HOURS * 3600000] : [new Date(p0.VALID_ISO).getTime(), new Date(p0.EXPIRE_ISO).getTime()];
