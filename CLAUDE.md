@@ -25,6 +25,7 @@ wants, reviews screenshots, and says "merge it".
 - `rank-core.js` (target ranking), `l3-core.js` (single-radar Level III decoding), `bzip.js`.
 - `sea-next.js`: storm timers for spots radar can't reach, shared by the app and the alerts server.
 - `relief.js`: draws the storm behind the top of Basic.
+- `land.js`: is this point on land?
 - `sw.js`: service worker. The page is network-first; app files are cached and refreshed in the background, so the first
   load after an update can pair a new `index.html` with an old `scan-core.js`. Guard any new `ScanCore.*` call the page
   makes with a fallback.
@@ -70,6 +71,11 @@ Advanced. It only tunes existing dials; new kinds of patterns need a human-led a
 - **Where a couplet is:** a track's `place` is where it was *first* seen (the report shows first seen and peak). `live` and `recent` name the
   current spot (since Dec 23; before that Buna's rotation was labeled Pearland, 100 miles back). `recent` also keeps every tracked couplet in a
   warning or over 15%, not just the newest 15, because the flags and couplet push alerts read it.
+
+### Never recommend a place nobody can stand (Dec 24, 2026)
+- `land.js` (`Land.at`, `Land.near`, lower 48, about 2-mile boxes, shared by the page and the job) keeps picks out of the water: targets (`computeTargets onLand`), the wildcard, the sunset
+  "better within reach", and photo spots. The Photo list leaves out supercells more than about 15 miles from land and says how many. Korey found a storm in the Atlantic ranked best for photos,
+  with a "spot" beside it at sea. Advanced still lists every supercell, since it ranks weather.
 
 ## Storm timers and the safety grade (important context)
 - The report card has a **Chase** grade (targets) and a **Safety** grade (`scripts/scorecard.mjs`), split evenly between
